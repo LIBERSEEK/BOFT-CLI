@@ -814,7 +814,8 @@ function updatesPage(
               : messages.updateUpToDate;
         // Every state gets a status line; a bare button in an empty card reads as unfinished.
         const canUpdate = result.updateAvailable && result.installationAvailable;
-        const inlineUpdate = !result.error && !actionableStatus && canUpdate;
+        const inlineUpdate =
+          canUpdate && !result.error && !actionableStatus && !result.status?.serviceStopOutput;
         if (inlineUpdate) panel.dataset.inline = "";
         else delete panel.dataset.inline;
         const head = createPanelHead(document, view, title);
