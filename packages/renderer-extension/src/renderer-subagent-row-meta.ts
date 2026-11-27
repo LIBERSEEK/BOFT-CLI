@@ -1,6 +1,8 @@
 import {
   createSubagentThreadModelResolver,
   createSubagentThreadStatusResolver,
+  isParentComposerModelLabel,
+  isTerminalSubagentStatus,
   readRendererSubagentStatus,
   readRendererSubagentThreadModel,
   type SubagentThreadModel,
@@ -8,6 +10,8 @@ import {
   type SubagentThreadStatus,
   type SubagentThreadStatusResolver,
 } from "./renderer-subagent-thread-model.js";
+
+export { isParentComposerModelLabel };
 
 export const SUBAGENT_ROW_META_ATTRIBUTE = "data-codexhost-subagent-meta";
 export const SUBAGENT_ROW_COPY_ATTRIBUTE = "data-codexhost-subagent-copy";
@@ -40,38 +44,33 @@ function isHtmlElement(value: unknown): value is HTMLElement {
   return typeof HTMLElement !== "undefined" && value instanceof HTMLElement;
 }
 
-/** Parent Composer labels look like "BANK OF TOKEN · Grok 4.5", not a child Model id. */
-export function isParentComposerModelLabel(model: string | undefined): boolean {
-  const trimmed = model?.trim();
-  if (!trimmed) return false;
-  const head = trimmed.includes(" · ") ? (trimmed.split(" · ")[0]?.trim() ?? "") : trimmed;
-  if (!head) return false;
-  if (/^(grok|gpt|o\d|claude|codex)/i.test(head)) return false;
-  return trimmed.includes(" · ");
-}
-
 function usableModel(value: unknown): string | undefined {
   if (!nonBlank(value) || isParentComposerModelLabel(value)) return undefined;
   return value.trim();
 }
 
 export function prettySubagentStatus(status: string | undefined): string | undefined {
-  switch (status) {
+  switch (status?.trim()) {
     case "active":
+    case "inProgress":
     case "running":
     case "working":
       return "进行中";
     case "waiting":
     case "pending":
     case "pendingInit":
+    case "queued":
       return "等待中";
     case "done":
     case "completed":
+    case "succeeded":
       return "已完成";
     case "failed":
     case "errored":
       return "失败";
     case "interrupted":
+    case "cancelled":
+    case "canceled":
       return "已中断";
     default:
       return undefined;
@@ -84,7 +83,40 @@ export function prettySubagentEffort(value: string | undefined): string | undefi
   const lower = trimmed.toLowerCase();
   if (lower === "xhigh") return "xHigh";
   if (lower === "ultra") return "超高";
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+function formatGeminiModel(id: string): string {
+  return id
+    .split(/[-_\s]+/u)
+    .filter(Boolean)
+    .map((token) =>
+      /^\d/u.test(token) ? token : `${token[0]?.toUpperCase() ?? ""}${token.slice(1)}`,
+    )
+    .join(" ");
+}
+
+function formatClaudeModel(id: string): string {
+  const tokens = id.split(/[-_\s]+/u).filter(Boolean);
+  if (tokens.length > 1 && /^\d{8}$/u.test(tokens[tokens.length - 1] ?? "")) {
+    tokens.pop();
+  }
+  const formatted: string[] = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index] ?? "";
+    const next = tokens[index + 1];
+    if (/^\d{1,2}$/u.test(token) && next && /^\d{1,2}$/u.test(next)) {
+      formatted.push(`${token}.${next}`);
+      index += 1;
+      continue;
+    }
+    if (/^\d/u.test(token)) {
+      formatted.push(token);
+      continue;
+    }
+    formatted.push(`${token[0]?.toUpperCase() ?? ""}${token.slice(1)}`);
+  }
+  return formatted.join(" ");
 }
 
 export function prettySubagentModel(model: string): string {
@@ -93,13 +125,20 @@ export function prettySubagentModel(model: string): string {
   if (trimmed.includes(" · ")) return trimmed;
   const slash = trimmed.lastIndexOf("/");
   const id = slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
-  if (id.toLowerCase().startsWith("grok")) {
+  const lower = id.trimStart().toLowerCase();
+  if (lower.startsWith("grok")) {
     return id
       .replace(/^grok[-_]?/iu, "Grok ")
       .replace(/\s+/gu, " ")
       .trim();
   }
-  if (!id.trimStart().toLowerCase().startsWith("gpt")) return trimmed;
+  if (lower.startsWith("gemini")) {
+    return formatGeminiModel(id);
+  }
+  if (lower.startsWith("claude")) {
+    return formatClaudeModel(id);
+  }
+  if (!lower.startsWith("gpt")) return trimmed;
   const joiner = /^gpt-\d/iu.test(id.trimStart()) ? " " : "-";
   return id
     .split(/(\s+)/u)
@@ -154,17 +193,18 @@ function contribute(
     target.displayName = source.displayName.trim();
   }
   if (sourceId && !target.conversationId) target.conversationId = sourceId;
+  const spawn = usableModel(source.spawnModel);
+  if (spawn && !target.spawnModel) target.spawnModel = spawn;
   const childModelSource =
     allowUnscopedModel ||
     source.type === "collabAgentToolCall" ||
     (target.conversationId && nonBlank(source.id) && source.id.trim() === target.conversationId);
   if (childModelSource) {
-    const spawn = usableModel(source.spawnModel);
     const model =
       usableModel(source.model) ??
       usableModel(source.modelLabel) ??
-      usableModel(source.latestModel);
-    if (spawn && !target.spawnModel) target.spawnModel = spawn;
+      usableModel(source.latestModel) ??
+      usableModel(source.resolvedModelLabel);
     if (model && !usableModel(target.model)) target.model = model;
     if (nonBlank(source.reasoningEffort) && !target.reasoningEffort) {
       target.reasoningEffort = source.reasoningEffort.trim();
@@ -202,22 +242,36 @@ function collabMatches(item: Record<string, unknown>, conversationId: string | u
 function harvestFromValue(value: unknown, target: Partial<SubagentRowMeta>): void {
   if (!isRecord(value)) return;
   contribute(target, value);
-  const nested = [
-    isRecord(value.row) ? value.row : null,
-    isRecord(value.backgroundAgent) ? value.backgroundAgent : null,
-    isRecord(value.item) ? value.item : null,
-    isRecord(value.item) && isRecord(value.item.backgroundAgent)
-      ? value.item.backgroundAgent
-      : null,
-    isRecord(value.thread) &&
-    (!target.conversationId ||
-      (nonBlank(value.thread.id) && value.thread.id.trim() === target.conversationId))
-      ? value.thread
-      : null,
-    isRecord(value.childConversation) ? value.childConversation : null,
+  const nested: Array<{ source: Record<string, unknown> | null; allowUnscopedModel: boolean }> = [
+    { source: isRecord(value.row) ? value.row : null, allowUnscopedModel: false },
+    {
+      source: isRecord(value.backgroundAgent) ? value.backgroundAgent : null,
+      allowUnscopedModel: true,
+    },
+    { source: isRecord(value.item) ? value.item : null, allowUnscopedModel: false },
+    {
+      source:
+        isRecord(value.item) && isRecord(value.item.backgroundAgent)
+          ? value.item.backgroundAgent
+          : null,
+      allowUnscopedModel: true,
+    },
+    {
+      source:
+        isRecord(value.thread) &&
+        (!target.conversationId ||
+          (nonBlank(value.thread.id) && value.thread.id.trim() === target.conversationId))
+          ? value.thread
+          : null,
+      allowUnscopedModel: false,
+    },
+    {
+      source: isRecord(value.childConversation) ? value.childConversation : null,
+      allowUnscopedModel: true,
+    },
   ];
-  for (const source of nested) {
-    if (source) contribute(target, source);
+  for (const entry of nested) {
+    if (entry.source) contribute(target, entry.source, entry.allowUnscopedModel);
   }
   if (!target.conversationId) return;
   const items = Array.isArray(value.items)
@@ -290,9 +344,16 @@ function resolveSubagentRow(
 ): SubagentRowMeta {
   if (!row.conversationId) return row;
   const resolvedStatus = statusResolver?.get(row.conversationId);
-  let enriched = resolvedStatus ? withResolvedThreadStatus(row, resolvedStatus) : row;
+  const fiberTerminal = isTerminalSubagentStatus(row.status);
+  const resolvedTerminal = isTerminalSubagentStatus(resolvedStatus);
+  let enriched =
+    resolvedStatus && (resolvedTerminal || !fiberTerminal)
+      ? withResolvedThreadStatus(row, resolvedStatus)
+      : row;
   const visibleStatus = prettySubagentStatus(enriched.status);
-  if (!visibleStatus || visibleStatus === "进行中" || visibleStatus === "等待中") {
+  if (fiberTerminal && !resolvedTerminal) {
+    statusResolver?.confirmTerminal?.(row.conversationId);
+  } else if (!visibleStatus || visibleStatus === "进行中" || visibleStatus === "等待中") {
     statusResolver?.ensure(row.conversationId);
   }
   const resolvedModel = modelResolver?.get(row.conversationId);

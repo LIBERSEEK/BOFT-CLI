@@ -1,15 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   formatSubagentRowMeta,
   installRendererSubagentRowMeta,
   isParentComposerModelLabel,
+  prettySubagentEffort,
   prettySubagentModel,
   prettySubagentStatus,
   subagentRowMetaFromProps,
   withResolvedThreadModel,
 } from "../src/renderer-subagent-row-meta.js";
-import { subagentThreadModelFromReadResult } from "../src/renderer-subagent-thread-model.js";
+import {
+  createSubagentThreadModelResolver,
+  createSubagentThreadStatusResolver,
+  isParentComposerModelLabel as isThreadParentComposerModelLabel,
+  subagentStatusFromReadResult,
+  subagentThreadModelFromReadResult,
+} from "../src/renderer-subagent-thread-model.js";
 
 describe("renderer subagent row meta", () => {
   it("formats status, model, and effort for an existing row", () => {
@@ -157,6 +164,196 @@ describe("renderer subagent row meta", () => {
         agentRole: "explore",
       }),
     ).toBe("已完成");
+  });
+
+  it("recognizes Gemini and Claude child model labels and formats kebab-case slugs", () => {
+    expect(isParentComposerModelLabel).toBe(isThreadParentComposerModelLabel);
+    expect(isParentComposerModelLabel("Gemini 4 Neon · xHigh")).toBe(false);
+    expect(isParentComposerModelLabel("Gemini 2.5 Pro · High")).toBe(false);
+    expect(isParentComposerModelLabel("Claude Sonnet 4.6 · High")).toBe(false);
+    expect(isParentComposerModelLabel("google/gemini-2.5-pro · High")).toBe(false);
+    expect(isParentComposerModelLabel("Antigravity · Gemini 4 Neon")).toBe(true);
+
+    expect(prettySubagentModel("gemini-4-neon")).toBe("Gemini 4 Neon");
+    expect(prettySubagentModel("gemini-2.5-pro")).toBe("Gemini 2.5 Pro");
+    expect(prettySubagentModel("gemini-3-flash")).toBe("Gemini 3 Flash");
+    expect(prettySubagentModel("google/gemini-2.5-flash-lite")).toBe("Gemini 2.5 Flash Lite");
+    expect(prettySubagentModel("Gemini 4 Neon · xHigh")).toBe("Gemini 4 Neon · xHigh");
+
+    expect(prettySubagentModel("claude-sonnet-4-6")).toBe("Claude Sonnet 4.6");
+    expect(prettySubagentModel("claude-opus-4-6")).toBe("Claude Opus 4.6");
+    expect(prettySubagentModel("claude-3-7-sonnet-20250219")).toBe("Claude 3.7 Sonnet");
+    expect(prettySubagentModel("anthropic/claude-opus-4-6")).toBe("Claude Opus 4.6");
+    expect(prettySubagentModel("gpt-5.3-codex")).toBe("GPT-5.3 Codex");
+
+    expect(prettySubagentEffort("xhigh")).toBe("xHigh");
+    expect(prettySubagentEffort("high")).toBe("High");
+    expect(prettySubagentStatus("inProgress")).toBe("进行中");
+    expect(prettySubagentStatus("queued")).toBe("等待中");
+    expect(prettySubagentStatus("succeeded")).toBe("已完成");
+    expect(prettySubagentStatus("failed")).toBe("失败");
+    expect(prettySubagentStatus("cancelled")).toBe("已中断");
+
+    expect(
+      formatSubagentRowMeta({
+        displayName: "Inspect Antigravity panel",
+        status: "active",
+        model: "gemini-4-neon",
+        reasoningEffort: "xhigh",
+      }),
+    ).toBe("进行中 · Gemini 4 Neon · xHigh");
+    expect(
+      formatSubagentRowMeta({
+        displayName: "Inspect Antigravity panel",
+        status: "completed",
+        model: "Gemini 4 Neon · xHigh",
+        reasoningEffort: "xhigh",
+      }),
+    ).toBe("已完成 · Gemini 4 Neon · xHigh");
+    expect(
+      formatSubagentRowMeta({
+        displayName: "Review diff",
+        status: "waiting",
+        model: "claude-sonnet-4-6",
+        reasoningEffort: "high",
+      }),
+    ).toBe("等待中 · Claude Sonnet 4.6 · High");
+  });
+
+  it("extracts Antigravity / Gemini child model and status from Fiber props and thread/read", () => {
+    expect(
+      subagentRowMetaFromProps({
+        backgroundAgent: {
+          conversationId: "agy-child-1",
+          displayName: "Codebase Researcher",
+          status: "active",
+          model: "Gemini 4 Neon · xHigh",
+          agentRole: "research",
+        },
+      }),
+    ).toEqual({
+      conversationId: "agy-child-1",
+      displayName: "Codebase Researcher",
+      status: "active",
+      model: "Gemini 4 Neon · xHigh",
+      agentRole: "research",
+    });
+
+    expect(
+      subagentThreadModelFromReadResult(
+        {
+          thread: {
+            id: "agy-child-1",
+            resolvedModelLabel: "Gemini 4 Neon · xHigh",
+          },
+        },
+        "agy-child-1",
+      ),
+    ).toEqual({ model: "Gemini 4 Neon · xHigh" });
+
+    expect(
+      subagentThreadModelFromReadResult(
+        {
+          thread: {
+            id: "agy-child-2",
+            model: "claude-opus-4-6",
+            reasoningEffort: "high",
+          },
+        },
+        "agy-child-2",
+      ),
+    ).toEqual({ model: "claude-opus-4-6", reasoningEffort: "high" });
+
+    expect(
+      subagentStatusFromReadResult(
+        {
+          thread: {
+            id: "agy-child-1",
+            status: { type: "idle" },
+            turns: [{ status: "completed" }],
+          },
+        },
+        "agy-child-1",
+      ),
+    ).toBe("completed");
+
+    expect(
+      subagentStatusFromReadResult(
+        {
+          thread: {
+            id: "agy-child-1",
+            status: { type: "systemError" },
+            turns: [],
+          },
+        },
+        "agy-child-1",
+      ),
+    ).toBe("failed");
+  });
+
+  it("retries partial model snapshots and confirms terminal status without noisy polling", async () => {
+    vi.useFakeTimers();
+    try {
+      const modelUpdates = vi.fn();
+      const readModel = vi
+        .fn()
+        .mockResolvedValueOnce({ model: "gemini-4-neon" })
+        .mockResolvedValueOnce({ model: "gemini-4-neon", reasoningEffort: "xhigh" });
+      const modelResolver = createSubagentThreadModelResolver({
+        read: readModel,
+        onUpdate: modelUpdates,
+        retryDelayMs: 500,
+      });
+
+      modelResolver.ensure("child-1");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(modelResolver.get("child-1")).toEqual({ model: "gemini-4-neon" });
+      expect(modelUpdates).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(modelResolver.get("child-1")).toEqual({
+        model: "gemini-4-neon",
+        reasoningEffort: "xhigh",
+      });
+      expect(modelUpdates).toHaveBeenCalledTimes(2);
+      modelResolver.dispose();
+
+      const statusUpdates = vi.fn();
+      const readStatus = vi
+        .fn()
+        .mockResolvedValueOnce("running")
+        .mockResolvedValueOnce("running")
+        .mockResolvedValueOnce("failed");
+      const statusResolver = createSubagentThreadStatusResolver({
+        read: readStatus,
+        onUpdate: statusUpdates,
+        maxAttempts: 2,
+        retryDelayMs: 1_000,
+      });
+
+      statusResolver.ensure("child-2");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusResolver.get("child-2")).toBe("running");
+      expect(statusUpdates).toHaveBeenCalledTimes(1);
+
+      // Re-calling ensure while retry timer is pending does not burn extra attempts.
+      statusResolver.ensure("child-2");
+      expect(readStatus).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(readStatus).toHaveBeenCalledTimes(2);
+      // Unchanged status does not trigger redundant onUpdate.
+      expect(statusUpdates).toHaveBeenCalledTimes(1);
+
+      // Fiber transitions to terminal ("done") -> confirmTerminal runs once to catch failed/interrupted.
+      statusResolver.confirmTerminal?.("child-2");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusResolver.get("child-2")).toBe("failed");
+      expect(statusUpdates).toHaveBeenCalledTimes(2);
+      statusResolver.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not scan DOM when Element is unavailable", () => {

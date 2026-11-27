@@ -109,6 +109,7 @@ import { RendererMethodUnavailableError } from "./renderer-request-sender.js";
 import { thinkingOptionsForModel } from "./renderer-model-picker.js";
 import { installRendererApprovalStyle } from "./renderer-approval-style.js";
 import { installRendererSubagentRowMeta } from "./renderer-subagent-row-meta.js";
+import { installRendererSummaryPanelGuard } from "./renderer-summary-panel-guard.js";
 import { readClaudePermissionModePreference } from "./renderer-permission-mode-preference.js";
 import { isPermissionModeControlReady } from "./renderer-permission-mode-picker.js";
 import {
@@ -889,6 +890,7 @@ export function installRendererBindingProbe(
 
   const disposeApprovalStyle = installRendererApprovalStyle(document);
   const subagentRowMeta = installRendererSubagentRowMeta();
+  const summaryPanelGuard = installRendererSummaryPanelGuard(document);
   const enabledAgents = [...new Set(options.enabledAgents ?? DEFAULT_RENDERER_AGENTS)];
   const controller = new DraftAgentController<Element>({
     enabledAgents,
@@ -4278,6 +4280,8 @@ export function installRendererBindingProbe(
       canOpenAdapterHandoff = nextCanOpenHandoff ?? null;
       modelControl = nextModelControl ?? null;
       adapterStatus = status;
+      subagentRowMeta.refresh();
+      summaryPanelGuard.refresh();
       widgets.refresh();
       treeRelay.reconnect();
       publishConnectionStatus();
@@ -4333,6 +4337,9 @@ export function installRendererBindingProbe(
     dispose() {
       if (disposed) return;
       disposed = true;
+      summaryPanelGuard.dispose();
+      subagentRowMeta.dispose();
+      disposeApprovalStyle();
       widgets.dispose();
       unbindDesktopExtensions();
       pendingDefaultPreferences.clear();
