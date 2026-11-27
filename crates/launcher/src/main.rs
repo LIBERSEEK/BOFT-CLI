@@ -181,14 +181,13 @@ const USAGE: &str = "usage:
   boft desktop-screenshot
   boft broker install|status|stop|uninstall
   boft delegate --help
-  boft host list ...
-  boft host info ...
+  boft host info|list ...
   boft project list ...
   boft harness list|inspect ...
   boft delegate start ...
   boft thread send|cancel|read|wait|watch|watches|list|file ...
   boft thread export <thread> (rarely needed)
-  boft client add|list|remove ...
+  boft client add|list|set|remove ...
   boft events [--after <id>] [--limit <n>] [--follow true|false]";
 
 fn usage() {
@@ -1692,8 +1691,18 @@ fn run_console_command(action: &str) -> Result<(), Box<dyn Error>> {
         )
         .into());
     }
+    let node = default_node_with_npm(installed.node, inherited_npm_node());
+    let node = if (!node.is_absolute() || !node.is_file())
+        && console::uses_npm_distribution(&installed.console_server)
+    {
+        let program = if cfg!(windows) { "node.exe" } else { "node" };
+        resolve_executable_on_path(Path::new(program))
+            .ok_or("The npm diagnostic console needs Node.js on PATH. Run `codexhost console` from a terminal with Node.js available.")?
+    } else {
+        resolve_default_node(node)?
+    };
     let command = console::ConsoleCommand {
-        node: resolve_default_node(default_node_with_npm(installed.node, inherited_npm_node()))?,
+        node,
         console_server: installed.console_server,
     };
     if console::run(&command, action)? {
@@ -1884,9 +1893,7 @@ fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             Ok(())
         }
         Some("desktop-screenshot") => Err("desktop-screenshot accepts no arguments".into()),
-        Some("host") if matches!(arguments.get(1).map(String::as_str), Some("info" | "list")) => {
-            run_delegation_cli(arguments)
-        }
+        Some("host") if is_delegation_host_command(arguments) => run_delegation_cli(arguments),
         Some("host") => host_service::run(&arguments[1..]),
         Some("web-service") => web_service::run(&arguments[1..]),
         Some("proxy-environment") if arguments.len() == 1 => {
@@ -1901,6 +1908,13 @@ fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             Err("invalid launcher arguments".into())
         }
     }
+}
+
+fn is_delegation_host_command(arguments: &[String]) -> bool {
+    arguments.first().is_some_and(|arg| arg == "host")
+        && arguments
+            .get(1)
+            .is_some_and(|arg| matches!(arg.as_str(), "info" | "list"))
 }
 
 fn main() -> ExitCode {
@@ -2112,6 +2126,29 @@ mod tests {
             "get".into(),
             "--json".into()
         ]));
+    }
+
+    #[test]
+    fn host_delegation_routing_matches_info_and_list_only() {
+        for args in [
+            vec!["host".into(), "info".into()],
+            vec!["host".into(), "info".into(), "--json".into()],
+            vec!["host".into(), "list".into()],
+            vec!["host".into(), "list".into(), "--json".into()],
+            vec!["host".into(), "list".into(), "--help".into()],
+        ] {
+            assert!(super::is_delegation_host_command(&args), "{args:?}");
+        }
+        for args in [
+            vec!["host".into()],
+            vec!["host".into(), "--node".into(), "/usr/bin/node".into()],
+            vec!["host".into(), "start".into()],
+            vec!["host".into(), "status".into()],
+            vec!["delegate".into(), "list".into()],
+        ] {
+            assert!(!super::is_delegation_host_command(&args), "{args:?}");
+        }
+        assert!(super::USAGE.contains("boft host info|list ..."));
     }
 
     #[test]

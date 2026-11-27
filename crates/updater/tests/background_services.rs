@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 // A platform package installed as its own global package in `$HOME/node_modules`.
-const PACKAGE: &str = "node_modules/@codexhost/cli-fixture";
+const PACKAGE: &str = "node_modules/@liberseek/boft-cli-fixture";
 
 struct Fixture {
     root: PathBuf,
@@ -22,10 +22,11 @@ impl Fixture {
             thread::current().id()
         ));
         fs::create_dir_all(root.join(PACKAGE).join("bin")).unwrap();
+        fs::create_dir_all(root.join(PACKAGE).join("app")).unwrap();
         for name in ["web-running", "host-running", "console-running"] {
             fs::write(root.join(name), "running").unwrap();
         }
-        let launcher = root.join(PACKAGE).join("bin/codexhost");
+        let launcher = root.join(PACKAGE).join("bin/boft");
         fs::write(
             &launcher,
             r#"#!/bin/sh
@@ -40,10 +41,21 @@ printf 'Host stopped; interrupted tasks: 7\n<opaque output>\n'
         )
         .unwrap();
         fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
-        fs::write(root.join("install.sh"), format!(
-            "set -eu\nif [ \"$1\" = root ]; then echo \"$HOME/node_modules\"; exit 0; fi\n[ ! -f \"$HOME/web-running\" ]\n[ ! -f \"$HOME/host-running\" ]\nprintf 'install\\n' >> \"$HOME/order\"\nexit {}\n",
-            if fail_install { 1 } else { 0 }
-        )).unwrap();
+        fs::write(
+            root.join("install.sh"),
+            format!(
+                r#"set -eu
+if [ "$1" = root ]; then echo "$HOME/node_modules"; exit 0; fi
+[ ! -f "$HOME/web-running" ]
+[ ! -f "$HOME/host-running" ]
+printf 'install\n' >> "$HOME/order"
+if [ '{}' = true ]; then exit 1; fi
+printf '%s' '{{"schemaVersion":1,"version":"1.2.3","distribution":"npm","target":"fixture"}}' > "$HOME/{PACKAGE}/app/codexhost-distribution.json"
+"#,
+                fail_install,
+            ),
+        )
+        .unwrap();
         fs::write(root.join("launch.sh"), format!(
             "set -eu\nprintf 'relaunch\\n' >> \"$HOME/order\"\ntouch \"$HOME/web-running\" \"$HOME/host-running\"\nprintf '%s' '{}' > \"$HOME/runtime.json\"\n",
             serde_json::json!({ "schema_version":1, "launcher_pid":std::process::id(), "control_port":4468, "nonce":"a".repeat(32) })
@@ -76,7 +88,7 @@ fn update(fail_install: bool, host_running: bool) {
     let mut fixture = Fixture::new(fail_install);
     if !host_running {
         fs::remove_file(fixture.root.join("host-running")).unwrap();
-        let launcher = fixture.root.join("package/bin/codexhost");
+        let launcher = fixture.root.join(PACKAGE).join("bin/boft");
         let script = fs::read_to_string(&launcher)
             .unwrap()
             .replace(
@@ -175,7 +187,7 @@ fn failed_pre_update_shutdown_does_not_install_and_preserves_the_gui_error() {
 
 fn assert_managed_update_failure(stop_fails: bool) {
     let mut fixture = Fixture::new(true);
-    let launcher = fixture.root.join(PACKAGE).join("bin/codexhost");
+    let launcher = fixture.root.join(PACKAGE).join("bin/boft");
     let script = fs::read_to_string(&launcher).unwrap().replace(
         "[ \"$3\" = /bin/sh ]",
         "[ \"$3\" = /bin/sh ]\n[ \"$4\" = --data ]\n[ \"$5\" = \"$HOME/data\" ]\n[ \"$CODEXHOST_DATA_DIR\" = \"$HOME/data\" ]",
