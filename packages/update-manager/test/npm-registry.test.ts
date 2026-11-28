@@ -131,7 +131,7 @@ describe("fetchLatestNpmRelease", () => {
   const fallbackNpmCliPath = "/prefix/lib/node_modules/npm/bin/npm-cli.js";
 
   it("reads the stable version from the registry dist-tags", async () => {
-    const asked: readonly string[][] = [];
+    const asked: string[][] = [];
     const version = await fetchLatestNpmRelease(
       fallbackNodePath,
       fallbackNpmCliPath,
@@ -143,7 +143,7 @@ describe("fetchLatestNpmRelease", () => {
     expect(version).toEqual({
       version: "1.3.0",
       releaseNotes: null,
-      releaseNotesUrl: "",
+      releaseNotesUrl: null,
       assets: [],
     });
     expect(asked).toEqual([["view", "@liberseek/boft-cli", "dist-tags.latest"]]);

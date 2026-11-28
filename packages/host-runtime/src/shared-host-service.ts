@@ -11,10 +11,12 @@ import { installedHarnessPluginOptions } from "./installed-harness-plugins.js";
 import { hasLauncherManagedUpdateRuntime, prepareDelegationRuntime } from "./run-host-runtime.js";
 import { createHostUpdateCoordinator } from "./update-coordinator.js";
 import { HostReleaseAnnouncement } from "./release-announcement.js";
+import { HostProductTelemetry } from "./product-telemetry.js";
 import { prepareLocalCodex } from "./native-account-host.js";
 import { startClientChannelServer } from "./client-channel-server.js";
 import { startConsoleControlServer } from "./console-control-server.js";
 import { SharedThreadOwner } from "./shared-thread-owner.js";
+import { nativeRelaySession } from "./native-relay.js";
 import { sharedHostDesktop } from "./shared-host-desktop.js";
 import type { DelegationControlRegistration } from "./delegation-types.js";
 import { watchRemoteListenerSupervisor } from "./remote-listener-supervisor.js";
@@ -149,6 +151,14 @@ export async function runSharedHostService(
           fileURLToPath(runtimeUrl),
           hostEnvironment,
         );
+        const productTelemetry = new HostProductTelemetry({
+          runtimePath: fileURLToPath(runtimeUrl),
+          environment: hostEnvironment,
+        });
+        if (hostEnvironment.CODEXHOST_REMOTE_SSH_MANAGED === "1") {
+          productTelemetry.recordSurface("ssh-remote");
+        }
+        productTelemetry.start();
         const host = new AppServerHost({
           stockCodexPath: values["stock-codex"] ?? "",
           arguments: [],
@@ -165,6 +175,7 @@ export async function runSharedHostService(
           modelPrices: prices,
           usageStatistics,
           releaseAnnouncement,
+          productTelemetry,
           ...(updateCoordinator ? { updateCoordinator } : {}),
           ...installed,
           ...(values.plugins
@@ -194,6 +205,7 @@ export async function runSharedHostService(
           store,
           prices,
           releaseAnnouncement,
+          productTelemetry,
           ...(updateCoordinator ? { updateCoordinator } : {}),
           delegation: () => delegation,
           register: (api: DelegationControlRegistration) => registry.register(api),
@@ -213,19 +225,19 @@ export async function runSharedHostService(
           channel = await startClientChannelServer({
             environment: env,
             owner: "service",
-            externalSession: (streams) => {
-              if (stopping) throw new Error("Shared Host is stopping");
-              return owner.createSession(streams);
-            },
+            nativeSession: (streams) => nativeRelaySession(official.officialRuntimeScope, streams),
+            externalSession: (streams) => owner.createSession(streams),
             shutdown: {
+              isStopping: () => stopping,
               runningTasks: () =>
-                new Set([host, ...desktops].flatMap((owner) => owner.runningThreadIds())).size,
+                new Set([
+                  ...official.officialRuntimeScope.owner.activeThreadIds,
+                  ...[host, ...desktops].flatMap((owner) => owner.runningThreadIds()),
+                ]).size,
               stop,
             },
-            desktopSession: (streams, request) => {
-              if (stopping) throw new Error("Shared Host is stopping");
-              return sharedHostDesktop(desktopOptions, streams, request);
-            },
+            desktopSession: (streams, request) =>
+              sharedHostDesktop(desktopOptions, streams, request),
             target: {
               clientEvents: host.clientEvents,
               handleClientRequest: (method, params) => host.handleClientRequest(method, params),
@@ -258,6 +270,7 @@ export async function runSharedHostService(
           await ready("ready\n");
           return await running;
         } finally {
+          productTelemetry.close();
           supervisor.close();
           process.removeListener("SIGTERM", stop);
           process.removeListener("SIGINT", stop);

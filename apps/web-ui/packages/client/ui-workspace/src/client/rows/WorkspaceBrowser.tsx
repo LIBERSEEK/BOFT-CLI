@@ -108,7 +108,10 @@ import {
   filterWorkspacesByHostScope,
   hasRemotePeerWorkspaces,
   hasRemoteWorkspaces,
+  hostScopeIncludesLocalSessions,
+  hostScopeIncludesUngroupedLocal,
   isHostScopeFiltered,
+  isRemoteFallbackWorkspace,
   loadHostScopeFilter,
   pruneUnavailableHostScopeFilter,
   reconcileHostScopeFilter,
@@ -661,6 +664,15 @@ function SessionTree({
     return result;
   }, [list, workspaces, rowState, statuses, expandedGroups, canStartProjectless, forestRoots]);
   const now = Date.now();
+  const sessionWindow = (group: GroupNode) =>
+    sidebarWindow(
+      group.sessions,
+      group.workspaceId !== undefined && !group.remote
+        ? group.sessions.length
+        : (sessionLimits[group.key] ?? GROUP_INITIAL_ROWS),
+      current,
+      revealSessionId,
+    );
   const commitSessionDrag = (activeDrag: DragState, over: NonNullable<DragState["over"]>): void => {
     if (sessionDropCommitted.current) return;
     sessionDropCommitted.current = true;
@@ -674,13 +686,12 @@ function SessionTree({
         : workspaces.find((workspace) => workspace.workspaceId === activeDrag.accountKey)
             ?.sessionIds;
     if (accountSessionIds === undefined) return;
-    const renderedSessions = sidebarWindow(
-      group.sessions,
-      sessionLimits[group.key] ?? GROUP_INITIAL_ROWS,
-      current,
-      revealSessionId,
-    ).rows;
-    const nextOrder = sessionDragOrder(accountSessionIds, renderedSessions, activeDrag, over);
+    const nextOrder = sessionDragOrder(
+      accountSessionIds,
+      sessionWindow(group).rows,
+      activeDrag,
+      over,
+    );
     if (nextOrder !== undefined) setSessionOrder(activeDrag.accountKey, nextOrder);
   };
   const commitWorkspaceDrag = (
@@ -773,10 +784,9 @@ function SessionTree({
   );
   const workspacesSectionExpanded = sectionExpanded(sectionExpansion, WORKSPACES_SECTION_KEY);
 
-  // Folding a group returns its Session window to the default, so reopening it
-  // shows the same rows a first visit does.
+  // Groups with a presentation window reopen at the default limit.
   const toggleGroup = (group: GroupNode): void => {
-    if (group.expanded) {
+    if (group.expanded && (group.workspaceId === undefined || group.remote)) {
       setSessionLimits((limits) => ({ ...limits, [group.key]: GROUP_INITIAL_ROWS }));
     }
     setGroupExpanded(group.key, !group.expanded);
@@ -790,14 +800,6 @@ function SessionTree({
     [list, rowState, statuses, forestRoots],
   );
   const showPinnedSection = pinnedRows.length > 0 || pinnedGroups.length > 0;
-  const projectSessionIds = new Set<string>(
-    allWorkspaces.flatMap((workspace) => {
-      const linked = linkedRoots.get(workspace.workspaceId);
-      return linked === undefined || linked.size === 0
-        ? workspace.sessionIds
-        : workspace.sessionIds.filter((id) => !linked.has(id));
-    }),
-  );
   const rowKeys: string[] = [];
   if (showPinnedSection) {
     rowKeys.push(`section:${PINNED_SECTION_KEY}`);
@@ -816,6 +818,7 @@ function SessionTree({
   };
   const renderGroup = (group: GroupNode, depth: number): ReactNode => {
     const workspaceId = group.workspaceId;
+    const localWorkspace = workspaceId !== undefined && !group.remote;
     const pinned = pinnedWorkspaces.has(group.key);
     const children = childrenByParent.get(group.key) ?? [];
     const sectioned = sectionOf.has(group.key);
@@ -825,13 +828,7 @@ function SessionTree({
         sectionOf,
         parents: reorderParents,
       });
-    const visible = sidebarWindow(
-      group.sessions,
-      sessionLimits[group.key] ?? GROUP_INITIAL_ROWS,
-      current,
-      revealSessionId,
-      workspaceId === undefined ? projectSessionIds : undefined,
-    );
+    const visible = sessionWindow(group);
     rowKeys.push(`workspace:${group.key}`);
     const childRows = group.expanded ? children.map((child) => renderGroup(child, depth + 1)) : [];
     // A folded project hides its Threads and, in the tree view, its nested Workspaces.
@@ -853,8 +850,12 @@ function SessionTree({
           ? `linked:${group.key}:${id}`
           : `session:${id}`;
     for (const node of sessions) rowKeys.push(rowKeyOf(node.id));
-    const groupHasMore = group.remote ? false : list.hasMore;
-    const canExpand = group.expanded && (visible.hiddenCount > 0 || groupHasMore);
+    const history = localWorkspace
+      ? (list.workspaceHistory?.[workspaceId] ??
+        (list.canSearchWorkspaceHistory ? "search" : "done"))
+      : undefined;
+    const hasMore = history === undefined ? !group.remote && list.hasMore : history !== "done";
+    const canExpand = group.expanded && (visible.hiddenCount > 0 || hasMore);
     if (canExpand) rowKeys.push(`overflow:${group.key}`);
     const workspaceMarker =
       workspaceId !== undefined && workspaceDrag?.over?.id === workspaceId
@@ -1093,21 +1094,31 @@ function SessionTree({
               <SessionListExpansion
                 rowKey={`overflow:${group.key}`}
                 hiddenCount={visible.hiddenCount}
-                hasMore={groupHasMore}
-                loading={group.remote ? false : list.loading}
-                expand={() => {
-                  setSessionLimits((limits) => ({
-                    ...limits,
-                    [group.key]: (limits[group.key] ?? GROUP_INITIAL_ROWS) + SIDEBAR_PAGE_ROWS,
-                  }));
-                }}
-                // A local project reads on until one of its own Sessions arrives; Recents
-                // keep the plain next page.
-                loadMoreSessions={() => {
-                  loadMoreSessions(
-                    workspaceId === undefined || group.remote ? undefined : workspaceId,
-                  );
-                }}
+                hasMore={hasMore}
+                loading={
+                  history === undefined ? !group.remote && list.loading : history === "loading"
+                }
+                workspaceHistory={history}
+                workspaceId={localWorkspace ? workspaceId : undefined}
+                fillWorkspace={
+                  localWorkspace &&
+                  workspaceReady &&
+                  list.phase === "ready" &&
+                  list.workspaceHistory?.[workspaceId] === undefined &&
+                  visible.ordinaryCount < GROUP_INITIAL_ROWS
+                }
+                expand={
+                  localWorkspace
+                    ? undefined
+                    : () => {
+                        setSessionLimits((limits) => ({
+                          ...limits,
+                          [group.key]:
+                            (limits[group.key] ?? GROUP_INITIAL_ROWS) + SIDEBAR_PAGE_ROWS,
+                        }));
+                      }
+                }
+                loadMoreSessions={loadMoreSessions}
                 t={t}
               />
             )}
@@ -1764,16 +1775,19 @@ function WorkspaceBrowserContent({
   const list = useSessions((state) => state);
   const storedWorkspaces = useWorkspaces((state) => state.items);
   const canStartProjectless = useWorkspaces((state) => state.canStartProjectless === true);
-  // The resolved name, not `t`, is the memo dependency: the bound seat keeps
+  // The resolved names, not `t`, are the memo dependencies: the bound seat keeps
   // its identity across a language switch.
   const defaultWorkspaceName = t("workspace.defaultName");
+  const remoteOtherSessionsLabel = t("group.remoteOtherSessions");
   const workspaces = useMemo(
     () =>
       storedWorkspaces.map((workspace) => ({
         ...workspace,
-        title: workspaceDisplayTitle(workspace.title, defaultWorkspaceName),
+        title: isRemoteFallbackWorkspace(workspace)
+          ? remoteOtherSessionsLabel
+          : workspaceDisplayTitle(workspace.title, defaultWorkspaceName),
       })),
-    [storedWorkspaces, defaultWorkspaceName],
+    [storedWorkspaces, defaultWorkspaceName, remoteOtherSessionsLabel],
   );
   const workspacePhase = useWorkspaces((state) => state.phase);
   const workspaceStreamState = useWorkspaces((state) => state.state);
@@ -2137,6 +2151,17 @@ function WorkspaceBrowserContent({
     orderedWorkspaces,
     effectiveHostScopeFilter,
   ]);
+  const scopedCanStartProjectless = useMemo(
+    () =>
+      canStartProjectless &&
+      hostScopeIncludesUngroupedLocal(effectiveHostScopeFilter, orderedWorkspaces),
+    [canStartProjectless, effectiveHostScopeFilter, orderedWorkspaces],
+  );
+  const localPaginationInScope = useMemo(
+    () =>
+      hostScopeIncludesLocalSessions(effectiveHostScopeFilter, orderedWorkspaces, scopedWorkspaces),
+    [effectiveHostScopeFilter, orderedWorkspaces, scopedWorkspaces],
+  );
   const scopedList = useMemo(() => {
     if (!hostScopeFiltered) return list;
     const allowedIds = new Set(
@@ -2154,10 +2179,12 @@ function WorkspaceBrowserContent({
     return {
       ...list,
       ids: list.ids.filter((id) => allowedIds.has(id)),
+      ...(localPaginationInScope ? {} : { hasMore: false, loading: false }),
     };
   }, [
     hostScopeFiltered,
     list,
+    localPaginationInScope,
     visibleWorkspaceIdSet,
     orderedWorkspaces,
     effectiveHostScopeFilter,
@@ -2793,7 +2820,7 @@ function WorkspaceBrowserContent({
               allWorkspaces={orderedWorkspaces}
               linkedRoots={linkedRoots}
               ungroupedSessionIds={orderedUngroupedSessionIds}
-              canStartProjectless={canStartProjectless}
+              canStartProjectless={scopedCanStartProjectless}
               workspaceReady={workspaceReady}
               nestWorkspaces={groupBy === "workspace-tree"}
               animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}/${hostScopeResetKey}`}

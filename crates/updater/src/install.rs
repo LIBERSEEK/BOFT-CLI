@@ -262,7 +262,19 @@ fn install_macos(request: &UpdateRequest, macos: &MacOsInstallation) -> Result<(
                 .args(["--verify", "--deep", "--strict"])
                 .arg(&staged),
             "macOS application integrity check",
-        )
+        )?;
+        let signing_data_dir = request.data_directory.clone().or_else(|| {
+            env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".codexhost"))
+        });
+        if let Some(data_dir) = signing_data_dir
+            && let Err(error) =
+                codexhost_platform::resign_staged_macos_app_if_enabled(&data_dir, &staged)
+        {
+            eprintln!(
+                "codexhost updater: warning: could not re-sign updated macOS app with local certificate: {error}"
+            );
+        }
+        Ok(())
     })();
     let detach_result = run_checked(
         Command::new("/usr/bin/hdiutil").arg("detach").arg(&mount),
@@ -596,6 +608,7 @@ printf '{{"schemaVersion":1,"version":"%s","distribution":"npm","target":"fixtur
                 wait_executable: "/unused".into(),
                 runtime_descriptor_path: "/unused".into(),
                 restart_target: RestartTarget::Desktop,
+                restart_desktop_shell: false,
                 data_directory: None,
                 service_managed: false,
                 status_path: directory.join("status.json"),
@@ -701,6 +714,7 @@ printf '{{"schemaVersion":1,"version":"%s","distribution":"npm","target":"fixtur
                 wait_executable: path.clone(),
                 runtime_descriptor_path: path.clone(),
                 restart_target: RestartTarget::Desktop,
+                restart_desktop_shell: false,
                 data_directory: None,
                 service_managed: false,
                 status_path: path.clone(),

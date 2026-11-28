@@ -8,6 +8,11 @@ import {
 } from "./host-extension-management.js";
 import { THREAD_ARCHIVE_CONFIRM_METHOD } from "./thread-archive-confirm.js";
 import { THREAD_HANDOFF_METHOD, threadHandoffMetadataSchema } from "./thread-handoff.js";
+import {
+  PRODUCT_TELEMETRY_GET_METHOD,
+  PRODUCT_TELEMETRY_SET_METHOD,
+  PRODUCT_TELEMETRY_SIGNAL_METHOD,
+} from "./telemetry.js";
 
 /** Authenticated local owner channel. Notifications invalidate state; they are
  * NOT appendable transcript deltas. Clients reconcile absolute snapshots. */
@@ -98,8 +103,14 @@ export const CLIENT_CHANNEL_METHODS = [
   "codexhost/update/check",
   "codexhost/update/start",
   "codexhost/update/status",
+  "codexhost/update/macos-signing/status",
+  "codexhost/update/macos-signing/setup",
+  "codexhost/update/macos-signing/remove",
   "codexhost/announcement/get",
   "codexhost/announcement/acknowledge",
+  PRODUCT_TELEMETRY_GET_METHOD,
+  PRODUCT_TELEMETRY_SET_METHOD,
+  PRODUCT_TELEMETRY_SIGNAL_METHOD,
   "codexhost/sessions/loaded/list",
 ] as const;
 /** Native custom sections in the order returned by the official app-server. */
@@ -344,6 +355,8 @@ export const clientThreadSnapshotSchema = z.object({
       modelProvider: z.string().min(1),
       createdAt: z.number(),
       updatedAt: z.number(),
+      /** Last conversation activity in Unix seconds, distinct from metadata writes. */
+      recencyAt: z.number().nullable().optional(),
       status: z.object({ type: z.string() }).passthrough(),
       name: z.string().nullable().optional(),
       preview: z.string().optional(),

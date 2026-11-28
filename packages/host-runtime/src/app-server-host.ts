@@ -56,8 +56,6 @@ import {
   consoleOpenResultSchema,
   webOpenParamsSchema,
   webOpenResultSchema,
-} from "@codexhost/shared-contracts";
-import {
   externalUrlOpenParamsSchema,
   externalUrlOpenResultSchema,
 } from "@codexhost/shared-contracts";
@@ -295,6 +293,11 @@ import {
 import { OfficialAdmissionError } from "./codex-runtime/official-work-gate.js";
 import type { HostUpdateCoordinator } from "./update-coordinator.js";
 import type { HostReleaseAnnouncement } from "./release-announcement.js";
+import {
+  handleProductTelemetryClientRequest,
+  isProductTelemetryMethod,
+  type HostProductTelemetry,
+} from "./product-telemetry.js";
 import type { HostConsoleOpener } from "./console-opener.js";
 import type { HostWebOpener } from "./web-opener.js";
 
@@ -462,11 +465,12 @@ export interface AppServerHostOptions {
   onRequestRoute?: (observation: RequestRouteObservation) => void;
   updateCoordinator?: HostUpdateCoordinator;
   releaseAnnouncement?: HostReleaseAnnouncement;
+  productTelemetry?: HostProductTelemetry;
   runtimeMaintenance?: RuntimeMaintenance;
   /** Present only on the local Host started by the Launcher. */
   consoleOpener?: HostConsoleOpener;
-  externalUrlOpener?: (url: string) => Promise<void>;
   webOpener?: HostWebOpener;
+  externalUrlOpener?: (url: string) => Promise<void>;
   onDelegationApi?: (api: DelegationControlRegistration) => (() => void) | undefined;
   /** Shared by all Hosts of one runtime; defaults to the bundled snapshot only. */
   modelPrices?: ModelPriceCatalog;
@@ -1147,6 +1151,7 @@ export class AppServerHost {
       clientHistoryTurns: (thread) => this.#externalHistoryTurns(thread, true),
       queueSnapshot: (threadId) => this.#externalQueue.snapshot(threadId),
       readThreadHandoff: (threadId) => this.#repository.getThreadHandoff(threadId),
+      onNativeTurnStart: () => this.#options.productTelemetry?.recordHarness("codex"),
       ...(this.#options.externalOnly
         ? {
             native: {
@@ -1352,11 +1357,24 @@ export class AppServerHost {
         ),
       sendOfficial: (input) => this.#sendOfficialDelegationThread(input),
       cancelOfficial: (input) => this.#cancelOfficialDelegationThread(input),
-      startOfficial: (input, resolveConfiguration) =>
-        this.#startOfficialDelegation(input, resolveConfiguration),
+      startOfficial: (input, resolveConfiguration, readParent) =>
+        this.#startOfficialDelegation(input, resolveConfiguration, readParent),
       listOfficial: (input) => this.#listDelegationThreads(input),
-      officialThreadMetadata: (threadId) => this.#readOfficialThreadMetadata(threadId),
+      officialThreadMetadata: (threadId) => this.#readThreadMetadata(threadId),
       projectExists: (projectId) => this.#projectExists(projectId),
+      sharedParentMetadata: async (threadId) => {
+        const bridge = options.sharedThreads;
+        if (!bridge?.options.delegateCreates) return null;
+        const harnessId = (await bridge.ownership([threadId])).get(threadId);
+        if (!harnessId) return null;
+        const parent = await this.#readThreadMetadata(threadId, bridge);
+        if (!parent)
+          throw new DelegationControlError(
+            "DELEGATION_FAILED",
+            "Unable to read the shared parent Thread before delegation",
+          );
+        return { ...parent, harnessId };
+      },
       activeOfficialParents: () => [...this.#activeOfficialTurns.keys()],
       externalThreadBusy: (thread) => this.#externalThreadBusy(thread),
       externalQueueWaiting: (thread) => this.#externalQueue.has(thread.id),
@@ -1532,10 +1550,11 @@ export class AppServerHost {
       attachUsageStatistics: () => this.#attachUsageStatistics(),
       inspectHarnessAccount: (adapter, refresh) => this.#inspectHarnessAccount(adapter, refresh),
       releaseAnnouncement: options.releaseAnnouncement,
+      productTelemetry: options.productTelemetry,
       handleUpdateRequest: (request) => this.#handleUpdateRequest(request),
       handleConsoleOpen: (request) => this.#handleConsoleOpen(request),
-      handleExternalUrlOpen: (request) => this.handleExternalUrlOpen(request),
       handleWebOpen: (request) => this.#handleWebOpen(request),
+      handleExternalUrlOpen: (request) => this.#handleExternalUrlOpen(request),
       handleCodexAccountRequest: (request) => this.#handleCodexAccountRequest(request),
       inspectHarness: (request) => this.#inspectHarness(request),
       openHarnessWebUi: (request) => this.#openHarnessWebUi(request),
@@ -2053,6 +2072,8 @@ export class AppServerHost {
   handleClientRequest(method: string, input: unknown): Promise<ConsoleHostReply> {
     if (isHostExtensionManagementMethod(method))
       return handleHostExtensionRequest(this.hostExtensions, method, input);
+    if (isProductTelemetryMethod(method))
+      return handleProductTelemetryClientRequest(this.#options.productTelemetry, method, input);
     return this.#client.handleClientRequest(method, input);
   }
 
@@ -2690,6 +2711,9 @@ export class AppServerHost {
             },
           });
       }
+      if (request.method === "turn/start") {
+        this.#options.productTelemetry?.recordHarness("codex");
+      }
       if (
         request.method === "thread/delete" &&
         isRecord(request.params) &&
@@ -3079,21 +3103,24 @@ export class AppServerHost {
     return thread !== null || childDelegation !== null || delegation !== null;
   }
 
-  async #readOfficialThreadMetadata(
+  async #readThreadMetadata(
     threadId: string,
-  ): Promise<{ cwd?: string; title?: string; projectId?: string }> {
-    const response = await this.#requestOfficial("thread/read", { threadId, includeTurns: false });
-    if (isRecord(response.error)) return {};
+    owner?: SharedThreadBridge,
+  ): Promise<{ cwd?: string; title?: string; projectId?: string } | null> {
+    const params = { threadId, includeTurns: false };
+    const response = owner
+      ? await owner.request("thread/read", params)
+      : await this.#requestOfficial("thread/read", params);
     const result = isRecord(response.result) ? response.result : null;
     const thread = result && isRecord(result.thread) ? result.thread : null;
-    if (!thread) return {};
+    if (!thread) return null;
     const title =
       typeof thread.name === "string" && thread.name.trim() ? thread.name : thread.preview;
     const projectId = storedThreadMetadataV1Schema.shape.projectId.safeParse(thread.projectId);
     return {
       ...(typeof thread.cwd === "string" && thread.cwd.trim() ? { cwd: thread.cwd } : {}),
-      ...(typeof title === "string" && title.trim() ? { title } : {}),
       ...(projectId.success && projectId.data ? { projectId: projectId.data } : {}),
+      ...(typeof title === "string" && title.trim() ? { title } : {}),
     };
   }
 
@@ -3201,16 +3228,12 @@ export class AppServerHost {
   }
 
   async #startOfficialDelegation(
-    input: DelegationStartInput & {
-      parentThreadId: string;
-      cwd: string;
-      title: string;
-      projectId?: string;
-    },
+    input: DelegationStartInput & { parentThreadId: string; cwd: string; title: string },
     resolveConfiguration: (
       model: HarnessModelRef | undefined,
       inspected?: HarnessInspectResult,
     ) => ReturnType<typeof resolveDelegationConfiguration>,
+    readParent: () => Promise<{ harnessId: string; projectId?: string }>,
   ): Promise<DelegationStartResult> {
     let inspected: HarnessInspectResult | undefined;
     const requestedModel = input.officialModelArgument ?? input.model;
@@ -3272,6 +3295,7 @@ export class AppServerHost {
         turnId: turnId ?? "pending",
         harnessId: "codex",
         deepLink: `codex://threads/${existing.childHostThreadId}`,
+        cwd: path.resolve(input.cwd),
         status: existing.status,
         next: {
           read: `codexhost thread read ${existing.childHostThreadId}`,
@@ -3279,12 +3303,16 @@ export class AppServerHost {
         },
       };
     }
+    const parent = await readParent();
     const selection = await resolveConfiguration(explicitModel, inspected);
     const { model, thinkingOptionId } = selection;
     const nativeSelection = model ? officialCodexModelSelection(model) : undefined;
+    const cwd = path.resolve(input.cwd);
     const started = await this.#requestOfficial("thread/start", {
-      cwd: input.cwd,
-      ...(input.projectId ? { projectId: input.projectId } : {}),
+      cwd,
+      ...(parent.projectId && (await this.#projectExists(parent.projectId))
+        ? { projectId: parent.projectId }
+        : {}),
       ...nativeSelection,
       approvalPolicy: "never",
       sandbox: "danger-full-access",
@@ -3301,12 +3329,11 @@ export class AppServerHost {
     let turnId: string;
     try {
       // Persist the delegation lineage before turn/start so hop enforcement closes the first-turn window.
-      const source = await this.#repository.find(input.parentThreadId);
       await this.#repository.createDelegation({
         delegationId,
         parentHostThreadId: hostThreadIdSchema.parse(input.parentThreadId),
         childHostThreadId: hostThreadIdSchema.parse(threadId),
-        sourceHarnessId: source?.harnessId ?? harnessIdSchema.parse("codex"),
+        sourceHarnessId: harnessIdSchema.parse(parent.harnessId),
         targetHarnessId: harnessIdSchema.parse("codex"),
         status: "creating",
         ...(input.requestId ? { requestId: input.requestId } : {}),
@@ -3349,7 +3376,7 @@ export class AppServerHost {
         harnessId: "codex",
         deepLink: `codex://threads/${threadId}`,
         status: pendingTerminal ?? "running",
-        cwd: thread && typeof thread.cwd === "string" ? thread.cwd : input.cwd,
+        cwd: thread && typeof thread.cwd === "string" ? thread.cwd : cwd,
         ...(model || thinkingOptionId
           ? {
               configuration: {
@@ -4254,7 +4281,27 @@ export class AppServerHost {
     }
   }
 
-  async handleExternalUrlOpen(request: JsonRpcRequest): Promise<void> {
+  async #handleWebOpen(request: JsonRpcRequest): Promise<void> {
+    if (!webOpenParamsSchema.safeParse(request.params ?? {}).success) {
+      await this.#writer.json(rpcError(request, -32602, "Web params must be empty"));
+      return;
+    }
+    const opener = this.#options.webOpener;
+    if (!opener) {
+      await this.#writer.json(
+        rpcError(request, -32090, "Web can be opened on the local Host only"),
+      );
+      return;
+    }
+    try {
+      const result = webOpenResultSchema.parse(await opener.open());
+      await this.#writer.json(rpcEnvelope(request, { result }));
+    } catch (error) {
+      await this.#writer.json(rpcError(request, -32092, errorMessage(error).slice(0, 500)));
+    }
+  }
+
+  async #handleExternalUrlOpen(request: JsonRpcRequest): Promise<void> {
     const params = externalUrlOpenParamsSchema.safeParse(request.params);
     if (!params.success) {
       await this.#writer.json(rpcError(request, -32602, "External URL must be http(s)"));
@@ -4272,26 +4319,6 @@ export class AppServerHost {
       await this.#writer.json(
         rpcEnvelope(request, { result: externalUrlOpenResultSchema.parse({}) }),
       );
-    } catch (error) {
-      await this.#writer.json(rpcError(request, -32092, errorMessage(error).slice(0, 500)));
-    }
-  }
-
-  async #handleWebOpen(request: JsonRpcRequest): Promise<void> {
-    if (!webOpenParamsSchema.safeParse(request.params ?? {}).success) {
-      await this.#writer.json(rpcError(request, -32602, "Web params must be empty"));
-      return;
-    }
-    const opener = this.#options.webOpener;
-    if (!opener) {
-      await this.#writer.json(
-        rpcError(request, -32090, "Web can be opened on the local Host only"),
-      );
-      return;
-    }
-    try {
-      const result = webOpenResultSchema.parse(await opener.open());
-      await this.#writer.json(rpcEnvelope(request, { result }));
     } catch (error) {
       await this.#writer.json(rpcError(request, -32092, errorMessage(error).slice(0, 500)));
     }
@@ -4322,6 +4349,26 @@ export class AppServerHost {
       }
       if (request.method === "codexhost/update/status") {
         const result = updateStatusResultSchema.parse(await coordinator.status());
+        await this.#writer.json(rpcEnvelope(request, { result: jsonValueSchema.parse(result) }));
+        return;
+      }
+      if (
+        request.method === "codexhost/update/macos-signing/status" ||
+        request.method === "codexhost/update/macos-signing/setup" ||
+        request.method === "codexhost/update/macos-signing/remove"
+      ) {
+        if (!coordinator.macosSigning) {
+          await this.#writer.json(
+            rpcError(request, -32090, "macOS local signing is unavailable on this Host"),
+          );
+          return;
+        }
+        const action = request.method.endsWith("/setup")
+          ? "setup"
+          : request.method.endsWith("/remove")
+            ? "remove"
+            : "status";
+        const result = await coordinator.macosSigning(action);
         await this.#writer.json(rpcEnvelope(request, { result: jsonValueSchema.parse(result) }));
         return;
       }
@@ -4818,8 +4865,8 @@ export class AppServerHost {
       }
       let catalog: HarnessCommandCatalog;
       try {
-        const metadata = await this.#readOfficialThreadMetadata(params.data.threadId);
-        if (!metadata.cwd) throw new Error("Codex Thread has no Skill workspace");
+        const metadata = await this.#readThreadMetadata(params.data.threadId);
+        if (!metadata?.cwd) throw new Error("Codex Thread has no Skill workspace");
         const response = await this.#requestOfficial("skills/list", { cwds: [metadata.cwd] });
         if (isRecord(response.error)) throw new Error(String(response.error.message));
         catalog = nativeThreadCommands(isRecord(response.result) ? response.result : {});
@@ -5781,15 +5828,24 @@ export class AppServerHost {
         this.#routeObservationTracker.bindCreatedThread(request.id, externalThread.id);
         await this.#writer.json(
           rpcEnvelope(request, {
-            result: threadForkResult(thread, {
+            result: {
+              thread,
               model: transportModelId,
+              modelProvider: "codexhost",
               cwd,
               approvalPolicy:
                 typeof params.approvalPolicy === "string" ? params.approvalPolicy : "never",
+              approvalsReviewer: "user",
               sandbox: sandboxResult(params),
+              reasoningEffort: "medium",
               serviceTier: "flex",
-              runtimeWorkspaceRoots: params.runtimeWorkspaceRoots,
-            }),
+              multiAgentMode: "explicitRequestOnly",
+              activePermissionProfile: null,
+              runtimeWorkspaceRoots: Array.isArray(params.runtimeWorkspaceRoots)
+                ? params.runtimeWorkspaceRoots
+                : [],
+              instructionSources: [],
+            },
           }),
         );
         // Draft prewarms remain provisional even when the Harness already has
@@ -5984,7 +6040,9 @@ export class AppServerHost {
         result: threadForkResult(result.responseThread, {
           model: result.derived.transportModelId,
           cwd: result.derived.cwd,
-          runtimeWorkspaceRoots: fork.runtimeWorkspaceRoots,
+          ...(fork.runtimeWorkspaceRoots
+            ? { runtimeWorkspaceRoots: fork.runtimeWorkspaceRoots }
+            : {}),
           ...(fork.approvalPolicy ? { approvalPolicy: fork.approvalPolicy } : {}),
           sandbox: sandboxResult(params),
           ...(fork.serviceTier ? { serviceTier: fork.serviceTier } : {}),
@@ -6343,7 +6401,9 @@ export class AppServerHost {
     const result = threadForkResult(responseThread, {
       model: thread.transportModelId,
       cwd: thread.cwd,
-      runtimeWorkspaceRoots: params.runtimeWorkspaceRoots,
+      runtimeWorkspaceRoots: Array.isArray(params.runtimeWorkspaceRoots)
+        ? params.runtimeWorkspaceRoots.filter((value): value is string => typeof value === "string")
+        : [],
       approvalPolicy: typeof params.approvalPolicy === "string" ? params.approvalPolicy : "never",
       sandbox: sandboxResult(params),
       ...(typeof params.serviceTier === "string" ? { serviceTier: params.serviceTier } : {}),
@@ -6574,6 +6634,7 @@ export class AppServerHost {
     if (this.#externalThreadBusy(thread)) {
       throw new DelegationControlError("THREAD_BUSY", "External Thread already has an active Turn");
     }
+    this.#options.productTelemetry?.recordHarness(thread.harnessId);
     const turnId = hostTurnIdSchema.parse(requestedTurnId);
     const projection: ProjectedTurn = {
       projector: new CodexTurnProjector({
@@ -6649,6 +6710,7 @@ export class AppServerHost {
   }
 
   async #startExternalTurn(request: JsonRpcRequest, thread: ExternalThread): Promise<void> {
+    this.#options.productTelemetry?.recordHarness(thread.harnessId);
     const context = requestObject(request).additionalContext;
     if (isRecord(context) && Object.hasOwn(context, THREAD_STEERING_CONTEXT_PARAM)) {
       await this.#steerExternalTurn(request, thread, true);
@@ -8349,7 +8411,7 @@ export class AppServerHost {
         let response;
         try {
           response =
-            reply.error !== undefined && reply.error !== null
+            "error" in reply
               ? { type: "question" as const, answers: {}, cancelled: true as const }
               : result.questionRequest.parseResponse(reply.result);
         } catch (error) {

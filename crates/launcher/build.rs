@@ -4,7 +4,6 @@ use std::process::Command;
 
 const ENGLISH_US_LANG_ID: u16 = 0x0409;
 const COMPANY_NAME: &str = "LIBERSEEK";
-const PRODUCT_NAME: &str = "BOFT CLI";
 const LEGAL_COPYRIGHT: &str = "Copyright (c) codexhost contributors";
 
 fn main() {
@@ -57,8 +56,8 @@ fn compile_bin_resource(
     resource
         .set_language(ENGLISH_US_LANG_ID)
         .set("CompanyName", COMPANY_NAME)
-        .set("ProductName", PRODUCT_NAME)
-        .set("FileDescription", file_description)
+        .set("ProductName", "BOFT CLI")
+        .set("FileDescription", "BOFT CLI")
         .set("OriginalFilename", original_filename)
         .set("InternalName", bin_name)
         .set("LegalCopyright", LEGAL_COPYRIGHT)
@@ -68,6 +67,9 @@ fn compile_bin_resource(
                 .to_str()
                 .expect("manifest path must be valid UTF-8"),
         );
+    if file_description != "BOFT CLI" {
+        resource.set("FileDescription", file_description);
+    }
 
     let rc_path = out_dir.join(format!("{bin_name}.rc"));
     resource

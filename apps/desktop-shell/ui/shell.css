@@ -902,6 +902,48 @@ html[data-platform="darwin"] .topbar {
   opacity: 0.85;
 }
 
+.remember-choice-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.remember-choice-toggle:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+}
+
+.remember-choice-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.remember-choice-toggle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.remember-choice-indicator {
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.remember-choice-toggle[aria-checked="true"] .remember-choice-indicator {
+  border-color: var(--border-brand);
+  background: var(--text-brand);
+  box-shadow: inset 0 0 0 3px var(--bg-surface);
+}
+
 /* ---------------- Loading & Reconnecting Page ---------------- */
 .loading-container {
   width: 100%;

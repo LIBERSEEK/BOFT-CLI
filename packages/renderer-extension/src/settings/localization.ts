@@ -328,6 +328,15 @@ export interface RendererSettingsMessages {
   };
   readonly updateStarCallout: string;
   readonly updateStarLink: string;
+  readonly macosSigningTitle: string;
+  readonly macosSigningDescription: string;
+  readonly macosSigningStatusEnabled: string;
+  readonly macosSigningStatusNeedsResign: string;
+  readonly macosSigningEnableButton: string;
+  readonly macosSigningResignButton: string;
+  readonly macosSigningSettingUp: string;
+  readonly macosSigningRemoveButton: string;
+  readonly macosSigningRemoving: string;
   readonly aboutTagline: string;
   readonly aboutLead: string;
   readonly aboutExtensionIntro: string;
@@ -699,6 +708,16 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
       description: "DeepSeek's native Harness, with full streaming and tool fidelity.",
     }),
   ]),
+  macosSigningTitle: "Keep macOS permissions after updates",
+  macosSigningDescription:
+    "Avoid re-granting notification or microphone permissions on updates (verified once on this Mac).",
+  macosSigningStatusEnabled: "On",
+  macosSigningStatusNeedsResign: "Needs re-sign",
+  macosSigningEnableButton: "Enable",
+  macosSigningResignButton: "Re-sign",
+  macosSigningSettingUp: "Verifying...",
+  macosSigningRemoveButton: "Turn off",
+  macosSigningRemoving: "Turning off...",
   aboutClosingParagraphs: Object.freeze([
     "Experience the strengths of third-party Agent Harnesses conveniently inside Codex.",
     "Keep the native Codex experience, and organize them to get outstanding work done.",
@@ -1058,6 +1077,15 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
       description: "深度求索原生 Harness，保留完整流式与工具能力。",
     }),
   ]),
+  macosSigningTitle: "更新后保留系统权限",
+  macosSigningDescription: "避免每次更新后重新授予通知、麦克风等权限（仅需本机验证一次）。",
+  macosSigningStatusEnabled: "已开启",
+  macosSigningStatusNeedsResign: "需重新验证",
+  macosSigningEnableButton: "开启",
+  macosSigningResignButton: "重新验证",
+  macosSigningSettingUp: "验证中…",
+  macosSigningRemoveButton: "关闭",
+  macosSigningRemoving: "关闭中…",
   aboutClosingParagraphs: Object.freeze([
     "让你便捷地在 Codex 中尽情体验第三方 Agent Harness 带来的优质能力。",
     "同时保留 Codex 的原生体验，并组织它们出色地完成任务。",

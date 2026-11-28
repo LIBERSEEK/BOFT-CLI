@@ -72,7 +72,7 @@ export const NPM_NODE_ENGINE =
 export const NPM_NODE_REQUIREMENT = `Node.js ${NPM_MINIMUM_NODE_VERSION} or later, except 23.x`;
 
 export const NPM_PACKAGE_DESCRIPTION =
-  "BOFT CLI runs Pi and other external harnesses inside Codex Desktop.";
+  "Run Pi and Claude Code as first-class external harnesses inside Codex Desktop.";
 
 const runtimeLicenses = [
   {
@@ -397,7 +397,7 @@ const startupTraceStartedAt = Date.now();
 function startupTrace(stage) {
   if (process.env.CODEXHOST_STARTUP_TRACE !== "1") return;
   console.error(
-    "[codexhost startup +" + (Date.now() - startupTraceStartedAt) + "ms] npm: " + stage,
+    "[boft startup +" + (Date.now() - startupTraceStartedAt) + "ms] npm: " + stage,
   );
 }
 function printStarPrompt() {
@@ -471,7 +471,7 @@ try {
 }
 if (platformVersion !== version) {
   fail(
-    \`platform package version mismatch: '\${platformPackage}' at '\${packageRoot}' has \${JSON.stringify(platformVersion) ?? "no version"}; expected \${version}. Close Codex Desktop, then run: npm install -g ${NPM_PACKAGE_NAME}@\${version} \${platformPackage}@\${version}\`,
+    \`platform package version mismatch: '\${platformPackage}' at '\${packageRoot}' has \${JSON.stringify(platformVersion) ?? "no version"}; expected \${version}. Close Codex Desktop, then run: npm install -g @liberseek/boft-cli@\${version} \${platformPackage}@\${version}\`,
   );
 }
 startupTrace("platform package resolved");
@@ -568,12 +568,20 @@ const npmCliPath =
   homebrewNpmCliPath(process.execPath) ??
   pathNpmCliPath();
 if (!npmCliPath) fail("could not locate the npm CLI used to update this global installation");
+const resolvedLocale =
+  process.env.LC_ALL ??
+  process.env.LC_MESSAGES ??
+  process.env.LANG ??
+  Intl.DateTimeFormat().resolvedOptions().locale;
 const updateEnvironment = {
   ...process.env,
   CODEXHOST_NPM_NODE_PATH: process.execPath,
   CODEXHOST_NPM_CLI_PATH: path.resolve(npmCliPath),
   CODEXHOST_NPM_LAUNCHER_PATH: fileURLToPath(import.meta.url),
   CODEXHOST_NPM_PACKAGE_ROOT: packageRoot,
+  ...(resolvedLocale && !process.env.CODEXHOST_UI_LOCALE
+    ? { CODEXHOST_UI_LOCALE: resolvedLocale }
+    : {}),
 };
 // A managed SSH installation deliberately exports these variables from the
 // remote login profile so stock Codex can enter the remote Host. When this npm
@@ -608,6 +616,8 @@ if (userArguments.length === 0) {
   userArguments[0] === "inspect" ||
   userArguments[0] === "status" ||
   userArguments[0] === "autostart" ||
+  userArguments[0] === "shortcut" ||
+  userArguments[0] === "macos-signing" ||
   userArguments[0] === "app" ||
   userArguments[0] === "launch-prefs"
 ) {
@@ -648,13 +658,14 @@ if (userArguments.length === 0) {
       "  boft",
       "  boft --version",
       "  boft app [--onboarding]",
-      "  boft launch-prefs get --json",
-      "  boft launch-prefs set --surface <native-shell|codex-desktop> [--onboarding-completed true|false]",
+      "  boft launch-prefs get [--json] | set <native-shell|codex-desktop>",
       "  boft inspect",
-      "  boft web [--host address] [--port port] [--public-url url] [--trusted-proxy addresses] [--relay control-host]",
+      "  boft web [--host address] [--port port] [--public-url url] [--trusted-proxy addresses]",
       "  boft stop",
       "  boft status",
       "  boft autostart on|off|status",
+      "  boft shortcut install|remove|status [--json]",
+      "  boft macos-signing status|setup|remove [--app <path>] [--json]",
       "  boft console",
       "  boft update",
       "  boft launch [launcher options]",
@@ -666,7 +677,7 @@ if (userArguments.length === 0) {
       "  boft delegate --help",
       "  boft harness inspect ...",
       "  boft delegate start ...",
-      "  boft thread send|cancel|read|wait|watch|watches|list|file ...",
+      "  boft thread send|cancel|read|wait|answer|watch|watches|list|file ...",
       "  boft client add|list|remove ...",
       "  boft events [--after <id>] [--limit <n>] [--follow true|false]",
       "",
@@ -1014,7 +1025,7 @@ export function resolveRuntimeLicenseSource(root, dependency) {
 export async function writeThirdPartyNotices(root, packageRoot) {
   const licensesDirectory = path.join(packageRoot, "licenses");
   await mkdir(licensesDirectory, { recursive: true });
-  const notices = ["codexhost npm package third-party notices", ""];
+  const notices = ["boft npm package third-party notices", ""];
   for (const dependency of runtimeLicenses) {
     const dependencyRoot = path.join(root, "node_modules", dependency.packageName);
     const manifest = packageManifest(
@@ -1427,7 +1438,7 @@ export async function runNpmReleaseCli(arguments_) {
 const invoked = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : null;
 if (invoked === import.meta.url) {
   runNpmReleaseCli(process.argv.slice(2)).catch((error) => {
-    console.error(`codexhost npm release: ${error instanceof Error ? error.message : error}`);
+    console.error(`boft npm release: ${error instanceof Error ? error.message : error}`);
     process.exitCode = 1;
   });
 }

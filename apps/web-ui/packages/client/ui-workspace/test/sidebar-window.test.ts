@@ -43,21 +43,9 @@ it("retains pinned, provisional and active conversations outside the ordinary qu
     ["0", "1", "2", "3", "4", "10", "11", "12", "13"],
   );
   assert.equal(result.hiddenCount, 31);
-});
-it("fills Recents after excluding assigned sessions, including active and hidden project rows", () => {
-  const source = rows();
-  source[0]!.running = true;
-  const projectSessionIds = new Set(source.slice(0, 4).map((row) => row.id));
-
-  assert.deepEqual(sidebarWindow(source, 3, "0", "1", projectSessionIds), {
-    rows: source.slice(4, 7),
-    hiddenCount: 33,
-  });
-  projectSessionIds.delete("1");
-  assert.deepEqual(sidebarWindow(source, 3, undefined, undefined, projectSessionIds), {
-    rows: [source[1], source[4], source[5]],
-    hiddenCount: 34,
-  });
+  const shortProject = sidebarWindow([pinned, running, ...rows().slice(0, 2)], 5);
+  assert.equal(shortProject.ordinaryCount, 2);
+  assert.equal(shortProject.rows.length, 4);
 });
 
 it("extends a presentation window by ten without mutating the catalog order", () => {
@@ -66,7 +54,7 @@ it("extends a presentation window by ten without mutating the catalog order", ()
   assert.equal(sidebarWindow(source, 15).rows.length, 15);
   assert.deepEqual(source, before);
   assert.equal(sidebarWindow(source, 50).hiddenCount, 0);
-  assert.deepEqual(sidebarWindow([], 5), { rows: [], hiddenCount: 0 });
+  assert.deepEqual(sidebarWindow([], 5), { rows: [], hiddenCount: 0, ordinaryCount: 0 });
 });
 
 const workspaces = () => ["a", "b", "c", "d", "e", "f", "g"].map((key) => ({ key }));

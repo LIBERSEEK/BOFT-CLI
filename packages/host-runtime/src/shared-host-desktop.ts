@@ -18,8 +18,10 @@ import type { ModelPriceCatalog } from "./model-prices.js";
 import { RuntimeMaintenance } from "./runtime-maintenance.js";
 import { consoleEntrypoint, createHostConsoleOpener } from "./console-opener.js";
 import { createHostWebOpener } from "./web-opener.js";
+import { createLauncherExternalUrlOpener } from "./launcher-url-opener.js";
 import type { HostUpdateCoordinator } from "./update-coordinator.js";
 import type { HostReleaseAnnouncement } from "./release-announcement.js";
+import type { HostProductTelemetry } from "./product-telemetry.js";
 import { isDesktopContextVariable, withoutDesktopContext } from "./desktop-context-environment.js";
 
 /** Runtime/control context is private to an authenticated Desktop connection. It
@@ -76,6 +78,7 @@ export function sharedHostDesktop(
     prices: ModelPriceCatalog;
     updateCoordinator?: HostUpdateCoordinator;
     releaseAnnouncement?: HostReleaseAnnouncement;
+    productTelemetry?: HostProductTelemetry;
     delegation(): DelegationControlRegistration | undefined;
     register(api: DelegationControlRegistration): (() => void) | undefined;
     connected: Set<AppServerHost>;
@@ -93,6 +96,10 @@ export function sharedHostDesktop(
   const entry = runtimePath ? consoleEntrypoint(runtimePath) : null;
   const delegation = options.delegation();
   const webOpener = createHostWebOpener(options.environment);
+  const externalUrlOpener =
+    request && options.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1"
+      ? createLauncherExternalUrlOpener(options.environment)
+      : undefined;
   const createHost = () =>
     new AppServerHost({
       stockCodexPath: options.stockCodex,
@@ -124,11 +131,13 @@ export function sharedHostDesktop(
           }
         : {}),
       ...(options.releaseAnnouncement ? { releaseAnnouncement: options.releaseAnnouncement } : {}),
+      ...(options.productTelemetry ? { productTelemetry: options.productTelemetry } : {}),
       ...(options.updateCoordinator ? { updateCoordinator: options.updateCoordinator } : {}),
       ...(entry
         ? { consoleOpener: createHostConsoleOpener({ entrypoint: entry, environment }) }
         : {}),
       ...(webOpener ? { webOpener } : {}),
+      ...(externalUrlOpener ? { externalUrlOpener } : {}),
       onDelegationApi: options.register,
     });
   let host: AppServerHost | undefined;
@@ -144,8 +153,10 @@ export function sharedHostDesktop(
           );
         }
         if (attachment.signal.aborted) return 0;
+        options.productTelemetry?.recordSurface("codex-desktop");
         host = createHost();
         options.connected.add(host);
+        void options.hostExtensions?.seedDefaultDesktopExtensions(undefined, environment);
         running = host.run();
         options.running.add(running);
         return await running;

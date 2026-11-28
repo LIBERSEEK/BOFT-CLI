@@ -42,6 +42,8 @@
       webErrorPrefix: "无法启动或打开 Web：",
       webErrorFallback: "请稍后重试，或从系统托盘打开诊断控制台。",
       footnote: "托盘图标随时可切换窗口、查看诊断日志或完全退出。",
+      rememberLabel: "记住本次选择",
+      rememberOn: "已记住本次选择",
       chooseErrorPrefix: "无法打开所选方式：",
       chooseErrorFallback: "请稍后重试，或从系统托盘打开诊断控制台。",
       reportIssue: "提交 Issue",
@@ -93,6 +95,8 @@
       webErrorPrefix: "Could not open Web: ",
       webErrorFallback: "Please try again or open diagnostics from the system tray.",
       footnote: "Switch windows, open diagnostics, or quit anytime from the system tray.",
+      rememberLabel: "Remember this choice",
+      rememberOn: "Choice remembered",
       chooseErrorPrefix: "Could not open selection: ",
       chooseErrorFallback: "Please try again or open the diagnostic console from the system tray.",
       reportIssue: "Report Issue",
@@ -121,6 +125,7 @@
     version: "",
     platform: "",
     codexDesktopInstalled: params.get("installed") !== "false",
+    rememberChoice: params.get("remember") === "1" || params.get("remember") === "true",
     submittingSurface: null,
     lastAttemptedSurface: "",
     webRunning: false,
@@ -182,6 +187,8 @@
     feedbackIssueLink: document.getElementById("feedback-issue-link"),
     feedbackIssueLabel: document.getElementById("feedback-issue-label"),
     footnoteText: document.getElementById("onboarding-footnote-text"),
+    rememberToggle: document.getElementById("remember-choice-toggle"),
+    rememberLabel: document.getElementById("remember-choice-label"),
     previewBar: document.getElementById("preview-bar"),
   };
 
@@ -197,6 +204,8 @@
     els.title.textContent = t.title;
     els.subtitle.textContent = t.subtitle;
     els.footnoteText.textContent = t.footnote;
+    els.rememberToggle.setAttribute("aria-checked", state.rememberChoice ? "true" : "false");
+    els.rememberLabel.textContent = state.rememberChoice ? t.rememberOn : t.rememberLabel;
 
     els.nativeBadge.textContent = t.nativeBadge;
     els.nativeTitle.textContent = t.nativeTitle;
@@ -217,6 +226,7 @@
     var nativePending = state.submittingSurface === "native-shell";
     var desktopPending = state.submittingSurface === "codex-desktop";
     var desktopUnavailable = !state.codexDesktopInstalled;
+    els.rememberToggle.disabled = isBusy;
 
     els.nativeCard.disabled = isBusy;
     els.nativeCard.setAttribute("aria-busy", nativePending ? "true" : "false");
@@ -330,7 +340,7 @@
     if (bridge && typeof bridge.chooseSurface === "function") {
       Promise.resolve()
         .then(function () {
-          return bridge.chooseSurface(surface);
+          return bridge.chooseSurface(surface, state.rememberChoice);
         })
         .catch(function (err) {
           var t = getCopy();
@@ -596,6 +606,11 @@
   if (els.webOpenBtn) {
     els.webOpenBtn.addEventListener("click", handleOpenWebBrowser);
   }
+  els.rememberToggle.addEventListener("click", function () {
+    if (state.submittingSurface !== null) return;
+    state.rememberChoice = !state.rememberChoice;
+    render();
+  });
 
   render();
 

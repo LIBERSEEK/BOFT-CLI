@@ -15,12 +15,14 @@ mod desktop_shell;
 mod host_service;
 mod installation_layout;
 mod launch_preferences;
+mod macos_signing;
 mod native_harness_broker;
 mod runtime_instance;
 #[cfg(unix)]
 mod secure_storage;
 mod service_update;
 mod services;
+mod shortcut;
 mod startup_record;
 mod system_proxy_environment;
 mod web_service;
@@ -117,8 +119,7 @@ const CONTROLLER_STOP_GRACE: Duration = Duration::from_secs(1);
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const DESKTOP_TREE_REFRESH_INTERVAL: Duration = Duration::from_millis(500);
 #[cfg(any(target_os = "windows", target_os = "linux"))]
-const UNMANAGED_DESKTOP_MESSAGE: &str =
-    "Codex Desktop is already running outside BOFT CLI; completely quit it before starting boft";
+const UNMANAGED_DESKTOP_MESSAGE: &str = "Codex Desktop is already running outside codexhost; completely quit it before starting codexhost";
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn desktop_tree_refresh_due(last_refresh: Instant, now: Instant) -> bool {
@@ -168,14 +169,16 @@ const USAGE: &str = "usage:
   boft
   boft --help
   boft --version
+  boft inspect [--json] [--custom-install <absolute-directory>]
   boft app [--onboarding]
   boft launch-prefs get --json
   boft launch-prefs set --surface <native-shell|codex-desktop> [--onboarding-completed true|false]
-  boft inspect [--json] [--custom-install <absolute-directory>]
   boft web [--background] [--connect-devices] [--host <address>] [--port <port>] [--public-url <url>] [--trusted-proxy <addresses>] [--relay <control-host>]
   boft stop
   boft status
   boft autostart on|off|status
+  boft shortcut install|remove|status [--json]
+  boft macos-signing status|setup|remove [--app <path>] [--json]
   boft console
   boft update
   boft launch [--windows-direct] [--shim <absolute-file>] [--node <absolute-file>] [--host-runtime <absolute-file>] [--desktop-controller <absolute-file>] [--renderer <absolute-file>] [--pi <absolute-file>] [--custom-install <absolute-directory>]
@@ -186,16 +189,16 @@ const USAGE: &str = "usage:
   boft project list ...
   boft harness list|inspect ...
   boft delegate start ...
-  boft thread send|cancel|read|wait|watch|watches|list|file ...
+  boft thread send|cancel|read|wait|answer|watch|watches|list|file ...
   boft thread export <thread> (rarely needed)
   boft client add|list|set|remove ...
-  boft events [--after <id>] [--limit <n>] [--follow true|false]";
+  boft events ...";
 
 fn usage() {
     eprintln!("{USAGE}");
 }
 
-const LOOPBACK_URL_MAX_BYTES: u64 = 4096;
+const NATIVE_URL_MAX_BYTES: u64 = 4096;
 
 fn validate_loopback_root_url(value: &str) -> Result<(), &'static str> {
     let authority_and_path = value
@@ -224,12 +227,56 @@ fn validate_loopback_root_url(value: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn read_bounded_loopback_url(reader: impl Read) -> Result<String, Box<dyn Error>> {
+fn validate_external_http_url(value: &str) -> Result<(), &'static str> {
+    if value.len() > 2048
+        || value.contains('\\')
+        || value
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return Err("external URL must be an HTTP(S) address");
+    }
+    let rest = value
+        .strip_prefix("http://")
+        .or_else(|| value.strip_prefix("https://"))
+        .ok_or("external URL must use HTTP or HTTPS")?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains(['@', '%']) {
+        return Err("external URL must include an uncredentialed host");
+    }
+    let port = if let Some(ipv6) = authority.strip_prefix('[') {
+        let (host, suffix) = ipv6.split_once(']').ok_or("external URL host is invalid")?;
+        host.parse::<std::net::Ipv6Addr>()
+            .map_err(|_| "external URL host is invalid")?;
+        if suffix.is_empty() {
+            return Ok(());
+        }
+        suffix
+            .strip_prefix(':')
+            .ok_or("external URL port is invalid")?
+    } else if let Some((host, port)) = authority.split_once(':') {
+        if host.is_empty() {
+            return Err("external URL must include an uncredentialed host");
+        }
+        port
+    } else {
+        return Ok(());
+    };
+    if port.is_empty()
+        || !port.bytes().all(|digit| digit.is_ascii_digit())
+        || port.parse::<u16>().is_err()
+    {
+        return Err("external URL port is invalid");
+    }
+    Ok(())
+}
+
+fn read_bounded_native_url(reader: impl Read) -> Result<String, Box<dyn Error>> {
     let mut bytes = Vec::new();
     reader
-        .take(LOOPBACK_URL_MAX_BYTES + 1)
+        .take(NATIVE_URL_MAX_BYTES + 1)
         .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LOOPBACK_URL_MAX_BYTES {
+    if bytes.len() as u64 > NATIVE_URL_MAX_BYTES {
         return Err("native URL exceeds its byte limit".into());
     }
     let value = String::from_utf8(bytes)?;
@@ -482,7 +529,7 @@ fn parse_launch_options(arguments: &[String]) -> Result<LaunchOptions, String> {
     })
 }
 
-/// Parse the options accepted by `boft inspect`.
+/// Parse the options accepted by `codexhost inspect`.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct InspectOptions {
     custom_install_root: Option<PathBuf>,
@@ -822,7 +869,7 @@ fn should_stop_desktop_for_update(helper_started: bool) -> bool {
     match update_waiting_for_launcher_exit() {
         Ok(waiting) => waiting,
         Err(error) => {
-            eprintln!("boft launcher: pending update exit state could not be read: {error}");
+            eprintln!("codexhost launcher: pending update exit state could not be read: {error}");
             false
         }
     }
@@ -960,7 +1007,7 @@ fn supervise_desktop(
     if !host_ready? {
         let _ = stop_desktop_controller(&mut controller);
         let _ = desktop.shutdown(Duration::from_secs(2));
-        return Err("Codex Desktop did not start the BOFT CLI Host chain before timeout".into());
+        return Err("Codex Desktop did not start the codexhost Host chain before timeout".into());
     }
     startup_trace("Host chain ready");
     runtime_instance::write_descriptor(descriptor_path, &descriptor)?;
@@ -972,7 +1019,7 @@ fn supervise_desktop(
     loop {
         #[cfg(target_os = "macos")]
         if let Err(error) = start_pending_update(&mut started_update_request) {
-            eprintln!("boft launcher: pending update could not be started: {error}");
+            eprintln!("codexhost launcher: pending update could not be started: {error}");
         }
         #[cfg(target_os = "macos")]
         let helper_started = started_update_request.is_some();
@@ -1084,19 +1131,23 @@ fn supervise_desktop(
         Ok(HostChainWaitOutcome::Ready) => {
             if let Err(error) = desktop.finish_packaged_activation() {
                 eprintln!(
-                    "boft launcher: could not remove temporary AppX environment after readiness: {error}"
+                    "codexhost launcher: could not remove temporary AppX environment after readiness: {error}"
                 );
             }
         }
         result => {
             let _ = stop_desktop_controller(&mut controller);
+            let desktop_exit_status = desktop.try_wait().ok().flatten();
             let _ = desktop.kill();
             let _ = desktop.wait();
             return match result {
                 Err(error) => Err(error),
                 Ok(HostChainWaitOutcome::DesktopExited) => {
-                    let message =
+                    let mut message =
                         "Codex Desktop exited before starting the BOFT CLI Host chain".to_owned();
+                    if let Some(status) = desktop_exit_status.as_ref() {
+                        message.push_str(&format!(" (exit status: {status})"));
+                    }
                     if retryable_appx {
                         Err(Box::new(TransientAppxStartupError(message)))
                     } else {
@@ -1132,12 +1183,12 @@ fn supervise_desktop(
     let mut started_update_request = None;
     loop {
         if let Err(error) = start_pending_update(&mut started_update_request) {
-            eprintln!("boft launcher: pending update could not be started: {error}");
+            eprintln!("codexhost launcher: pending update could not be started: {error}");
         }
         if should_stop_desktop_for_update(started_update_request.is_some()) {
             if let Err(error) = stop_managed_desktop_for_update(&mut desktop, &mut controller) {
                 eprintln!(
-                    "boft launcher: managed Desktop could not be stopped for update: {error}"
+                    "codexhost launcher: managed Desktop could not be stopped for update: {error}"
                 );
             } else {
                 return Ok(());
@@ -1239,6 +1290,10 @@ fn desktop_environment(
     environment.extend(desktop_path_overrides::forwarded(env::vars_os()));
     #[cfg(target_os = "linux")]
     environment.extend(linux_wayland_runtime_environment(env::vars_os()));
+    #[cfg(target_os = "macos")]
+    if let Some(path) = macos_forwarded_path(codexhost_platform::user_shell_path()) {
+        environment.push((OsString::from("PATH"), path));
+    }
     #[cfg(target_os = "windows")]
     for name in ["PATH", "PATHEXT"] {
         if let Some(value) = env::var_os(name) {
@@ -1246,6 +1301,11 @@ fn desktop_environment(
         }
     }
     environment
+}
+
+#[cfg(target_os = "macos")]
+fn macos_forwarded_path(path: Option<OsString>) -> Option<OsString> {
+    path.filter(|value| value.to_str().is_some_and(|text| !text.is_empty()))
 }
 
 #[cfg(target_os = "linux")]
@@ -1490,7 +1550,7 @@ fn launch_gui(
     let _launcher_guard = if windows_direct {
         let guard_path = runtime_instance::guard_path(&default_descriptor_path()?);
         runtime_instance::try_acquire_launcher_guard(&guard_path)?
-            .ok_or("a BOFT CLI Desktop is starting or running; completely quit it before using --windows-direct")?
+            .ok_or("a codexhost Desktop is starting or running; completely quit it before using --windows-direct")?
     } else {
         match acquire_launcher_ownership(&installation, Duration::from_secs(120))? {
             LauncherOwnership::Acquired(guard) => {
@@ -1560,7 +1620,7 @@ fn launch_gui(
             StartupState::CleanLaunch => {
                 if descriptor_present && control_endpoint_ready {
                     return Err(
-                        "BOFT CLI control endpoint is still active without a live Desktop; completely quit Codex Desktop and retry"
+                        "codexhost control endpoint is still active without a live Desktop; completely quit Codex Desktop and retry"
                             .into(),
                     );
                 }
@@ -1765,15 +1825,13 @@ fn desktop_route(
     codex_installed: bool,
     shell_available: bool,
 ) -> DesktopRoute {
-    if shell_available {
-        return DesktopRoute::Onboarding;
-    }
     match preferences.filter(|prefs| prefs.onboarding_completed) {
         Some(prefs) => match prefs.default_desktop_surface {
             Surface::NativeShell => DesktopRoute::App,
             Surface::CodexDesktop if codex_installed => DesktopRoute::CodexDesktop,
             Surface::CodexDesktop => DesktopRoute::CodexUnavailable,
         },
+        None if shell_available => DesktopRoute::Onboarding,
         None if !codex_installed => DesktopRoute::RememberNative,
         None => DesktopRoute::CodexDesktop,
     }
@@ -1791,6 +1849,9 @@ fn launch_default(interactive: bool) -> Result<(), Box<dyn Error>> {
         services::run("web", &[])?;
         startup_record::finish(StartupOutcome::Ready, None);
         return Ok(());
+    }
+    if !interactive {
+        shortcut::maybe_prompt_on_first_run();
     }
     let options = default_launch_options();
     autostart::refresh();
@@ -1813,7 +1874,7 @@ fn launch_default(interactive: bool) -> Result<(), Box<dyn Error>> {
         }
         DesktopRoute::CodexUnavailable => {
             let fallback = if shell.is_some() {
-                "the BOFT CLI desktop shell"
+                "the codexhost desktop shell"
             } else {
                 "Web"
             };
@@ -1845,8 +1906,9 @@ fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             let onboarding = match &arguments[1..] {
                 [] => false,
                 [flag] if flag == "--onboarding" => true,
-                _ => return Err("usage: boft app [--onboarding]".into()),
+                _ => return Err("usage: codexhost app [--onboarding]".into()),
             };
+            shortcut::maybe_prompt_on_first_run();
             autostart::refresh();
             start_launch_console(&default_launch_options());
             let installed = InstalledResources::from_current_executable()?;
@@ -1864,6 +1926,8 @@ fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             services::run(action, &arguments[1..])
         }
         Some("autostart") => autostart::run(&arguments[1..]),
+        Some("shortcut") => shortcut::run(&arguments[1..]),
+        Some("macos-signing") => macos_signing::run(&arguments[1..]),
         Some("console") if arguments.len() == 1 => run_console_command("open"),
         Some("update") if arguments.len() == 1 => run_console_command("update"),
         Some("update") => Err("update accepts no arguments".into()),
@@ -1891,11 +1955,17 @@ fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         }
         Some("reveal-file") => Err("reveal-file requires one path".into()),
         Some("open-loopback-url") if arguments.len() == 1 => {
-            let url = read_bounded_loopback_url(std::io::stdin().lock())?;
+            let url = read_bounded_native_url(std::io::stdin().lock())?;
             validate_loopback_root_url(&url)?;
             codexhost_platform::open_external_url(&url).map_err(Into::into)
         }
         Some("open-loopback-url") => Err("open-loopback-url accepts no arguments".into()),
+        Some("open-http-url") if arguments.len() == 1 => {
+            let url = read_bounded_native_url(std::io::stdin().lock())?;
+            validate_external_http_url(&url)?;
+            codexhost_platform::open_external_url(&url).map_err(Into::into)
+        }
+        Some("open-http-url") => Err("open-http-url accepts no arguments".into()),
         Some("desktop-screenshot") if arguments.len() == 1 => run_desktop_screenshot(),
         Some("desktop-screenshot") => Err("desktop-screenshot accepts no arguments".into()),
         Some("host") if is_delegation_host_command(arguments) => run_delegation_cli(arguments),
@@ -2002,7 +2072,7 @@ fn main() -> ExitCode {
     match run(&arguments) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            let message = format!("boft launcher: {error}");
+            let message = format!("codexhost launcher: {error}");
             eprintln!("{message}");
             let console_opened = launching && {
                 startup_record::finish(StartupOutcome::Failed, Some(&error.to_string()));
@@ -2073,8 +2143,8 @@ mod tests {
         STARTUP_TRACE_ENV, absolute_directory, allocate_runtime_control, delegation_node,
         desktop_controller_command, desktop_environment, emit_ready_line,
         managed_desktop_data_directory, npm_update_runtime_environment, parse_inspect_options,
-        parse_launch_options, read_bounded_controller_line, read_bounded_loopback_url,
-        validate_loopback_root_url,
+        parse_launch_options, read_bounded_controller_line, read_bounded_native_url,
+        validate_external_http_url, validate_loopback_root_url,
     };
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     use super::{DESKTOP_TREE_REFRESH_INTERVAL, desktop_tree_refresh_due};
@@ -2120,14 +2190,39 @@ mod tests {
     }
 
     #[test]
+    fn external_http_url_handoff_requires_uncredentialed_web_urls() {
+        for accepted in [
+            "https://example.com",
+            "https://example.com/account?q=1#usage",
+            "http://127.0.0.1:43123/",
+            "https://[::1]",
+            "https://[::1]:443/",
+        ] {
+            assert!(validate_external_http_url(accepted).is_ok(), "{accepted}");
+        }
+        for rejected in [
+            "file:///tmp/page",
+            "javascript:alert(1)",
+            "https://user:secret@example.com",
+            "https://example.com\\windows",
+            "https://exa\tmple.com",
+            "https:///page",
+            "https://example.com:65536",
+            "https://[::1]:abc",
+        ] {
+            assert!(validate_external_http_url(rejected).is_err(), "{rejected}");
+        }
+    }
+
+    #[test]
     fn native_url_handoff_bounds_stdin() {
         assert_eq!(
-            read_bounded_loopback_url(std::io::Cursor::new(b"http://127.0.0.1:43123/"))
+            read_bounded_native_url(std::io::Cursor::new(b"http://127.0.0.1:43123/"))
                 .expect("bounded URL"),
             "http://127.0.0.1:43123/"
         );
-        assert!(read_bounded_loopback_url(std::io::Cursor::new(vec![b'a'; 4097])).is_err());
-        assert!(read_bounded_loopback_url(std::io::Cursor::new(b"one\ntwo")).is_err());
+        assert!(read_bounded_native_url(std::io::Cursor::new(vec![b'a'; 4097])).is_err());
+        assert!(read_bounded_native_url(std::io::Cursor::new(b"one\ntwo")).is_err());
     }
 
     #[test]
@@ -2158,12 +2253,15 @@ mod tests {
             (None, true, true, Onboarding),
             (None, true, false, CodexDesktop),
             (incomplete, false, true, Onboarding),
+            (incomplete, false, false, RememberNative),
             (incomplete, true, true, Onboarding),
-            (native, true, true, Onboarding),
+            (incomplete, true, false, CodexDesktop),
+            (native, false, true, App),
+            (native, true, true, App),
             (native, true, false, App),
-            (codex, true, true, Onboarding),
+            (codex, true, true, CodexDesktop),
             (codex, true, false, CodexDesktop),
-            (codex, false, true, Onboarding),
+            (codex, false, true, CodexUnavailable),
             (codex, false, false, CodexUnavailable),
         ] {
             assert_eq!(desktop_route(prefs, installed, shell), expected);
@@ -2561,7 +2659,7 @@ mod tests {
             .join("npm-runtime-fixture");
         let node_path = fixture_root.join("node");
         let cli_path = fixture_root.join("npm/bin/npm-cli.js");
-        let package_root = fixture_root.join("@liberseek/boft-cli-platform");
+        let package_root = fixture_root.join("@codexhost/cli-platform");
         let forwarded = npm_update_runtime_environment([
             (
                 OsString::from(NPM_NODE_PATH_ENV),
@@ -2630,7 +2728,7 @@ mod tests {
                 .env(MARKER, "1")
                 .env(NPM_NODE_PATH_ENV, root.join("node"))
                 .env(NPM_CLI_PATH_ENV, root.join("npm-cli.js"))
-                .env(NPM_LAUNCHER_PATH_ENV, root.join("codexhost.js"))
+                .env(NPM_LAUNCHER_PATH_ENV, root.join("boft.js"))
                 .env(NPM_PACKAGE_ROOT_ENV, root.join("package"))
                 .output()
                 .expect("run isolated desktop environment test");
@@ -2640,7 +2738,7 @@ mod tests {
 
         let source_launcher = root
             .join("target/debug")
-            .join(format!("codexhost{}", std::env::consts::EXE_SUFFIX));
+            .join(format!("boft{}", std::env::consts::EXE_SUFFIX));
         let source_env = desktop_environment(
             &resolved_options(),
             &runtime_control(),
@@ -2661,7 +2759,7 @@ mod tests {
 
         let installed_launcher = root
             .join("bin")
-            .join(format!("codexhost{}", std::env::consts::EXE_SUFFIX));
+            .join(format!("boft{}", std::env::consts::EXE_SUFFIX));
         let installed_env = desktop_environment(
             &resolved_options(),
             &runtime_control(),
@@ -2817,6 +2915,78 @@ mod tests {
         assert!(missing_status.success());
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn desktop_environment_forwards_macos_resolved_path_and_skips_non_utf8() {
+        use std::os::unix::ffi::OsStringExt;
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        assert_eq!(super::macos_forwarded_path(None), None);
+        assert_eq!(super::macos_forwarded_path(Some(OsString::new())), None);
+        assert_eq!(
+            super::macos_forwarded_path(Some(OsString::from_vec(vec![
+                0xff, b'/', b'b', b'i', b'n'
+            ]))),
+            None
+        );
+        assert_eq!(
+            super::macos_forwarded_path(Some(OsString::from("/opt/homebrew/bin:/usr/bin"))),
+            Some(OsString::from("/opt/homebrew/bin:/usr/bin"))
+        );
+
+        const TEST: &str =
+            "tests::desktop_environment_forwards_macos_resolved_path_and_skips_non_utf8";
+        const MARKER: &str = "CODEXHOST_TEST_DESKTOP_ENV_MACOS_PATH";
+        if env::var_os(MARKER).is_some() {
+            let environment = desktop_environment(
+                &resolved_options(),
+                &runtime_control(),
+                Path::new("/Applications/codexhost.app/Contents/MacOS/codexhost"),
+                Path::new("/tmp/codexhost/desktop-runtime-v1.json"),
+                None,
+            );
+            assert_eq!(
+                environment
+                    .iter()
+                    .find(|(name, _)| name == "PATH")
+                    .map(|(_, value)| value),
+                Some(&OsString::from(
+                    "/opt/homebrew/bin:/Users/example/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+                ))
+            );
+            return;
+        }
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = env::temp_dir().join(format!(
+            "codexhost-desktop-env-path-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let fake_shell = root.join("zsh");
+        std::fs::write(
+            &fake_shell,
+            "#!/bin/sh\nprintf '\\0CODEXHOST_LOGIN_PATH_V1\\0/opt/homebrew/bin:/Users/example/.local/bin:/usr/bin\\0'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake_shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", TEST])
+            .env(MARKER, "1")
+            .env("HOME", &root)
+            .env("SHELL", &fake_shell)
+            .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(status.success());
     }
 
     #[cfg(target_os = "windows")]

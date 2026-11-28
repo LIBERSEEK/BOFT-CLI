@@ -9,6 +9,7 @@ import { FakeHarnessAdapter } from "@codexhost/harness-adapter/testing";
 import { MappingStore } from "@codexhost/mapping-store";
 import { type ExternalHarnessId, type JsonObject } from "@codexhost/protocol-core";
 import {
+  EXTERNAL_URL_OPEN_METHOD,
   harnessIdSchema,
   hostItemIdSchema,
   type CodexAccountListResult,
@@ -1555,6 +1556,36 @@ describe("AppServerHost HarnessAdapter projection", () => {
     });
     expect(remoteWrite).not.toHaveBeenCalled();
     await stopFixture(remote);
+  });
+
+  it("opens external HTTP(S) URLs through the local Host only", async () => {
+    const openedUrls: string[] = [];
+    const local = createFixture({
+      externalUrlOpener: async (url) => {
+        openedUrls.push(url);
+      },
+    });
+    const remote = createFixture();
+    const url = "https://example.com/account";
+    try {
+      for (const [fixture, id, destination, expected] of [
+        [local, 34, url, { result: {} }],
+        [local, 35, "file:///tmp/account", { error: { code: -32602 } }],
+        [remote, 36, url, { error: { code: -32090 } }],
+      ] as const) {
+        writeRequest(fixture.desktopInput, {
+          id,
+          method: EXTERNAL_URL_OPEN_METHOD,
+          params: { url: destination },
+        });
+        await expect(
+          fixture.collector.waitFor((message) => requestId(message, id)),
+        ).resolves.toMatchObject(expected);
+      }
+      expect(openedUrls).toEqual([url]);
+    } finally {
+      await Promise.all([stopFixture(local), stopFixture(remote)]);
+    }
   });
 
   it("answers console requests through Desktop handling without writing to Desktop", async () => {

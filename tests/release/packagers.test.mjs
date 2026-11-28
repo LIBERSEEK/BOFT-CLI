@@ -218,7 +218,7 @@ describe("platform packagers", () => {
     expect(installer).toContain("PrivilegesRequired=lowest");
     expect(installer).toContain("DisableProgramGroupPage=yes");
     expect(installer.split(/\r?\n/)).toContain(
-      'Name: "{userdesktop}\\BOFT CLI"; Filename: "{app}\\bin\\boft-start.exe"; WorkingDir: "{app}"',
+      'Name: "{userdesktop}\\BOFT CLI"; Filename: "{app}\\bin\\boft-start.exe"; WorkingDir: "{app}"; AppUserModelID: "com.codexhost.shell"',
     );
     expect(installer).toContain("ArchitecturesAllowed=x64compatible");
     expect(installer).toContain("ArchitecturesAllowed=arm64");

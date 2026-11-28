@@ -32,7 +32,7 @@ fn production_launcher_uses_the_three_state_running_desktop_flow() {
     assert!(source.contains("StartupState::CleanLaunch"));
     assert!(source.contains("StartupState::Attach"));
     assert!(source.contains("acquire_launcher_ownership"));
-    assert!(source.contains("completely quit it before starting boft"));
+    assert!(source.contains("completely quit it before starting codexhost"));
     assert!(!source.contains("attach_unmanaged_desktop"));
     assert!(source.contains("RunningDesktopChoice::Cancel => return Ok(())"));
     assert!(source.contains(
@@ -76,7 +76,7 @@ fn production_launcher_resolves_resources_beside_its_installed_location() {
         .expect("system time")
         .as_nanos();
     let root = std::env::temp_dir().join(format!(
-        "codexhost release layout {} {unique}",
+        "boft release layout {} {unique}",
         std::process::id()
     ));
     let bin = root.join("bin");
@@ -117,12 +117,12 @@ fn finder_launch_resolves_standard_app_resources_for_installed_codex_without_a_s
         .expect("system time")
         .as_nanos();
     let root = std::env::temp_dir().join(format!(
-        "codexhost installed app {} {unique}",
+        "boft installed app {} {unique}",
         std::process::id()
     ));
-    let macos = root.join("codexhost.app/Contents/MacOS");
+    let macos = root.join("BOFT.app/Contents/MacOS");
     fs::create_dir_all(&macos).expect("create app executable directory");
-    let installed = macos.join("codexhost");
+    let installed = macos.join("boft");
     fs::copy(launcher_path(), &installed).expect("copy app launcher");
     let codex = root.join("Codex.app");
     fs::create_dir_all(codex.join("Contents/MacOS")).unwrap();
@@ -165,13 +165,11 @@ fn npm_launch_starts_recovery_console_without_desktop_or_bundled_node() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "codexhost npm console {} {unique}",
-        std::process::id()
-    ));
+    let root =
+        std::env::temp_dir().join(format!("boft npm console {} {unique}", std::process::id()));
     let bin = root.join("bin");
     fs::create_dir_all(&bin).unwrap();
-    let installed = bin.join("codexhost");
+    let installed = bin.join("boft");
     fs::copy(launcher_path(), &installed).unwrap();
     let host_runtime = root.join("host-runtime.mjs");
     fs::write(&host_runtime, "fixture").unwrap();
@@ -213,7 +211,7 @@ fn npm_diagnostic_console_can_open_without_an_inherited_node_path() {
         .unwrap()
         .as_nanos();
     let root = std::env::temp_dir().join(format!(
-        "codexhost diagnostic console {} {unique}",
+        "boft diagnostic console {} {unique}",
         std::process::id()
     ));
     let bin = root.join("bin");
@@ -282,10 +280,10 @@ fn help_prints_usage_to_stdout_and_succeeds() {
             "boft host info|list ...",
             "boft project list ...",
             "boft harness list|inspect ...",
-            "boft thread send|cancel|read|wait|watch|watches|list|file ...",
-            "boft broker install|status|stop|uninstall",
+            "boft thread send|cancel|read|wait|answer|watch|watches|list|file ...",
             "boft client add|list|set|remove ...",
-            "boft events [--after <id>] [--limit <n>] [--follow true|false]",
+            "boft events ...",
+            "boft broker install|status|stop|uninstall",
         ] {
             assert!(stdout.contains(command), "{argument}: {command}");
         }

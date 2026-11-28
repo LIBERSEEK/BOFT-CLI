@@ -37,6 +37,11 @@ function parseRemoteCliArguments(arguments_: readonly string[]): {
     const value = arguments_[index + 1];
     if (!value) throw new Error(`${argument} requires a value`);
     switch (argument) {
+      case "--native-host":
+        if (command !== "install" || (value !== "ssh" && value !== "shared"))
+          throw new Error("Use remote install --native-host ssh|shared");
+        options.nativeHost = value;
+        break;
       case "--session":
         if (command !== "install" || (value !== "ssh" && value !== "desktop")) {
           throw new Error("Use remote install --session ssh|desktop");
@@ -87,13 +92,13 @@ export async function runRemoteHostCli(input: {
       output.write(
         [
           "usage:",
-          "  boft remote install [--stock-codex PATH] [--shared-data DIRECTORY] [--session ssh|desktop]",
+          "  boft remote install [--stock-codex PATH] [--shared-data DIRECTORY] [--session ssh|desktop] [--native-host ssh|shared]",
           "  boft remote start",
           "  boft remote stop",
           "  boft remote status",
           "  boft remote uninstall",
           "",
-          "Installs and manages a headless BOFT CLI Remote Host for SSH sessions.",
+          "Installs and manages a headless boft Remote Host for SSH sessions.",
           "On macOS, --session desktop uses the logged-in desktop keychain. Locking the screen is supported; logging out stops its tasks.",
         ].join("\n") + "\n",
       );

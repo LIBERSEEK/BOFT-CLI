@@ -63,6 +63,38 @@ function paginatedUsageFixture(inspect: () => unknown) {
   return { identity, sessionId, host, row, calls, remote };
 }
 
+it("uses remote conversation recency for list and opened-session timestamps", async (t) => {
+  const { sessionId, row, remote } = paginatedUsageFixture(() => ({}));
+  t.after(() => remote.close());
+  Object.assign(row, { updatedAt: 2000, recencyAt: 1000 });
+  const rpc = new RpcRegistry();
+  rpc.register("session/list", () => ({ items: [] }));
+  remote.install(rpc, new StreamRegistry());
+  await remote.refresh();
+  const result = await rpc.dispatch("session/list", { args: {} });
+  assert.ok(result.ok);
+  const summary = (
+    result.value as {
+      items: Array<{
+        sessionId: string;
+        updatedAt: number;
+        projections: { values: Record<string, unknown> };
+      }>;
+    }
+  ).items.find((item) => item.sessionId === sessionId);
+  assert.equal(summary?.updatedAt, 1_000_000);
+  assert.deepEqual(summary?.projections.values.sessionListMetadata, {
+    blank: false,
+    lastPromptAt: 1_000_000,
+  });
+  const view = await remote.read(sessionId);
+  assert.deepEqual(view.log.projections.sessionListMetadata, {
+    blank: true,
+    lastPromptAt: 1_000_000,
+  });
+  assert.equal(view.thread.updatedAt, 2000, "history keeps the native update timestamp");
+});
+
 it("projects matching remote usage and makes repeat reads within the refresh period inexpensive", async (t) => {
   let usage = { cacheHitRatePercent: 97.8, totalCostUsd: 2.45 };
   const { identity, sessionId, row, calls, remote } = paginatedUsageFixture(() => usage);
@@ -5253,9 +5285,9 @@ it("protects followed, running, pending-interaction, and in-flight paging Peer v
     turns: makeTurns(10),
   };
 
-  const pagingStarted = Promise.withResolvers<void>();
-  const releasePaging = Promise.withResolvers<void>();
-  t.after(() => releasePaging.resolve());
+  const pagingStarted = Promise.withResolvers<undefined>();
+  const releasePaging = Promise.withResolvers<undefined>();
+  t.after(() => releasePaging.resolve(undefined));
 
   const interactionsByThread = new Map<string, unknown[]>([
     [
@@ -5286,7 +5318,7 @@ it("protects followed, running, pending-interaction, and in-flight paging Peer v
     interactionsByThread,
     onTurnsList: async (threadId, _params, defaultReply) => {
       if (threadId === pagingRow.id) {
-        pagingStarted.resolve();
+        pagingStarted.resolve(undefined);
         await releasePaging.promise;
       }
       return defaultReply();
@@ -5344,7 +5376,7 @@ it("protects followed, running, pending-interaction, and in-flight paging Peer v
   assert.equal(f.source.history(pagingRow.id, pagingId), views.paging);
 
   // Completing session/page refreshes historyReadAt and resets idle countdown.
-  releasePaging.resolve();
+  releasePaging.resolve(undefined);
   const pageResult = await pagePromise;
   assert.equal(pageResult.ok, true);
 

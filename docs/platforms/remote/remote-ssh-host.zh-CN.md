@@ -52,7 +52,9 @@ Windows 原生 codexhost 不会发现 WSL 内安装的 Harness。如果本地连
 
 远程机器上新建的外部 Harness 会话与该机器的本地 Desktop、Web 共用独立 Host，通过 SSH 打开或续聊时保留同一 Thread ID 和原生会话。旧 SSH 专用目录中的会话仍可从 SSH 读取，不自动复制或改换归属。升级时需同时重启共享 Host 和 SSH 监听器；共享执行方不可用时会返回错误，不会退回 Codex 创建会话。
 
-如果 Desktop 或 Web 使用自定义 Host 数据目录，在该机器执行 `codexhost remote install --shared-data /绝对路径/host-data`，然后重启 SSH 监听器。未传选项时，安装会读取 `CODEXHOST_SHARED_DATA_DIR` 或非 SSH 环境中的 `CODEXHOST_DATA_DIR`；重新安装会保留已保存的选择。共享目录写入远程 manifest 和 SSH profile，不覆盖独立的 SSH 专用数据目录。原生 Agent 对共享会话的委派读取、发送、取消和等待也路由到共享执行方；历史 SSH 会话作为父会话时仍保留原有委派归属。
+如果 Desktop 或 Web 使用自定义 Host 数据目录，在该机器执行 `boft remote install --shared-data /绝对路径/host-data`，然后重启 SSH 监听器。未传选项时，安装会读取 `CODEXHOST_SHARED_DATA_DIR` 或非 SSH 环境中的 `CODEXHOST_DATA_DIR`；重新安装会保留已保存的选择。共享目录写入远程 manifest 和 SSH profile，不覆盖独立的 SSH 专用数据目录。原生 Agent 对共享会话的委派读取、发送、取消和等待也路由到共享执行方；历史 SSH 会话作为父会话时仍保留原有委派归属。
+
+如需让 SSH 项目中的原生 Codex 与本机 Desktop、Web 共用执行方，在远端执行 `boft remote install --native-host shared`，然后重启 SSH 监听器。两端运行时都需支持原生转发。每个客户端独立接入同一个原生后端。共享 Host 不可用时，原生请求会报错，历史 SSH 专用外部会话保留原归属。
 
 ### 图片与文件附件
 
@@ -69,9 +71,9 @@ Windows 原生 codexhost 不会发现 WSL 内安装的 Harness。如果本地连
 默认 SSH 安全会话可能读不到有效的登录钥匙串凭据，例如普通 Codex 任务执行 `gh` 时提示 token 失效。在远程 Mac 上执行以下命令，可选择使用已登录的桌面会话：
 
 ```sh
-codexhost remote stop
-codexhost remote install --session desktop
-codexhost remote start
+boft remote stop
+boft remote install --session desktop
+boft remote start
 ```
 
 停止服务会中断远程任务；启动后重新连接项目。后续安装、更新和修复会保留这个选择。桌面模式下，`remote status` 显示 `executionSession: "desktop"`；字段缺省表示默认 SSH 模式。将上述安装命令改为 `--session ssh` 可恢复默认后台执行。已有安装不会自动切换；此选项仅支持 macOS。
@@ -100,10 +102,12 @@ codexhost remote start
 - **更新远程服务**：远程端版本过旧、无法显示版本时显示。点击后通过 SSH 安装本机版本，重新配置并启动远程服务。
 - **重启并连接**：远程已经安装新版，但还在运行旧版时显示。点击后立即重启。
 - **重新连接**：连接失败时显示，断开后立即重新连接。
-- **修复远程服务**：仅在读不到远程状态、连接失败或更新失败时显示。停止服务、移除连接组件配置，再重新配置并启动。不卸载或更新 BOFT CLI 软件包。
+- **修复远程服务**：仅在读不到远程状态、连接失败或更新失败时显示。停止服务、移除连接组件配置，再重新配置并启动。不卸载或更新 BOFT CLI 软件包；若远程平台组件缺失，会直接提示缺少组件，而不会改动 npm 软件包。
 - **重新检测**：暂时无法读取远程状态时重试检测；检测失败不代表没有安装。
 
-更新、重启或修复会立即执行，不会等待当前任务结束，可能中断正在进行的会话。
+安装和更新会先用远程电脑上的 npm 将目标版本的 CLI 主包与对应平台包下载到 npm 缓存。任一组件尚未齐备或下载失败时，当前安装与运行中的服务都会保留。
+
+准备完成后，更新、重启或修复会立即执行，不会等待当前任务结束，可能中断正在进行的会话。
 
 页面不会在后台自动安装或更新。这里更新的是 BOFT CLI 软件，不是项目文件或聊天记录。
 

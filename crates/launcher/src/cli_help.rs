@@ -34,6 +34,11 @@ pub(crate) fn subcommand_usage(arguments: &[String]) -> Option<&'static str> {
         ),
         "status" => ("boft status", None),
         "autostart" => ("boft autostart on|off|status", None),
+        "shortcut" => ("boft shortcut install|remove|status [--json]", None),
+        "macos-signing" => (
+            "boft macos-signing status|setup|remove [--app <path>] [--json]",
+            None,
+        ),
         "console" => ("boft console", None),
         "update" => ("boft update", None),
         "launch-prefs" => (
@@ -49,6 +54,7 @@ pub(crate) fn subcommand_usage(arguments: &[String]) -> Option<&'static str> {
             "boft open-loopback-url\nReads a loopback root URL from stdin.",
             None,
         ),
+        "open-http-url" => ("boft open-http-url\nReads an HTTP(S) URL from stdin.", None),
         "proxy-environment" => ("boft proxy-environment", None),
         "web-service" => (
             "boft web-service <ensure|stop|serve> --node <absolute-file>\n    \

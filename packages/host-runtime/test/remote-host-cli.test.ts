@@ -50,12 +50,11 @@ describe("remote SSH Host CLI", () => {
       }),
     ).resolves.toBe(0);
     expect(stdout.text()).toContain(
-      "boft remote install [--stock-codex PATH] [--shared-data DIRECTORY] [--session ssh|desktop]",
+      "boft remote install [--stock-codex PATH] [--shared-data DIRECTORY] [--session ssh|desktop] [--native-host ssh|shared]",
     );
     expect(stdout.text()).toContain("boft remote start");
     expect(stdout.text()).toContain("boft remote stop");
     expect(stdout.text()).toContain("boft remote uninstall");
-    expect(stdout.text()).toContain("--session desktop uses the logged-in desktop keychain");
     expect(stdout.text()).not.toContain("--claude-command");
     expect(stderr.text()).toBe("");
   });
