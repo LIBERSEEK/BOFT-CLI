@@ -11,6 +11,7 @@ const EXECUTABLES: &[&str] = &[
     "libexec/boft-shim.exe",
     "libexec/codexhost-shell.exe",
     "libexec/boft-node-repl.exe",
+    "libexec/codexhost-screenshot.exe",
     "libexec/boft-updater.exe",
 ];
 

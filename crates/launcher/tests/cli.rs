@@ -366,7 +366,10 @@ fn native_subcommand_help_succeeds_without_starting_services() {
                 "{arguments:?} {flag}: {stderr}"
             );
             assert!(stderr.is_empty(), "{arguments:?} {flag}: {stderr}");
-            assert!(stdout.starts_with(&format!("usage: {synopsis}")), "{stdout}");
+            assert!(
+                stdout.starts_with(&format!("usage: {synopsis}")),
+                "{stdout}"
+            );
             assert!(!wrote_data, "{arguments:?} {flag} wrote startup data");
         }
     }

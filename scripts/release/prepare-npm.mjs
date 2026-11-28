@@ -197,6 +197,7 @@ export function npmReleaseBuildCommands(
         "codexhost-shim",
         "--package",
         "codexhost-updater",
+        ...(target.hostPlatform === "win32" ? ["--package", "codexhost-screenshot"] : []),
       ],
     },
     ...(target.hostPlatform !== "linux"
@@ -289,7 +290,9 @@ export function expectedNpmPackagePaths(target) {
     "README.md",
     `bin/boft${target.executableSuffix}`,
     `libexec/boft-shim${target.executableSuffix}`,
-    ...(target.hostPlatform === "win32" ? ["libexec/boft-node-repl.exe"] : []),
+    ...(target.hostPlatform === "win32"
+      ? ["libexec/boft-node-repl.exe", "libexec/codexhost-screenshot.exe"]
+      : []),
     ...(target.hostPlatform === "darwin"
       ? MACOS_SHELL_BUNDLE_PATHS
       : target.hostPlatform !== "linux"
@@ -1241,6 +1244,12 @@ export async function prepareNpmPackage({
       path.join(rustOutput, "boft-node-repl.exe"),
       path.join(packageRoot, "libexec", "boft-node-repl.exe"),
       "npm Desktop tool proxy",
+      true,
+    );
+    await copyReleaseFile(
+      path.join(rustOutput, "codexhost-screenshot.exe"),
+      path.join(packageRoot, "libexec", "codexhost-screenshot.exe"),
+      "npm Desktop screenshot helper",
       true,
     );
   }
