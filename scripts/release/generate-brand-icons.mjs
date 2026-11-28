@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 
 const assets = path.resolve(import.meta.dirname, "../../crates/launcher/assets");
+const desktopIcons = path.resolve(import.meta.dirname, "../../apps/desktop-shell/src-tauri/icons");
 const sizes = [16, 24, 32, 48, 64, 128, 256];
 const temporary = await mkdtemp(path.join(os.tmpdir(), "codexhost-icons-"));
 try {
@@ -33,7 +34,9 @@ try {
     directory.writeUInt32LE(offset, entry + 12);
     offset += images[index].length;
   }
-  await writeFile(path.join(assets, "codexhost.ico"), Buffer.concat([directory, ...images]));
+  const ico = Buffer.concat([directory, ...images]);
+  await writeFile(path.join(assets, "codexhost.ico"), ico);
+  await writeFile(path.join(desktopIcons, "icon.ico"), ico);
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }
