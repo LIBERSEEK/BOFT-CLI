@@ -134,6 +134,7 @@ export class ChSessions {
   private refreshingCatalog = false;
   private refreshingArchives = false;
   private refreshingArchiveChanges: Map<string, boolean> | undefined;
+  private refreshingDeletedIds: Set<string> | undefined;
   private refreshingProjectAssignments: Map<string, string> | undefined;
   private readonly archiveOperations = new Map<string, symbol>();
   private readonly queueOperations = new Map<string, Promise<void>>();
@@ -146,6 +147,11 @@ export class ChSessions {
   private readonly skills: WebSkills;
   private readonly titleRequests = new Set<string>();
   private readonly interactions: ChInteractions | undefined;
+  private readonly interactionReads = new Map<
+    string,
+    { dirty: boolean; cancelled: boolean; promise: Promise<void> }
+  >();
+  private readonly syncedRunningInteractions = new Set<string>();
   private hostOnline = true;
   private hostEpoch: string | undefined;
   constructor(
@@ -204,6 +210,7 @@ export class ChSessions {
     this.realtime = host.realtime
       ? new ChRealtime(host.realtime, {
           thread: (id) => this.view(id),
+          interaction: (id) => this.reconcileBackgroundInteractions(id),
           usage: (id) => {
             const view = this.threads.view(id);
             if (view) this.loadUsage(view, true);
@@ -215,10 +222,14 @@ export class ChSessions {
             this.archiveOperations.delete(id);
             this.updateArchive(id, archived);
           },
+          deleted: (id) => {
+            this.forgetDeleted(id);
+          },
           connection: (online) => {
             this.hostOnline = online;
             if (!online) {
               this.archiveOperations.clear();
+              this.syncedRunningInteractions.clear();
               this.interactions?.clear();
             }
             for (const [, view] of this.threads.views())
@@ -228,8 +239,10 @@ export class ChSessions {
           },
           reset: (epoch, full) => {
             this.archiveOperations.clear();
+            if (full) this.syncedRunningInteractions.clear();
             if (full && this.hostEpoch === epoch) this.threads.forgetKnownTurns();
             if (this.hostEpoch && this.hostEpoch !== epoch) {
+              this.syncedRunningInteractions.clear();
               this.interactions?.clear();
               for (const view of this.threads.newHostGeneration()) view.log.reconnectFollowers();
             }
@@ -326,21 +339,25 @@ export class ChSessions {
       this.refreshingTiming = new SessionListTiming();
       const archiveChanges = new Map<string, boolean>();
       this.refreshingArchiveChanges = archiveChanges;
+      const deletedIds = new Set<string>();
+      this.refreshingDeletedIds = deletedIds;
       this.refreshingProjectAssignments = new Map();
       const load = workspace
         ? this.listWorkspacePage(
             this.refreshingTiming,
             includeArchived,
             archiveChanges,
+            deletedIds,
             cursor,
             workspace,
           )
-        : this.listAll(this.refreshingTiming, includeArchived, archiveChanges, cursor);
+        : this.listAll(this.refreshingTiming, includeArchived, archiveChanges, deletedIds, cursor);
       this.refreshing = load.finally(() => {
         this.refreshing = undefined;
         this.refreshingCatalog = false;
         this.refreshingArchives = false;
         this.refreshingArchiveChanges = undefined;
+        this.refreshingDeletedIds = undefined;
         this.refreshingProjectAssignments = undefined;
         this.refreshingTiming = undefined;
       });
@@ -363,6 +380,7 @@ export class ChSessions {
     timing: SessionListTiming,
     includeArchived: boolean,
     archiveChanges: ReadonlyMap<string, boolean>,
+    deletedIds: ReadonlySet<string>,
     cursor: string | undefined,
     { workspaceId, scope }: WorkspaceCatalog,
   ): Promise<CatalogRefresh | undefined> {
@@ -424,6 +442,11 @@ export class ChSessions {
     });
     if (this.closed || !this.workspaces.get(workspaceId)) return;
     for (const [id, row] of members) {
+      if (deletedIds.has(id)) {
+        members.delete(id);
+        rows.delete(id);
+        continue;
+      }
       const moved = this.refreshingProjectAssignments?.get(id);
       if (target.projectId && moved !== undefined && moved !== target.projectId) {
         members.delete(id);
@@ -439,18 +462,24 @@ export class ChSessions {
     const localArchives = new Set(this.workspaces.localArchivedSessionIds());
     const included = this.tree.withAncestors(members.keys());
     for (const [id, row] of rows) {
-      if (!included.has(id)) continue;
+      if (!included.has(id) || deletedIds.has(id)) continue;
       // A supplemented ancestor may omit archive state on thread/read.
       const isArchived =
         archived.has(id) || (!indexed.has(id) && (row.archived ?? localArchives.has(id)));
       if (archiveChanges.get(id) ?? isArchived) localArchives.add(id);
       else localArchives.delete(id);
     }
+    for (const id of deletedIds) localArchives.delete(id);
     this.workspaces.setReferenceArchives([...localArchives].sort());
     const workspaceItems = await timing.measure("summaries", () =>
       Promise.all(
         [...rows.values()]
-          .filter((row) => included.has(row.id) && (includeArchived || !localArchives.has(row.id)))
+          .filter(
+            (row) =>
+              !deletedIds.has(row.id) &&
+              included.has(row.id) &&
+              (includeArchived || !localArchives.has(row.id)),
+          )
           .map((row) => this.summary(row, ownership.get(row.id))),
       ),
     );
@@ -461,6 +490,7 @@ export class ChSessions {
     timing: SessionListTiming,
     includeArchived: boolean,
     archiveChanges: ReadonlyMap<string, boolean>,
+    deletedIds: ReadonlySet<string>,
     cursor?: string,
   ): Promise<CatalogPage | undefined> {
     const known = new Set(this.rows.keys());
@@ -516,10 +546,10 @@ export class ChSessions {
       "unarchivedRows",
       snapshot.threads.filter((row) => !snapshotArchives.has(row.id)).length,
     );
-    const rows = new Map([...found].filter(([id]) => ownership.has(id)));
+    const rows = new Map([...found].filter(([id]) => ownership.has(id) && !deletedIds.has(id)));
     for (const [id, row] of this.rows) {
       const harnessId = this.threads.harnessId(id);
-      if (found.has(id) || !harnessId) continue;
+      if (found.has(id) || !harnessId || deletedIds.has(id)) continue;
       // Omission from an official page is not deletion or archive evidence.
       // External metadata is complete on the head page, so missing rows may leave only when cursor is undefined.
       if (
@@ -539,6 +569,11 @@ export class ChSessions {
       if (thread.archived === true) archivedIds.add(id);
       return thread;
     });
+    for (const id of deletedIds) {
+      rows.delete(id);
+      ownership.delete(id);
+      archivedIds.delete(id);
+    }
     const assignments = await timing.measure("projects", () =>
       this.host.projects([...rows.keys()]),
     );
@@ -556,6 +591,9 @@ export class ChSessions {
     }
     this.threads.replaceHarnesses(ownership);
     this.rows = rows;
+    if (this.host.realtime && this.hostOnline && !this.closed) {
+      this.syncBackgroundRunningInteractions();
+    }
     timing.count("visibleRows", rows.size);
     await this.syncWorkspace(timing, projects);
     if (this.closed) return;
@@ -568,9 +606,11 @@ export class ChSessions {
       );
     // Notifications received during catalog or ancestor reads supersede their membership.
     for (const [id, archived] of archiveChanges) {
+      if (deletedIds.has(id)) continue;
       if (archived) archivedIds.add(id);
       else archivedIds.delete(id);
     }
+    for (const id of deletedIds) archivedIds.delete(id);
     timing.measureSync("archive_sync", () =>
       this.workspaces.setReferenceArchives([...archivedIds].sort()),
     );
@@ -885,8 +925,10 @@ export class ChSessions {
     } else if (this.handoffs.has(id)) {
       view.log.setProjection(WEB_HANDOFF_PROJECTION, this.handoffs.get(id) ?? null);
     }
-    if (view.ownerSnapshot && this.hostOnline && !this.closed)
+    if (view.ownerSnapshot && this.hostOnline && !this.closed) {
+      this.syncedRunningInteractions.add(id);
       this.interactions?.update(view.ownerSnapshot);
+    }
     if (this.realtime)
       view.log.setProjection("nativeConnection", {
         state: this.hostOnline ? "connected" : "reconnecting",
@@ -1383,6 +1425,118 @@ export class ChSessions {
     if (draft.canonicalId || draft.creating || draft.started)
       throw new RpcError("session/busy", "A submitted Thread cannot change Session source.");
     this.drafts.delete(id);
+  }
+
+  /** Reconcile pending interactions for an unwatched Thread via a bounded snapshot without creating a history view. */
+  private reconcileBackgroundInteractions(threadId: string): Promise<void> {
+    if (this.closed || !this.hostOnline || !this.host.realtime || !this.interactions) {
+      return Promise.resolve();
+    }
+    const active = this.interactionReads.get(threadId);
+    if (active) {
+      active.dirty = true;
+      return active.promise;
+    }
+    const realtime = this.host.realtime;
+    const state = { dirty: true, cancelled: false, promise: Promise.resolve() };
+    this.interactionReads.set(threadId, state);
+    state.promise = (async () => {
+      try {
+        while (state.dirty && !state.cancelled && !this.closed && this.hostOnline) {
+          state.dirty = false;
+          const startEpoch = this.hostEpoch;
+          let snapshot;
+          try {
+            snapshot = await realtime.snapshot(threadId, { truncateToolOutput: true });
+          } catch {
+            return;
+          }
+          if (
+            state.cancelled ||
+            this.closed ||
+            !this.hostOnline ||
+            this.refreshingDeletedIds?.has(threadId)
+          ) {
+            return;
+          }
+          if (
+            (startEpoch !== undefined && snapshot.cursor.epoch !== startEpoch) ||
+            (this.hostEpoch !== undefined && snapshot.cursor.epoch !== this.hostEpoch)
+          ) {
+            continue;
+          }
+          this.interactions?.update(snapshot);
+          if (this.rows.get(threadId)?.status.type === "active") {
+            this.syncedRunningInteractions.add(threadId);
+          }
+        }
+      } finally {
+        if (this.interactionReads.get(threadId) === state) {
+          this.interactionReads.delete(threadId);
+        }
+      }
+    })();
+    return state.promise;
+  }
+
+  private syncBackgroundRunningInteractions(): void {
+    for (const row of this.rows.values()) {
+      if (row.status.type === "active") {
+        if (
+          !this.syncedRunningInteractions.has(row.id) &&
+          !this.interactionReads.has(row.id) &&
+          !this.threads.view(row.id)
+        ) {
+          void this.reconcileBackgroundInteractions(row.id);
+        }
+      } else {
+        this.syncedRunningInteractions.delete(row.id);
+        if (this.interactions?.hasPending(row.id) && !this.threads.view(row.id)) {
+          void this.reconcileBackgroundInteractions(row.id);
+        }
+      }
+    }
+  }
+
+  private forgetDeleted(id: string): void {
+    this.refreshingDeletedIds?.add(id);
+    this.archiveOperations.delete(id);
+    this.queueOperations.delete(id);
+    this.titleRequests.delete(id);
+    this.syncedRunningInteractions.delete(id);
+    const activeRead = this.interactionReads.get(id);
+    if (activeRead) {
+      activeRead.cancelled = true;
+      activeRead.dirty = false;
+      this.interactionReads.delete(id);
+    }
+    this.interactions?.clearSession(id);
+    this.workspacePageRows.delete(id);
+    this.rows.delete(id);
+    this.handoffs.delete(id);
+    this.threads.delete(id);
+    this.tree.forget(id);
+    const archived = this.workspaces.localArchivedSessionIds();
+    if (archived.includes(id))
+      this.workspaces.setReferenceArchives(archived.filter((item) => item !== id));
+    const pinned = this.workspaces.localPinnedSessionIds();
+    if (pinned.includes(id)) this.workspaces.setReferencePins(pinned.filter((item) => item !== id));
+    this.workspaces.forgetSession(id);
+    this.publishedCatalog?.delete(id);
+    this.events.emit("api-session/removed", id);
+  }
+
+  private async deleteSession(sessionId: string): Promise<void> {
+    const draft = this.drafts.get(sessionId);
+    if (draft && !draft.canonicalId) {
+      this.discardUnsubmittedDraft(sessionId);
+      this.events.emit("api-session/removed", sessionId);
+      return;
+    }
+    const id = this.id(sessionId);
+    await this.host.request("thread/delete", { threadId: id });
+    this.forgetDeleted(id);
+    await this.refresh().catch(() => undefined);
   }
 
   private updateArchive(id: string, archived: boolean): void {
@@ -2201,6 +2355,12 @@ export class ChSessions {
           ? { archivedSessionIds: this.workspaces.archivedSessionIds() }
           : {};
       });
+    for (const method of ["workspace/deleteSession", "session/delete"] as const)
+      rpc.register(method, async (args) => {
+        const { sessionId } = requestOf<{ sessionId: string }>(args);
+        await this.deleteSession(sessionId);
+        return {};
+      });
     streams.register("session/control", async (_args, sink) => {
       const projections: Record<string, unknown> = {};
       for (const draft of this.drafts.values())
@@ -2445,6 +2605,8 @@ export class ChSessions {
     this.titleRequests.clear();
     this.pins.close();
     this.realtime?.close();
+    this.syncedRunningInteractions.clear();
+    this.interactionReads.clear();
     this.interactions?.clear();
     clearInterval(this.timer);
     clearInterval(this.idleViewTimer);

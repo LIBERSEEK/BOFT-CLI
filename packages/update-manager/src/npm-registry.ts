@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import path from "node:path";
 
 import type { CodexhostLatestRelease } from "./github-release.js";
@@ -17,6 +18,7 @@ export interface NpmReleaseTarget {
   /** The platform package this installation runs. */
   packageRoot: string;
   version: string;
+  configuration?: NodeJS.ProcessEnv;
 }
 
 export interface NpmCommandResult {
@@ -49,14 +51,23 @@ export function npmReleasePackages(packageRoot: string, version: string): string
 
 export const runNpmCommand: NpmCommandRunner = (target, arguments_, timeoutMs) =>
   new Promise((resolve) => {
+    const overrides = {
+      ...target.configuration,
+      npm_config_update_notifier: "false",
+      npm_config_fund: "false",
+    };
+    const inherited = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !Object.hasOwn(overrides, key.toLowerCase())),
+    );
     execFile(
       target.nodePath,
-      [target.npmCliPath, ...arguments_],
+      [target.npmCliPath, "--global", ...arguments_],
       {
+        cwd: path.dirname(target.npmCliPath),
         timeout: timeoutMs,
         maxBuffer: 4 * 1024 * 1024,
         windowsHide: true,
-        env: { ...process.env, npm_config_update_notifier: "false", npm_config_fund: "false" },
+        env: { ...inherited, ...overrides },
       },
       (error, stdout, stderr) => {
         const code = error ? (typeof error.code === "number" ? error.code : null) : 0;
@@ -64,6 +75,66 @@ export const runNpmCommand: NpmCommandRunner = (target, arguments_, timeoutMs) =
       },
     );
   });
+
+const npmConfigurationKeys = ["registry", "cache", "prefix", "@codexhost:registry"] as const;
+
+export interface NpmConfiguration {
+  digest: string;
+  cacheDirectory: string;
+  environment: NodeJS.ProcessEnv;
+}
+
+export async function resolveNpmConfiguration(
+  target: NpmReleaseTarget,
+  run: NpmCommandRunner = runNpmCommand,
+): Promise<NpmConfiguration> {
+  const result = await run(target, ["config", "get", ...npmConfigurationKeys], VIEW_TIMEOUT_MS);
+  const configuration = result.stdout.trim().replaceAll("\r\n", "\n");
+  const lines = configuration.split("\n");
+  const values = npmConfigurationKeys.map((key) => {
+    const line = lines.find((item) => item.startsWith(key + "="));
+    return line?.slice(key.length + 1);
+  });
+  const [registry, cache, prefix, scopedRegistry] = values;
+  if (result.code !== 0 || !registry || !cache || !prefix || !scopedRegistry) {
+    throw new Error("Could not resolve the global npm registry, cache and prefix");
+  }
+  return {
+    digest: createHash("sha256").update(configuration).digest("hex"),
+    cacheDirectory: cache,
+    environment: {
+      npm_config_registry: registry,
+      npm_config_cache: cache,
+      npm_config_prefix: prefix,
+      "npm_config_@codexhost:registry": scopedRegistry === "undefined" ? registry : scopedRegistry,
+    },
+  };
+}
+
+/**
+ * Resolves the relative `_cacache/content-v2/...` paths for the npm release
+ * tarballs from each package's published SRI integrity digest.
+ */
+export async function resolveNpmPackageCacheFiles(
+  target: NpmReleaseTarget,
+  run: NpmCommandRunner = runNpmCommand,
+): Promise<string[]> {
+  const specs = npmReleasePackages(target.packageRoot, target.version);
+  const files: string[] = [];
+  for (const spec of specs) {
+    const result = await run(target, ["view", spec, "dist.integrity"], VIEW_TIMEOUT_MS);
+    if (result.code !== 0) return [];
+    const integrity = result.stdout.trim();
+    const match = /^(sha512|sha256|sha1)-([A-Za-z0-9+/=]+)$/u.exec(integrity);
+    if (!match) return [];
+    const [, algorithm, encoded] = match;
+    if (!algorithm || !encoded) return [];
+    const hex = Buffer.from(encoded, "base64").toString("hex");
+    if (hex.length < 8) return [];
+    files.push(`content-v2/${algorithm}/${hex.slice(0, 2)}/${hex.slice(2, 4)}/${hex.slice(4)}`);
+  }
+  return files;
+}
 
 function firstErrorLine(result: NpmCommandResult): string {
   const line = result.stderr

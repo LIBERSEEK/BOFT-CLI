@@ -66,7 +66,7 @@ Web「设置 → 通用设置 → 应用与通知」为当前浏览器或原生�
 
 网关直接监听本机共享 Host 及已启用远程 Peer 的回合完成和待交互事件，读取有界快照，产出原生 Codex／外部 Harness 的完成、失败、待审批或待回答通知（远程 Peer 会话使用 `remoteSessionId(hostId, threadId)` 避免与本机 Thread ID 冲突）；通知不代替用户回答交互。停止或取消的回合不发送完成通知。既无有效 Web Push 订阅也无在线事件客户端时不为通知读取快照，正文增量也不触发通知读取。同一 Host 代次内近期回合／交互按身份去重；断线续接按事件日志处理，启动或无法续接的完整重置不扫描旧历史补发，通知不保证持久送达。有效 Web Push 订阅继续通过推送服务投递；存在在线客户端时，网关同时通过事件流广播 `codexhost/notification`，供原生壳消费。点击通知打开对应会话。浏览器模式下，无论 Web 页面在前台、后台还是已关闭，Service Worker 收到推送后均请求显示系统通知，不因页面可见或获得焦点而跳过；实际呈现受系统通知权限与专注模式等设置影响。
 
-独立原生桌面壳（`apps/desktop-shell/src-tauri`）仅在实时 Web 页注入 `window.__codexhostNotifications` 桥接（不注入内置引导／加载页，并跳过浏览器 Service Worker 与 Web Push 订阅流程），将开启状态原子持久化到数据目录下的 `desktop-shell-notifications-v1.json`（Unix 权限 `0600`）。通知相关 Tauri 命令仅允许在已认证的本机回环 Web 源（`Page::Web` 且严格匹配 `last_login` origin、无 userinfo）调用，并对标题／正文／标识截断及按 5 秒最多 10 条限流。原生桌面壳在窗口可见、获得焦点且主视图正停留在同一会话时抑制弹窗，后台、失焦或停留在其他会话时弹出系统原生通知；点击通知后将主窗口置前并跳转到对应会话。macOS 使用 `CFBundleIdentifier = com.codexhost.shell`，并在通知开启期间持有 `NSProcessInfo` 后台活动令牌以减轻 App Nap 延迟；Windows 登记进程与 HKCU `AppUserModelId` 及安装包开始菜单快捷方式 `com.codexhost.shell`。`tauri-plugin-notification` 在桌面端直接将权限解析为 `granted`，系统通知开关与专注模式仍由操作系统控制；若原生壳返回 `denied` 且提供系统设置入口，设置行展示「打开系统通知设置」按钮。原生壳登出时保留本机壳层通知开关。
+独立原生桌面壳（`apps/desktop-shell/src-tauri`）仅在实时 Web 页注入 `window.__codexhostNotifications` 桥接（不注入内置引导／加载页，并跳过浏览器 Service Worker 与 Web Push 订阅流程），将开启状态原子持久化到数据目录下的 `desktop-shell-notifications-v1.json`（Unix 权限 `0600`）。通知相关 Tauri 命令仅允许在已认证的本机回环 Web 源（`Page::Web` 且严格匹配 `last_login` origin、无 userinfo）调用，并对标题／正文／标识截断及按 5 秒最多 10 条限流。原生桌面壳在窗口可见、获得焦点且主视图正停留在同一会话时抑制弹窗，后台、失焦或停留在其他会话时弹出系统原生通知；点击通知后将主窗口置前并跳转到对应会话。macOS 使用 `CFBundleIdentifier = com.codexhost.shell` 的事件驱动原生通知实现（零常驻等待线程与主线程轮询），并在通知开启期间持有 `NSProcessInfo` 后台活动令牌以减轻 App Nap 延迟：打包 `.app` 包通过 `UNUserNotificationCenter` 解析与请求真实系统权限（`prompt`／`granted`／`denied`）并启用前台横幅展示；带内嵌 `Info.plist` 的未打包开发二进制回退至事件驱动 `NSUserNotificationCenter` delegate（`granted`）；无 Bundle ID 的裸二进制降级为 `unsupported`。Windows 登记进程与 HKCU `AppUserModelId` 及安装包开始菜单快捷方式 `com.codexhost.shell`，沿用 `tauri-plugin-notification` 将权限直接解析为 `granted`，系统通知开关与专注模式仍由操作系统控制；若原生壳返回 `denied` 且提供系统设置入口，设置行展示「打开系统通知设置」按钮。原生壳登出时保留本机壳层通知开关。macOS WKWebView 渲染进程（`WebContent`）意外终止或被系统回收时，主窗口按当前活跃页面自动重载恢复（`Dormant` 休眠态不误触发显示），并在 60 秒窗口内连续触发超过 3 次自动恢复时熔断切回错误提示页等待手动重试，防止崩溃死循环。
 
 ## 安装版后台 Web
 
@@ -437,6 +437,8 @@ CH external Thread 的归档状态以 Host Mapping Store 的 `archived` 为唯�
 
 Web 的归档和恢复操作调用同一 Host 的 `thread/archive` / `thread/unarchive`，不删除历史、不另行停止活动轮。点击归档立即在前端投影为已归档并隐藏其置顶状态，不等待 Host 返回；后台确认后才显示带撤销入口的成功通知，拒绝或请求失败时移除临时投影、按最新 Host 状态恢复显示并通知原因。并行归档互不回滚，工作区流刷新不覆盖尚未确认的临时投影；已收到归档确认后的更新仍以 Host 为准。活动会话被拒绝时保留原有“停止并归档”确认，不自动停止工作。Host 拒绝写入时不伪造成功，写入已确认但后续读取失败时不自动重发，取消归档失败也显示通知。侧栏保留「隐藏已归档」「全部对话（显示已归档）」「仅显示已归档」三个筛选，作用于最近、项目、单列表及搜索；已归档会话不进入置顶区。每次打开或刷新页面均从「隐藏已归档」开始，不沿用浏览器上一次的归档筛选，分组与排序偏好仍保留。用户可在当前页面切换筛选、查看归档条目并恢复，无须独立归档子页面；归档提示保留撤销及显示归档入口。原生 Codex 条目的归档操作直接作用于同一个官方 Thread，Desktop 可看到该变化。
 
+Web 和独立桌面壳在会话「…」与右键菜单底部提供「删除会话」（需二次确认），行尾快捷按钮仍保留「归档」。本机与远程 Peer 会话均通过同一 Host 的 `thread/delete` 删除：外部 Harness 会话仅删除 codexhost 的 Mapping Store 映射、备份与元数据并关闭活跃连接（不删除外部 Harness 原生历史），官方 Codex 会话直接调用原生 `thread/delete`。若父会话下存在展示树子会话，确认弹窗支持选择「仅删除父会话」或「连同全部子会话一起删除」（按子到父顺序删除）。删除成功后实时移除侧栏条目并清理当前已打开的会话视图。
+
 ### 会话标题与首条消息摘要
 
 Web 展示和搜索共用 `Host name → 首条用户消息 preview → 执行目录 basename → Thread ID`。搜索仅匹配当前浏览器已加载会话，不扫描未加载的官方历史。正式标题仅 trim，不截断；提示词摘要合并空白，显示前 80 个 Unicode 字符，超出加省略号。目录刷新还通过已有控制流更新曾打开过的 Thread 标题投影，即使当前已取消历史订阅，也不会被浏览器旧的 sequenced 投影挡住；标题更新不额外读取历史。
@@ -634,7 +636,7 @@ Web 侧栏与空会话主视觉共用 `ui-brand-official` 提供的原版“抱�
 
 ### 置顶与 Desktop 同步
 
-Web 的「按工作区」和「工作区树」视图支持置顶本机与远程工作区，可从工作区行的图钉按钮或「…」菜单操作（触屏使用菜单）。本机项目在刷新目录时只读同步 Codex Desktop 全局状态中的 `pinned-project-ids`（绝不改写 `.codex-global-state.json`）；在 Web 侧置顶或取消置顶工作区时，将带官方状态锚点的覆盖记录保存在本机 Web 数据目录的 `workspaces.json` 中，同一 Host 的多浏览器与独立桌面窗口通过 `workspace/follow` 实时共享，纯 Web 工作区与远程工作区同样持久化生效。若本机项目在 Web 置顶后 Desktop 随后也将其置顶（或双方都取消置顶），刷新对账发现官方状态已与目标一致时会自动清除该覆盖条目，只按官方置顶显示一次且不重复，后续 Desktop 再次变更即可自然同步。置顶工作区显示在「置顶」区的置顶会话下方（最近在 Web 置顶的排在前面，其余保持 Desktop 置顶顺序）；工作区继续显示其会话，树形视图中的子工作区随父工作区一起移动，搜索命中已置顶工作区时自动展开「置顶」区；取消置顶后按原有顺序回到工作区列表、父工作区或自定义分区。
+Web 的「按工作区」和「工作区树」视图支持置顶本机与远程工作区，可从工作区行的「…」或右键菜单操作。本机项目在刷新目录时只读同步 Codex Desktop 全局状态中的 `pinned-project-ids`（绝不改写 `.codex-global-state.json`）；在 Web 侧置顶或取消置顶工作区时，将带官方状态锚点的覆盖记录保存在本机 Web 数据目录的 `workspaces.json` 中，同一 Host 的多浏览器与独立桌面窗口通过 `workspace/follow` 实时共享，纯 Web 工作区与远程工作区同样持久化生效。若本机项目在 Web 置顶后 Desktop 随后也将其置顶（或双方都取消置顶），刷新对账发现官方状态已与目标一致时会自动清除该覆盖条目，只按官方置顶显示一次且不重复，后续 Desktop 再次变更即可自然同步。置顶工作区显示在「置顶」区的置顶会话下方（最近在 Web 置顶的排在前面，其余保持 Desktop 置顶顺序）；工作区继续显示其会话，树形视图中的子工作区随父工作区一起移动，搜索命中已置顶工作区时自动展开「置顶」区；取消置顶后按原有顺序回到工作区列表、父工作区或自定义分区。
 
 共享来源统一调用 Host 的 `codexhost/thread/pins/list` / `codexhost/thread/pins/set`，不调用 Renderer 的置顶服务。Host 复用原生 `threadSection/list`、`thread/list(section_position)` 和既有外部 Thread 分区移动逻辑；内置 Pinned 分区使用原生协议的保留标识，并通过原生查询确认存在，不按显示名称猜测或自行创建分区。官方 Codex Thread 的分区成员与顺序由官方 app-server 持久化，Host 通过 `thread/read` 确认当前分区，通过 `thread/section/move` 修改；外部 Thread 的归属与排序锚点只保存于 Mapping Store 的分区记录。`pins/list` 始终读取官方 Pinned 分区并合并可见外部成员，即使没有任何外部置顶也返回官方成员，和 Desktop 的原生 Thread 查询共用同一混合顺序；不修改 `.codex-global-state.json`，不创建镜像会话。展示未归档的本机官方 Codex 与 canonical external Threads 的置顶，不聚合远程 Threads。
 

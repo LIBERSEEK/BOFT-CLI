@@ -21,7 +21,10 @@ pub(crate) fn subcommand_usage(arguments: &[String]) -> Option<&'static str> {
              --custom-install is Windows-only.",
             Some(&["--json"]),
         ),
-        "app" => ("boft app [--onboarding]", Some(&["--onboarding"])),
+        "app" => (
+            "boft app [--onboarding]",
+            Some(&["--onboarding", "--update-recovery"]),
+        ),
         "stop" => (
             "boft stop [--node <absolute-file>] [--host-runtime <absolute-file>]\n    \
              [--web-runtime <absolute-file>]",

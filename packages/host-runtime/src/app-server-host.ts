@@ -1152,6 +1152,7 @@ export class AppServerHost {
       queueSnapshot: (threadId) => this.#externalQueue.snapshot(threadId),
       readThreadHandoff: (threadId) => this.#repository.getThreadHandoff(threadId),
       onNativeTurnStart: () => this.#options.productTelemetry?.recordHarness("codex"),
+      onNativeThreadDeleted: (threadId) => this.#forgetDeletedThread(threadId),
       ...(this.#options.externalOnly
         ? {
             native: {
@@ -1524,6 +1525,7 @@ export class AppServerHost {
                     }
                   : null;
               },
+              readThreadTree: () => this.#treeWatch.readSnapshot(),
               desktopShell: desktopEnvironment.CODEXHOST_DESKTOP_SHELL_PATH,
             },
           ));
@@ -4343,7 +4345,13 @@ export class AppServerHost {
     }
     try {
       if (request.method === "codexhost/update/check") {
-        const result = updateCheckResultSchema.parse(await coordinator.check());
+        const checked = await coordinator.check();
+        const runningTaskCount = checked.runningTaskCount ?? this.runningThreadIds().length;
+        const result = updateCheckResultSchema.parse({
+          ...checked,
+          releaseNotesUrl: checked.releaseNotesUrl || null,
+          ...(runningTaskCount > 0 ? { runningTaskCount } : {}),
+        });
         await this.#writer.json(rpcEnvelope(request, { result: jsonValueSchema.parse(result) }));
         return;
       }
@@ -6001,6 +6009,7 @@ export class AppServerHost {
     await this.#writer.json(
       rpcEnvelope(request, { result: jsonValueSchema.parse(execution.result) }),
     );
+    this.clientEvents.changed(execution.result.threadId, "codexhost/thread/tree/changed");
     if (execution.externalStartedThread) {
       await this.#notifyExternalThreadStarted(execution.externalStartedThread);
     } else if (execution.officialStartedThread) {

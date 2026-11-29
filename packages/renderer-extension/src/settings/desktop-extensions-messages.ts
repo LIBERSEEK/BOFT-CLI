@@ -117,6 +117,12 @@ export interface DesktopExtensionsMessages {
   readonly authorBy: string;
   readonly githubRepository: string;
   readonly downloadsLabel: string;
+  readonly detailTabsLabel: string;
+  readonly detailTabOverview: string;
+  readonly detailTabChangelog: string;
+  readonly changelogNewBadge: string;
+  readonly changelogCurrentBadge: string;
+  readonly changelogViewRelease: string;
   readonly screenshotsTitle: string;
   readonly screenshotAlt: string;
   readonly screenshotPreviewLabel: string;
@@ -223,16 +229,16 @@ export const desktopExtensionsEnglish: DesktopExtensionsMessages = Object.freeze
   ]),
   createPromptLabel: "Prompt for your AI assistant",
   createPromptTemplate: [
-    "Please read and strictly follow the official codexhost plugin authoring guide (Skill):",
+    "Please read the codexhost plugin authoring guide:",
     "https://raw.githubusercontent.com/BytePioneer-AI/codex-host/main/.agents/skills/codexhost-add-desktop-extension/SKILL.md",
     "",
-    "Build a codexhost unified plugin (manifestVersion: 2) for me with the following goal:",
+    "Build a codexhost plugin (manifestVersion: 2) for me with this goal:",
     "[Describe what you want the plugin to do, e.g. a standalone page with a floating timer widget]",
     "",
     "Requirements:",
-    "1. Provide manifest.json (manifestVersion: 2) with bilingual (en & zh-CN) name, description, Markdown details, categories, optional settingsSchema, icon, and screenshots.",
-    "2. Use page for a standalone view and widget for a main-window widget. Each uses one .mjs entry exporting mount(root, api) on both Desktop and Web, with optional CSS, --cx-page-* theme tokens, and relative .mjs imports (e.g. ../shared/timer.mjs). For widgets, set pointer-events: auto only on interactive surfaces. Add desktop, web, or backend only when needed.",
-    "3. Package a .zip with manifest.json at the root. Show how to import and enable it in Desktop Settings → Plugins or Web’s top-level Plugins → Plugin Center, and publish to GitHub. In Web, enabled pages also open from that sidebar section.",
+    "1. Provide manifest.json (manifestVersion: 2) with bilingual (en & zh-CN) name, description, Markdown details, categories, and optional settingsSchema (omit if no settings form is needed), icon, and screenshots.",
+    "2. Use page for a standalone view and widget for a main-window widget. Each uses one .mjs entry exporting mount(root, api) on both Desktop and Web, with optional CSS, --cx-page-* theme tokens, and relative .mjs imports (e.g. ../shared/timer.mjs). For widgets, set pointer-events: auto only on interactive surfaces. Add desktop, web (supports dom/session/threads/navigate/harnesses/tabIcon), or backend (supports ctx.activity/harnesses/windows) only when needed.",
+    "3. Package a .zip with manifest.json at the root. Explain how to test via local folder or .zip import in Desktop Settings → Plugins or Web’s Plugins workspace, and how to publish a GitHub Release with the .zip asset and Release Notes. In Web, enabled pages open from the tabs at the top of the Plugins workspace.",
   ].join("\n"),
   createCopyPrompt: "Copy prompt",
   createPromptCopied: "Copied",
@@ -335,6 +341,12 @@ export const desktopExtensionsEnglish: DesktopExtensionsMessages = Object.freeze
   authorBy: "By {author}",
   githubRepository: "GitHub",
   downloadsLabel: "Downloads: {count}",
+  detailTabsLabel: "Plugin detail views",
+  detailTabOverview: "Overview",
+  detailTabChangelog: "Changelog",
+  changelogNewBadge: "New",
+  changelogCurrentBadge: "Installed",
+  changelogViewRelease: "View release on GitHub",
   screenshotsTitle: "Screenshots",
   screenshotAlt: "{name} screenshot {index}",
   screenshotPreviewLabel: "Preview screenshot {index} of {total}",
@@ -461,16 +473,16 @@ export const desktopExtensionsChinese: DesktopExtensionsMessages = Object.freeze
   ]),
   createPromptLabel: "发给 AI 的提示词（可直接编辑后复制）",
   createPromptTemplate: [
-    "请先阅读并严格遵循 codexhost 官方插件开发规范（Skill）：",
+    "请先阅读 codexhost 插件开发规范：",
     "https://raw.githubusercontent.com/BytePioneer-AI/codex-host/main/.agents/skills/codexhost-add-desktop-extension/SKILL.md",
     "",
-    "帮我开发一个 codexhost 统一插件（manifestVersion: 2），需求如下：",
+    "帮我开发一个 codexhost 插件（manifestVersion: 2），需求如下：",
     "【在这里描述你想做的插件功能，例如：带悬浮计时挂件的独立页面】",
     "",
     "要求：",
-    "1. 提供根级 manifest.json（manifestVersion: 2），补齐中英文 name、description、Markdown 格式 details、categories，以及可选的 settingsSchema、icon 和 screenshots；",
-    "2. 独立页面用 page，主页面挂件用 widget。各入口用同一份 .mjs 在 Desktop 和 Web 运行，导出 mount(root, api)，支持可选 CSS、--cx-page-* 主题变量和相对 .mjs 导入（如 ../shared/timer.mjs）。挂件只在交互区域使用 pointer-events: auto。按需声明 desktop、web 或 backend；",
-    "3. 打包为 .zip（manifest.json 位于包根），说明如何从 Desktop「设置 → 插件」或 Web 一级目录「插件 → 插件中心」导入并启用，以及如何发布到 GitHub。Web 还可从该侧栏专区打开已启用的独立页面。",
+    "1. 提供根级 manifest.json（manifestVersion: 2），补齐中英文 name、description、Markdown 格式 details、categories，以及可选的 settingsSchema（无需设置表单时省略）、icon 和 screenshots；",
+    "2. 独立页面用 page，主页面挂件用 widget。各入口用同一份 .mjs 在 Desktop 和 Web 运行，导出 mount(root, api)，支持可选 CSS、--cx-page-* 主题变量和相对 .mjs 导入（如 ../shared/timer.mjs）。挂件只在交互区域使用 pointer-events: auto。按需声明 desktop、web（支持 dom/session/threads/navigate/harnesses/tabIcon）或 backend（支持 ctx.activity/harnesses/windows）；",
+    "3. 打包为 .zip（manifest.json 位于包根），说明如何在 Desktop「设置 → 插件」或 Web「插件」工作区通过本地目录或 .zip 导入并启用，以及如何发布附带 .zip 资产与更新说明的 GitHub Release。在 Web 中，可从插件工作区顶部的切页栏打开已启用的独立页面。",
   ].join("\n"),
   createCopyPrompt: "复制提示词",
   createPromptCopied: "已复制",
@@ -568,6 +580,12 @@ export const desktopExtensionsChinese: DesktopExtensionsMessages = Object.freeze
   authorBy: "作者：{author}",
   githubRepository: "GitHub 仓库",
   downloadsLabel: "下载量：{count}",
+  detailTabsLabel: "插件详情视图",
+  detailTabOverview: "详情",
+  detailTabChangelog: "更新日志",
+  changelogNewBadge: "新版本",
+  changelogCurrentBadge: "当前版本",
+  changelogViewRelease: "在 GitHub 查看 Release",
   screenshotsTitle: "界面预览",
   screenshotAlt: "{name} 截图 {index}",
   screenshotPreviewLabel: "预览第 {index} 张截图（共 {total} 张）",

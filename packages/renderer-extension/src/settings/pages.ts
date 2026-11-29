@@ -75,6 +75,7 @@ import {
 } from "./update-request.js";
 import liberseekLogoVideoUrl from "../assets/logo-animated.mp4";
 import { createRendererUpdateStatusPoll } from "./update-status-poll.js";
+import { confirmUpdateWithRunningTasks } from "./update-confirmation.js";
 import { describeUpdateFailure } from "./update-failure-messages.js";
 import { RendererRequestTransportError } from "../renderer-request-sender.js";
 
@@ -731,7 +732,60 @@ function updatesPage(
           );
           detail.textContent = `${percent}% · ${formatUpdateBytes(status.downloadedBytes)} / ${formatUpdateBytes(status.totalBytes)}`;
           panel.append(progress, detail);
+        } else if (status?.phase === "downloading" && status.npmDownload) {
+          const progress = document.createElement("progress");
+          progress.className = "settings-update-progress";
+          progress.max = status.npmDownload.total;
+          progress.value = Math.min(status.npmDownload.completed, status.npmDownload.total);
+          progress.setAttribute("aria-label", messages.updateDownloading);
+          const percent = Math.min(
+            100,
+            Math.round((status.npmDownload.completed / status.npmDownload.total) * 100),
+          );
+          const detail = document.createElement("span");
+          detail.className = "settings-update-progress-detail";
+          detail.textContent = messages.updateNpmDownloadProgress
+            .replace("{completed}", String(status.npmDownload.completed))
+            .replace("{total}", String(status.npmDownload.total))
+            .replace("{percent}", String(percent));
+          panel.append(progress, detail);
         }
+      };
+
+      let confirming = false;
+      const requestStart = (
+        client: RendererUpdateClient,
+        fallbackRunningTaskCount: number,
+      ): void => {
+        if (pending || confirming) return;
+        confirming = true;
+        void (async () => {
+          try {
+            let runningTaskCount = fallbackRunningTaskCount;
+            try {
+              const fresh = await runBoundedRendererUpdateRequest(
+                () => client.checkUpdate(),
+                context.signal,
+              );
+              if (context.signal.aborted) return;
+              if (fresh) runningTaskCount = fresh.runningTaskCount ?? 0;
+            } catch {
+              if (context.signal.aborted) return;
+            }
+            if (runningTaskCount > 0) {
+              const confirmed = await confirmUpdateWithRunningTasks(
+                context.content,
+                messages,
+                context.signal,
+                runningTaskCount,
+              );
+              if (!confirmed || context.signal.aborted) return;
+            }
+            if (!context.signal.aborted) start(client);
+          } finally {
+            confirming = false;
+          }
+        })();
       };
 
       const start = (client: RendererUpdateClient): void => {
@@ -809,16 +863,42 @@ function updatesPage(
             : null;
         // Ignore a leftover failure once this install already matches latest.
         const actionableStatus = result.updateAvailable ? failedLatest : null;
+        const stagedReady =
+          !result.error &&
+          !actionableStatus &&
+          result.updateAvailable &&
+          result.installationAvailable &&
+          result.latestVersion !== null &&
+          result.stagedVersion === result.latestVersion &&
+          result.backgroundPhase === "ready";
+        const backgroundDownloading =
+          !result.error &&
+          !actionableStatus &&
+          result.updateAvailable &&
+          result.installationAvailable &&
+          result.backgroundPhase === "downloading";
+        const backgroundFailed =
+          !result.error &&
+          !actionableStatus &&
+          result.updateAvailable &&
+          result.installationAvailable &&
+          result.backgroundPhase === "failed";
         const view = result.error
           ? "error"
-          : actionableStatus
+          : backgroundFailed
             ? "failed"
-            : result.updateAvailable
-              ? "available"
-              : "current";
+            : stagedReady
+              ? "ready"
+              : backgroundDownloading
+                ? "downloading"
+                : actionableStatus
+                  ? "failed"
+                  : result.updateAvailable
+                    ? "available"
+                    : "current";
         panel.dataset.updateState = view;
         panel.replaceChildren();
-        setManualFallback(Boolean(result.error) || actionableStatus !== null);
+        setManualFallback(Boolean(result.error) || actionableStatus !== null || backgroundFailed);
         const title =
           result.error || actionableStatus
             ? messages.updateFailed
@@ -830,17 +910,45 @@ function updatesPage(
         // Every state gets a status line; a bare button in an empty card reads as unfinished.
         const canUpdate = result.updateAvailable && result.installationAvailable;
         const inlineUpdate =
-          canUpdate && !result.error && !actionableStatus && !result.status?.serviceStopOutput;
+          canUpdate &&
+          !result.error &&
+          !actionableStatus &&
+          !backgroundFailed &&
+          !stagedReady &&
+          !backgroundDownloading &&
+          !result.status?.serviceStopOutput;
         if (inlineUpdate) panel.dataset.inline = "";
         else delete panel.dataset.inline;
-        const head = createPanelHead(document, view, title);
+        const head = createPanelHead(
+          document,
+          view,
+          backgroundFailed
+            ? messages.updateBackgroundFailedTitle.replace("{version}", result.latestVersion ?? "")
+            : backgroundDownloading
+              ? messages.updateBackgroundDownloading.replace(
+                  "{version}",
+                  result.latestVersion ?? "",
+                )
+              : stagedReady
+                ? messages.updateRestartToUpdate
+                : title,
+        );
         const buttons: HTMLElement[] = [];
-        if (canUpdate) {
+        if (backgroundFailed) {
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.className = "settings-command-button";
+          retry.append(createRendererSettingsIcon("refresh", 16), messages.updateRetry);
+          retry.addEventListener("click", () => requestStart(client, result.runningTaskCount ?? 0));
+          buttons.push(retry);
+        } else if (canUpdate && !backgroundDownloading) {
           const update = document.createElement("button");
           update.type = "button";
           update.className = "settings-command-button";
           update.append(createRendererSettingsIcon("updates", 16), messages.updateAndRestart);
-          update.addEventListener("click", () => start(client));
+          update.addEventListener("click", () =>
+            requestStart(client, result.runningTaskCount ?? 0),
+          );
           buttons.push(update);
         }
         if (result.error) {
@@ -857,6 +965,42 @@ function updatesPage(
           panel.append(head);
         }
         appendServiceStopOutput(result.status);
+        if (stagedReady && result.latestVersion) {
+          const summary = document.createElement("p");
+          summary.className = "settings-update-summary";
+          summary.textContent = messages.updateReadyDetail.replace(
+            "{version}",
+            result.latestVersion,
+          );
+          panel.append(summary);
+        }
+        if (backgroundDownloading && result.backgroundDownload) {
+          const progress = document.createElement("progress");
+          progress.className = "settings-update-progress";
+          progress.max = result.backgroundDownload.totalBytes;
+          progress.value = Math.min(
+            result.backgroundDownload.downloadedBytes,
+            result.backgroundDownload.totalBytes,
+          );
+          progress.setAttribute("aria-label", messages.updateDownloading);
+          const detail = document.createElement("span");
+          detail.className = "settings-update-progress-detail";
+          const percent = Math.min(
+            100,
+            Math.round(
+              (result.backgroundDownload.downloadedBytes / result.backgroundDownload.totalBytes) *
+                1000,
+            ) / 10,
+          );
+          detail.textContent = `${percent}% · ${formatUpdateBytes(result.backgroundDownload.downloadedBytes)} / ${formatUpdateBytes(result.backgroundDownload.totalBytes)}`;
+          panel.append(progress, detail);
+        }
+        if (backgroundFailed && result.backgroundError) {
+          const error = document.createElement("p");
+          error.className = "settings-update-error";
+          error.textContent = result.backgroundError;
+          panel.append(error);
+        }
         const shownErrors = new Set<string>([title]);
         appendUniqueUpdateError(document, panel, actionableStatus?.error, shownErrors);
         appendUniqueUpdateError(document, panel, result.error, shownErrors);

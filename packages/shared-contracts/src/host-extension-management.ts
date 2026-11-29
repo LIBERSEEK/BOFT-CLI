@@ -20,6 +20,7 @@ import {
   targetsForCapabilities,
 } from "./host-extensions.js";
 import { jsonObjectSchema, jsonValueSchema } from "./json-value.js";
+import { threadTreeSnapshotSchema } from "./thread-tree-watch.js";
 
 export const HOST_EXTENSION_ZIP_MAX_BYTES = DESKTOP_EXTENSION_ZIP_MAX_BYTES;
 export const HOST_EXTENSION_CATALOG_URL =
@@ -48,6 +49,14 @@ export const hostExtensionDefaultSeedsSchema = z.strictObject({
 });
 export type HostExtensionDefaultSeeds = z.infer<typeof hostExtensionDefaultSeedsSchema>;
 
+export const hostExtensionChangelogEntrySchema = z.object({
+  version: z.string().trim().min(1).max(128),
+  publishedAt: z.string().trim().min(1).max(64).optional(),
+  notes: z.string().trim().min(1).max(8192),
+  url: desktopExtensionHttpUrlSchema.optional(),
+});
+export type HostExtensionChangelogEntry = z.infer<typeof hostExtensionChangelogEntrySchema>;
+
 const { downloadUrl, ...catalogMetadata } = desktopExtensionCatalogEntrySchema.shape;
 export const hostExtensionCatalogEntrySchema = z
   .object({
@@ -69,6 +78,7 @@ export const hostExtensionCatalogEntrySchema = z
     downloadUrl: downloadUrl.refine((url) => url.startsWith("https://"), "Expected HTTPS"),
     featured: z.boolean().optional(),
     featuredOrder: z.int().nonnegative().optional(),
+    changelog: z.array(hostExtensionChangelogEntrySchema).max(20).optional(),
   })
   .refine(({ targets, apis }) => {
     const derived = targetsForCapabilities({
@@ -252,6 +262,7 @@ export const HOST_EXTENSIONS_RPC = {
   settingsGet: "codexhost/extensions/settings/get",
   settingsSet: "codexhost/extensions/settings/set",
   backendInvoke: "codexhost/extensions/backend/invoke",
+  threadTree: "codexhost/extensions/threadTree",
 } as const;
 export const HOST_EXTENSION_MANAGEMENT_METHODS = Object.freeze(Object.values(HOST_EXTENSIONS_RPC));
 export type HostExtensionManagementMethod = (typeof HOST_EXTENSION_MANAGEMENT_METHODS)[number];
@@ -354,6 +365,10 @@ export const hostExtensionsRpcSchemas = {
       params: jsonValueSchema.optional(),
     }),
     result: z.strictObject({ result: jsonValueSchema }),
+  },
+  [HOST_EXTENSIONS_RPC.threadTree]: {
+    params: noParams,
+    result: threadTreeSnapshotSchema,
   },
 } as const satisfies Record<
   HostExtensionManagementMethod,
