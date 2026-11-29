@@ -55,6 +55,7 @@
   <a href="#功能状态">功能状态</a> •
   <a href="#跨-agent-协作">跨 Agent 协作</a> •
   <a href="#远程连接-harness">远程连接</a> •
+  <a href="#微信交流群">微信交流群</a> •
   <a href="#开发">开发</a>
 </p>
 
@@ -327,6 +328,7 @@ Before you start, make sure official Remote Control can already run Codex tasks.
 
 </details>
 <a id="join-the-community"></a>
+<a id="微信交流群"></a>
 
 ## 微信交流群
 

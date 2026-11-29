@@ -51,6 +51,7 @@
   <a href="#기능-상태">기능 상태</a> •
   <a href="#agent-간-협업">Agent 간 협업</a> •
   <a href="#원격-harness">원격 연결</a> •
+  <a href="#微信交流群">微信交流群</a> •
   <a href="#개발">개발</a>
 </p>
 
@@ -333,6 +334,7 @@ Windows가 제어 대상 Host인 경우, Codex Desktop의 공식 페어링, 계�
 </details>
 
 <a id="교류-그룹-참여"></a>
+<a id="微信交流群"></a>
 
 ## 微信交流群
 

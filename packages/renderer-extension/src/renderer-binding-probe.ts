@@ -146,6 +146,7 @@ import {
   isNativeProjectThreadCreator,
 } from "@codexhost/desktop-control/renderer-bindings";
 import { loadCodexNativeServices } from "./codex-native-services.js";
+import { createDesktopThreadUnreadWatcher } from "./codex-thread-unread.js";
 import {
   loadSidebarCatalog,
   sidebarCatalogForWindow,
@@ -4172,6 +4173,7 @@ export function installRendererBindingProbe(
       !disposed && window.__codexhostRendererBindingProbeV1?.status().adapter.state === "ready",
     sidebar: sidebarDom,
     watchTree: treeRelay.subscribe,
+    watchUnread: createDesktopThreadUnreadWatcher(window),
     describe: (id) => {
       const plugin = pluginForHost("local", id);
       return plugin

@@ -34,7 +34,7 @@
   <a href="../harnesses/copilot/copilot-harness-integration.md"><img alt="GitHub Copilot" src="https://img.shields.io/badge/Copilot-181717?logo=githubcopilot&logoColor=white" /></a>
 </p>
 
-<p align="center"><a href="https://github.com/LIBERSEEK/BOFT-CLI/releases"><strong>下载</strong></a> · <a href="#跨-agent-协作">跨 Agent 协作</a> · <a href="#远程连接-harness">远程连接</a> · <a href="#加入交流群">微信交流群</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a></p>
+<p align="center"><a href="https://github.com/LIBERSEEK/BOFT-CLI/releases"><strong>下载</strong></a> · <a href="#跨-agent-协作">跨 Agent 协作</a> · <a href="#远程连接-harness">远程连接</a> · <a href="#微信交流群">微信交流群</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a></p>
 
 <img width="90%" src="../imgs/hero-desktop-phone.png" alt="Codex Desktop 中同一项目下的多个 Agent 会话与 Diff 审查面板，右下角是手机上打开的同一个会话">
 
@@ -259,6 +259,7 @@ Devin：◐ 表示有条件支持或仍待原生验证。Thinking 依赖原生�
 </details>
 
 <a id="加入交流群"></a>
+<a id="微信交流群"></a>
 
 ## 微信交流群
 
@@ -266,7 +267,7 @@ Devin：◐ 表示有条件支持或仍待原生验证。Thinking 依赖原生�
   <tr>
     <td>
       <strong>微信交流群</strong><br />
-      <sub>对 CodexHost 用法、功能感兴趣的开发者可以扫码添加我的微信（备注“CodexHost”），我拉你进微信群交流。</sub>
+      <sub>扫码添加微信（备注“BOFT CLI”），我们会邀请你加入交流群。</sub>
       <ul>
         <li><sub>安装问题可以加群询问</sub></li>
         <li><sub>功能建议与反馈</sub></li>
