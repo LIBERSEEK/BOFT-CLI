@@ -163,6 +163,7 @@ import {
   THREAD_STEER_STRICT_TARGET_PARAM,
   REASONING_TRANSCRIPT_COMMAND,
   permissionModeFixedAtCreate,
+  HARNESS_PERMISSION_MODE_CATALOG_MAX_LENGTH,
   sameHarnessModelRef,
   updateCheckResultSchema,
   updateEmptyParamsSchema,
@@ -321,6 +322,13 @@ import { DesktopThreadRouting } from "./desktop-thread-routing.js";
 import { errorMessage, rpcEnvelope, rpcError, type HostRequestOrigin } from "./desktop-rpc.js";
 import { ThreadListTiming } from "./thread-list-timing.js";
 import { allocateProjectlessWorkspace } from "./projectless-workspace.js";
+import {
+  canSelectCodexApproveForMe,
+  CODEX_APPROVE_FOR_ME_MODE,
+  CODEX_WORKSPACE_PROFILE,
+  codexApproveForMeSettings,
+  isAutomaticCodexReviewer,
+} from "./codex-runtime/native-permission-presets.js";
 import {
   updateNativeThreadSettings,
   nativeDraftSkillCommands,
@@ -512,6 +520,14 @@ interface PendingDesktopQuestion {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isUnacceptedSessionBusyError(error: unknown): boolean {
+  return (
+    (error instanceof ExternalSteerError || error instanceof ExternalCommandError) &&
+    error.notStarted &&
+    error.harnessErrorCode === "sessionBusy"
+  );
 }
 
 function isReasoningTranscript(
@@ -1057,6 +1073,10 @@ export class AppServerHost {
       result: Promise<{ turnId: HostTurnId; turn: JsonObject; gate: TurnProjectionGate }>;
     }
   >();
+  readonly #outputLoopStates = new WeakMap<
+    ExternalThread,
+    { processing: Promise<void> | null; delivered: number; ended: boolean }
+  >();
   #manualCompactionTurns = new WeakMap<ExternalThread, HostTurnId>();
   #closeRequested = false;
   readonly #pluginLoadAbort = new AbortController();
@@ -1377,8 +1397,10 @@ export class AppServerHost {
         return { ...parent, harnessId };
       },
       activeOfficialParents: () => [...this.#activeOfficialTurns.keys()],
+      activeOfficialThreads: () => this.#activeOfficialThreadIds(),
       externalThreadBusy: (thread) => this.#externalThreadBusy(thread),
       externalQueueWaiting: (thread) => this.#externalQueue.has(thread.id),
+      externalThreadActive: (thread) => this.#externalThreadActive(thread),
       pendingQuestions: (threadId) => this.#pendingDelegationQuestions(threadId),
     });
     options.sharedThreads?.setLocalOwnershipProbe((threadId) => this.#hasLocalThread(threadId));
@@ -1889,7 +1911,10 @@ export class AppServerHost {
       ...this.#activeOfficialTurns.keys(),
       ...this.#externalRuntime
         .values()
-        .filter((thread) => thread.running || thread.activeTurnId !== null)
+        .filter(
+          (thread) =>
+            thread.running || thread.activeTurnId !== null || thread.admittingTurnId !== null,
+        )
         .map((thread) => thread.id),
     ];
   }
@@ -1902,7 +1927,10 @@ export class AppServerHost {
       this.#runningSubagentsByParent.size > 0 ||
       this.#externalRuntime
         .values()
-        .some((thread) => thread.running || thread.activeTurnId !== null)
+        .some(
+          (thread) =>
+            thread.running || thread.activeTurnId !== null || thread.admittingTurnId !== null,
+        )
     );
   }
 
@@ -1926,7 +1954,12 @@ export class AppServerHost {
     this.#pendingOfficialTurnStarts.delete(value.id);
     const result = isRecord(value.result) ? value.result : null;
     const turn = result && isRecord(result.turn) ? result.turn : null;
-    if (turn && typeof turn.id === "string" && !pending.completedTurnIds.has(turn.id)) {
+    if (
+      turn &&
+      typeof turn.id === "string" &&
+      !pending.completedTurnIds.has(turn.id) &&
+      !this.#officialRuntimeScope.owner.isTurnCompleted(pending.threadId, turn.id)
+    ) {
       this.#activeOfficialTurns.set(pending.threadId, turn.id);
     }
     this.#signalActiveWorkChanged();
@@ -2874,6 +2907,28 @@ export class AppServerHost {
     this.#signalActiveWorkChanged();
   }
 
+  #activeOfficialThreadIds(): string[] {
+    return [...this.#officialRuntimeScope.owner.activeThreadIds];
+  }
+
+  #hasActiveOfficialTurn(threadId: string): boolean {
+    return this.#officialRuntimeScope.owner.hasActiveTurn(threadId);
+  }
+
+  #hasLiveActiveOfficialTurn(threadId: string): boolean {
+    return this.#officialRuntimeScope.owner.hasLiveActiveTurn(threadId);
+  }
+
+  #activeOfficialTurnId(threadId: string): string | undefined {
+    return this.#officialRuntimeScope.owner.activeTurnId(threadId);
+  }
+
+  #liveActiveOfficialTurnId(threadId: string): string | undefined {
+    return this.#hasLiveActiveOfficialTurn(threadId)
+      ? this.#activeOfficialTurnId(threadId)
+      : undefined;
+  }
+
   async #requestOfficial(method: string, params: JsonObject, refresh = true): Promise<JsonObject> {
     if (this.#options.externalOnly) await this.#initializeSharedOfficial(refresh);
     const options = this.#observedSessionUsage.requestOptions(method, params);
@@ -3025,7 +3080,11 @@ export class AppServerHost {
     }
     if (value.method === "turn/started" && typeof params.threadId === "string") {
       const turn = isRecord(params.turn) ? params.turn : null;
-      if (turn && typeof turn.id === "string") {
+      if (
+        turn &&
+        typeof turn.id === "string" &&
+        !this.#officialRuntimeScope.owner.isTurnCompleted(params.threadId, turn.id)
+      ) {
         this.#activeOfficialTurns.set(params.threadId, turn.id);
       }
     }
@@ -3277,7 +3336,7 @@ export class AppServerHost {
       );
     }
     if (existing) {
-      let turnId = this.#activeOfficialTurns.get(existing.childHostThreadId);
+      let turnId = this.#liveActiveOfficialTurnId(existing.childHostThreadId);
       if (!turnId && existing.status !== "creating") {
         const read = await this.#requestOfficial("thread/read", {
           threadId: existing.childHostThreadId,
@@ -3298,7 +3357,9 @@ export class AppServerHost {
         harnessId: "codex",
         deepLink: `codex://threads/${existing.childHostThreadId}`,
         cwd: path.resolve(input.cwd),
-        status: existing.status,
+        status: this.#hasActiveOfficialTurn(existing.childHostThreadId)
+          ? "running"
+          : existing.status,
         next: {
           read: `codexhost thread read ${existing.childHostThreadId}`,
           wait: `codexhost thread wait ${existing.childHostThreadId} --timeout-ms 30000`,
@@ -3366,7 +3427,9 @@ export class AppServerHost {
       await this.#requestOfficial("thread/delete", { threadId }).catch(() => undefined);
       throw error;
     }
-    this.#activeOfficialTurns.set(threadId, turnId);
+    if (!this.#officialRuntimeScope.owner.isTurnCompleted(threadId, turnId)) {
+      this.#activeOfficialTurns.set(threadId, turnId);
+    }
     try {
       const pendingTerminal = this.#pendingOfficialTerminalStatuses.get(threadId);
       await this.#repository.setDelegationStatus(delegationId, pendingTerminal ?? "running");
@@ -3419,7 +3482,7 @@ export class AppServerHost {
     if (!input.message?.trim()) {
       throw new DelegationControlError("INVALID_ARGUMENT", "Message must not be empty");
     }
-    if (!input.steer && this.#activeOfficialTurns.has(input.threadId)) {
+    if (!input.steer && this.#hasLiveActiveOfficialTurn(input.threadId)) {
       throw new DelegationControlError("THREAD_BUSY", "Thread already has an active Turn");
     }
     const current = await this.#requestOfficial("thread/read", {
@@ -3439,7 +3502,7 @@ export class AppServerHost {
         typeof latestTurn.id === "string" &&
         (latestTurn.status === "inProgress" || latestTurn.status === "running")
           ? latestTurn.id
-          : this.#activeOfficialTurns.get(input.threadId);
+          : this.#activeOfficialTurnId(input.threadId);
       if (!input.steer || !turnId) {
         throw new DelegationControlError("THREAD_BUSY", "Thread already has an active Turn");
       }
@@ -3510,12 +3573,14 @@ export class AppServerHost {
     const turn = result && isRecord(result.turn) ? result.turn : null;
     const turnId = turn && typeof turn.id === "string" ? turn.id : null;
     if (!turnId) throw new Error("Official turn/start returned no Turn identity");
-    this.#activeOfficialTurns.set(input.threadId, turnId);
+    if (!this.#officialRuntimeScope.owner.isTurnCompleted(input.threadId, turnId)) {
+      this.#activeOfficialTurns.set(input.threadId, turnId);
+    }
     return officialSendResult(input.threadId, turnId);
   }
 
   async #cancelOfficialDelegationThread(input: ThreadCancelInput): Promise<ThreadCancelResult> {
-    let turnId = this.#activeOfficialTurns.get(input.threadId);
+    let turnId = this.#liveActiveOfficialTurnId(input.threadId);
     if (!turnId) {
       const current = await this.#requestOfficial("thread/read", {
         threadId: input.threadId,
@@ -3534,7 +3599,6 @@ export class AppServerHost {
         (latestTurn.status === "inProgress" || latestTurn.status === "running")
       ) {
         turnId = latestTurn.id;
-        this.#activeOfficialTurns.set(input.threadId, turnId);
       } else {
         return { threadId: input.threadId, turnId: null, harnessId: "codex", cancelled: false };
       }
@@ -3544,6 +3608,24 @@ export class AppServerHost {
       turnId,
     });
     if (isRecord(response.error)) {
+      const rechecked = await this.#requestOfficial("thread/read", {
+        threadId: input.threadId,
+        includeTurns: true,
+      }).catch(() => undefined);
+      const recheckedResult = rechecked && isRecord(rechecked.result) ? rechecked.result : null;
+      const recheckedThread =
+        recheckedResult && isRecord(recheckedResult.thread) ? recheckedResult.thread : null;
+      if (
+        recheckedThread &&
+        recheckedThread.id === input.threadId &&
+        !officialThreadBusy(recheckedThread)
+      ) {
+        if (this.#activeOfficialTurns.get(input.threadId) === turnId) {
+          this.#activeOfficialTurns.delete(input.threadId);
+          this.#signalActiveWorkChanged();
+        }
+        return { threadId: input.threadId, turnId: null, harnessId: "codex", cancelled: false };
+      }
       throw new DelegationControlError(
         "DELEGATION_FAILED",
         typeof response.error.message === "string" ? response.error.message : "Turn cancel failed",
@@ -3566,7 +3648,7 @@ export class AppServerHost {
       ? thread.turns.filter((turn): turn is JsonObject => isRecord(turn))
       : [];
     const running =
-      this.#activeOfficialTurns.has(threadId) ||
+      this.#hasActiveOfficialTurn(threadId) ||
       (isRecord(thread.status) && thread.status.type === "active");
     return { threadId, harnessId: "codex" as const, thread, turns, running };
   }
@@ -4400,7 +4482,10 @@ export class AppServerHost {
           ...(params.data.cwd ? { cwd: params.data.cwd } : {}),
         });
         if (inspection.status === "ready") {
-          const response = await this.#requestOfficial("permissionProfile/list", {});
+          const response = await this.#requestOfficial(
+            "permissionProfile/list",
+            params.data.cwd ? { cwd: params.data.cwd } : {},
+          );
           if (isRecord(response.error)) throw new Error(String(response.error.message));
           const profiles =
             isRecord(response.result) && Array.isArray(response.result.data)
@@ -4418,6 +4503,19 @@ export class AppServerHost {
               ? { description: profile.description }
               : {}),
           }));
+          const workspaceIndex = modes.findIndex((mode) => mode.id === CODEX_WORKSPACE_PROFILE);
+          if (workspaceIndex >= 0 && modes.length < HARNESS_PERMISSION_MODE_CATALOG_MAX_LENGTH) {
+            const requirements = await this.#requestOfficial("configRequirements/read", {}).catch(
+              () => undefined,
+            );
+            if (canSelectCodexApproveForMe(requirements?.result))
+              modes.splice(workspaceIndex + 1, 0, {
+                id: CODEX_APPROVE_FOR_ME_MODE,
+                label: "Approve for me",
+                description:
+                  "Allow workspace edits and automatically review eligible approval requests.",
+              });
+          }
           inspection = harnessInspectionSchema.parse({
             ...inspection,
             capabilities: {
@@ -5159,6 +5257,7 @@ export class AppServerHost {
     arguments_: JsonObject | undefined,
     requestedTurnId?: HostTurnId,
     sourceHostId?: unknown,
+    assertActive?: () => void,
   ): Promise<{ turnId: HostTurnId; turn: JsonObject; gate: TurnProjectionGate }> {
     const commands = thread.session.commands;
     if (!commands) {
@@ -5169,8 +5268,13 @@ export class AppServerHost {
     }
     // Admission belongs to the caller. A steering replacement retains its
     // reservation until this command starts, after the old Turn has stopped.
-    if (thread.running || thread.activeTurnId) {
-      throw new ExternalCommandError(-32072, "External Thread already has an active operation");
+    if (thread.running || thread.activeTurnId || thread.admittingTurnId) {
+      throw new ExternalCommandError(
+        -32072,
+        "External Thread already has an active operation",
+        true,
+        "sessionBusy",
+      );
     }
     const turnId = requestedTurnId ?? hostTurnIdSchema.parse(randomUUID());
     const manualCompaction = descriptor.invocation === "/compact";
@@ -5197,8 +5301,7 @@ export class AppServerHost {
       }),
     };
     const gate = turnProjectionGate();
-    thread.running = true;
-    thread.activeTurnId = turnId;
+    thread.admittingTurnId = turnId;
     thread.projectedTerminalTurnId = null;
     thread.projectedTurns.set(turnId, projection);
     thread.responseGates.set(turnId, gate);
@@ -5211,15 +5314,32 @@ export class AppServerHost {
       if (thread.unsubmittedPrewarm && (await this.#externalRuntime.submitPrewarm(thread))) {
         await this.#notifyExternalThreadStarted(thread.thread);
       }
+      await this.#drainPendingAutonomousOutputs(thread);
       if (!this.#externalSessionAvailable(thread)) {
         throw new ExternalCommandError(-32073, "External Thread is no longer available");
       }
+      if (thread.running || thread.activeTurnId) {
+        throw new ExternalCommandError(
+          -32072,
+          "External Thread already has an active operation",
+          true,
+          "sessionBusy",
+        );
+      }
+      assertActive?.();
       const result = await commands.execute({
         turnId,
         commandId: descriptor.id,
         ...(arguments_ ? { arguments: arguments_ } : {}),
       });
-      if (!result.ok) throw new ExternalCommandError(-32073, result.error.message);
+      if (!result.ok)
+        throw new ExternalCommandError(-32073, result.error.message, true, result.error.code);
+      if (!this.#externalSessionAvailable(thread) || this.#outputLoopStates.get(thread)?.ended) {
+        throw new ExternalCommandError(-32073, "External Thread is no longer available");
+      }
+      if (thread.admittingTurnId === turnId) thread.admittingTurnId = null;
+      thread.running = true;
+      thread.activeTurnId = turnId;
       thread.clientCommand = {
         name: descriptor.invocation.slice(1),
         turn: projection.projector.snapshotTurn(),
@@ -5227,12 +5347,12 @@ export class AppServerHost {
       return { turnId, turn: projection.projector.pendingTurn(), gate };
     } catch (error) {
       restoreExecutionHost();
-      thread.running = false;
-      thread.activeTurnId = null;
+      if (thread.admittingTurnId === turnId) thread.admittingTurnId = null;
       thread.projectedTurns.delete(turnId);
       thread.responseGates.delete(turnId);
       thread.ephemeralTurnIds.delete(turnId);
-      this.#manualCompactionTurns.delete(thread);
+      if (this.#manualCompactionTurns.get(thread) === turnId)
+        this.#manualCompactionTurns.delete(thread);
       gate.resolve();
       this.#signalActiveWorkChanged();
       throw error;
@@ -5253,11 +5373,17 @@ export class AppServerHost {
         await this.#writer.json(rpcEnvelope(request, { error: resumed.error }));
         return;
       }
+      const useUserReviewer =
+        (settings.permissions === CODEX_WORKSPACE_PROFILE ||
+          settings.permissions === ":read-only") &&
+        settings.approvalsReviewer === undefined &&
+        isRecord(resumed.result) &&
+        isAutomaticCodexReviewer(resumed.result.approvalsReviewer);
       const configuration = await updateNativeThreadSettings(
         (method, params) => this.#requestOfficial(method, params),
         this.#nativeSettingsNotifications,
         threadId,
-        settings,
+        useUserReviewer ? { ...settings, approvalsReviewer: "user" } : settings,
       );
       await this.#writer.json(
         rpcEnvelope(request, { result: jsonValueSchema.parse(configuration) }),
@@ -5509,9 +5635,13 @@ export class AppServerHost {
     }
     const thread = resolution.kind === "external" ? resolution.thread : undefined;
     if (!thread) {
-      await this.#selectOfficialThreadSettings(request, params.data.threadId, {
-        permissions: params.data.permissionModeId,
-      });
+      await this.#selectOfficialThreadSettings(
+        request,
+        params.data.threadId,
+        params.data.permissionModeId === CODEX_APPROVE_FOR_ME_MODE
+          ? codexApproveForMeSettings
+          : { permissions: params.data.permissionModeId },
+      );
       return;
     }
     if (!thread.session.capabilities.configuration.selectPermissionMode) {
@@ -6264,7 +6394,7 @@ export class AppServerHost {
       );
       return;
     }
-    if (includeTurns && !thread.running && !historyFresh) {
+    if (includeTurns && !thread.running && !thread.admittingTurnId && !historyFresh) {
       const refreshed = await this.#refreshExternalThread(thread);
       if (refreshed) {
         await this.#writer.json(rpcError(request, refreshed.code, refreshed.message));
@@ -6359,7 +6489,7 @@ export class AppServerHost {
       (request.method === "thread/items/list" &&
         !thread.historyHydrated &&
         (headPage || (isRecord(params.cursor) && params.cursor.type === "item")));
-    if (!thread.running && !historyFresh && requiresRefresh) {
+    if (!thread.running && !thread.admittingTurnId && !historyFresh && requiresRefresh) {
       const refreshed = await this.#refreshExternalThread(thread);
       if (refreshed) {
         await this.#writer.json(rpcError(request, refreshed.code, refreshed.message));
@@ -6395,7 +6525,7 @@ export class AppServerHost {
     params: JsonObject,
     historyFresh: boolean,
   ): Promise<void> {
-    if (!thread.running && !historyFresh) {
+    if (!thread.running && !thread.admittingTurnId && !historyFresh) {
       const refreshed = await this.#refreshExternalThread(thread);
       if (refreshed) {
         await this.#writer.json(rpcError(request, refreshed.code, refreshed.message));
@@ -6624,7 +6754,16 @@ export class AppServerHost {
   }
 
   #externalThreadBusy(thread: ExternalThread): boolean {
-    return thread.running || this.#externalSteering.hasPending(thread.id);
+    return (
+      thread.running ||
+      thread.activeTurnId !== null ||
+      thread.admittingTurnId !== null ||
+      this.#externalSteering.hasPending(thread.id)
+    );
+  }
+
+  #externalThreadActive(thread: ExternalThread): boolean {
+    return thread.running || this.#externalSteering.hasActiveReplacement(thread.id);
   }
 
   #externalSessionAvailable(thread: ExternalThread): boolean {
@@ -6654,18 +6793,22 @@ export class AppServerHost {
         initialInput: [{ type: "text", text }],
       }),
     };
-    thread.running = true;
-    thread.activeTurnId = turnId;
+    const gate = turnProjectionGate();
+    thread.admittingTurnId = turnId;
     thread.projectedTerminalTurnId = null;
     thread.projectedTurns.set(turnId, projection);
-    thread.responseGates.set(turnId, {
-      promise: Promise.resolve(),
-      resolve: () => undefined,
-    });
+    thread.responseGates.set(turnId, gate);
     try {
       const stored = await this.#repository.find(thread.id);
+      await this.#drainPendingAutonomousOutputs(thread);
       if (!this.#externalSessionAvailable(thread)) {
         throw new Error("External Harness Session is no longer available");
+      }
+      if (thread.running || thread.activeTurnId) {
+        throw new DelegationControlError(
+          "THREAD_BUSY",
+          "External Thread already has an active Turn",
+        );
       }
       const injected = withInjectedText(stored, text);
       const result = await thread.session.execute({
@@ -6679,12 +6822,19 @@ export class AppServerHost {
         }
         throw new Error(result.error.message);
       }
+      if (!this.#externalSessionAvailable(thread) || this.#outputLoopStates.get(thread)?.ended) {
+        throw new Error("External Harness Session is no longer available");
+      }
+      if (thread.admittingTurnId === turnId) thread.admittingTurnId = null;
+      thread.running = true;
+      thread.activeTurnId = turnId;
+      gate.resolve();
       await this.#releaseInjectedText(thread, turnId, injected);
     } catch (error) {
-      thread.running = false;
-      thread.activeTurnId = null;
+      if (thread.admittingTurnId === turnId) thread.admittingTurnId = null;
       thread.projectedTurns.delete(turnId);
       thread.responseGates.delete(turnId);
+      gate.resolve();
       this.#signalActiveWorkChanged();
       throw error;
     }
@@ -6821,6 +6971,44 @@ export class AppServerHost {
     await this.#writer.json({ method: "thread/queue/changed", params: { threadId } });
   }
 
+  async #drainPendingAutonomousOutputs(thread: ExternalThread): Promise<void> {
+    if (!thread.session.capabilities.autonomousTurns?.observe) return;
+    const state = this.#outputLoopStates.get(thread);
+    if (!state) return;
+    while (!state.ended) {
+      if (state.processing) {
+        await state.processing.catch(() => undefined);
+        continue;
+      }
+      const delivered = state.delivered;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (!state.processing && state.delivered === delivered) break;
+    }
+  }
+
+  async #waitForAutonomousOccupation(
+    thread: ExternalThread,
+    autonomousBefore: number,
+  ): Promise<boolean> {
+    const occupied = () =>
+      thread.running ||
+      thread.activeTurnId !== null ||
+      thread.autonomousTurnSequence !== autonomousBefore;
+    if (occupied()) return true;
+    const state = this.#outputLoopStates.get(thread);
+    if (!state) return false;
+    while (!occupied() && !state.ended) {
+      if (state.processing) {
+        await state.processing.catch(() => undefined);
+        continue;
+      }
+      const delivered = state.delivered;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (!state.processing && state.delivered === delivered) break;
+    }
+    return occupied();
+  }
+
   async #startNextQueuedExternalTurn(
     thread: ExternalThread,
     expectedItemId?: string,
@@ -6836,10 +7024,43 @@ export class AppServerHost {
       return;
     const next = this.#externalQueue.head(thread.id);
     if (!next || (expectedItemId !== undefined && next.id !== expectedItemId)) return;
+    const autonomousBefore = thread.autonomousTurnSequence;
     try {
-      const started = await this.#startQueuedExternalTurn(thread, next.id);
+      const started = await this.#startQueuedExternalTurn(thread, next.id, () => {
+        if (
+          thread.autonomousTurnSequence !== autonomousBefore ||
+          this.#externalQueue.isPaused(thread.id)
+        ) {
+          throw new ExternalSteerError(
+            -32072,
+            "External Thread already has an active Turn",
+            true,
+            "sessionBusy",
+          );
+        }
+      });
       started.gate.resolve();
     } catch (error) {
+      if (
+        isUnacceptedSessionBusyError(error) &&
+        (await this.#waitForAutonomousOccupation(thread, autonomousBefore))
+      ) {
+        // Wait for any in-flight terminal projection (including queue pause on failed/cancelled
+        // autonomous Turns) before deciding whether to retry advancing the head item.
+        const loopState = this.#outputLoopStates.get(thread);
+        while (loopState?.processing) {
+          await loopState.processing.catch(() => undefined);
+        }
+        if (
+          !thread.running &&
+          thread.activeTurnId === null &&
+          thread.admittingTurnId === null &&
+          !this.#externalQueue.isPaused(thread.id)
+        ) {
+          void this.#startNextQueuedExternalTurn(thread, next.id);
+        }
+        return;
+      }
       this.#diagnose(`Queued External Turn failed to start: ${errorMessage(error)}`);
       if (this.#externalQueue.pause(thread.id, "failed"))
         await this.#publishExternalQueue(thread.id);
@@ -6982,6 +7203,7 @@ export class AppServerHost {
   async #startQueuedExternalTurn(
     thread: ExternalThread,
     itemId: string,
+    assertActive?: () => void,
   ): Promise<{ turnId: HostTurnId; turn: JsonObject; gate: TurnProjectionGate }> {
     const active = this.#queuedTurnStarts.get(thread.id);
     if (active) {
@@ -6990,14 +7212,19 @@ export class AppServerHost {
       return active.result;
     }
     if (this.#externalThreadBusy(thread) || this.#pendingExternalCommandRequests.has(thread.id))
-      throw new ExternalSteerError(-32072, "External Thread already has an active Turn");
+      throw new ExternalSteerError(
+        -32072,
+        "External Thread already has an active Turn",
+        true,
+        "sessionBusy",
+      );
     const item = this.#externalQueue.find(thread.id, itemId);
     if (!item) throw new ExternalSteerError(-32072, "Queued message not found");
     const result = (async () => {
       const started = await this.#beginExternalInputTurn(
         thread,
         requestText({ input: item.input }),
-        undefined,
+        assertActive,
         item.clientUserMessageId,
         true,
         item.sourceHostId,
@@ -7030,6 +7257,9 @@ export class AppServerHost {
     }
     try {
       this.#assertQueuedExternalItemUnclaimed(thread.id, itemId);
+      if (thread.admittingTurnId !== null) {
+        throw new ExternalQueueError(-32072, "External Thread is already starting a Turn");
+      }
       const started = this.#externalThreadBusy(thread)
         ? await this.#externalSteering.run(
             thread,
@@ -7071,6 +7301,7 @@ export class AppServerHost {
         !(error instanceof ExternalQueueError) &&
         !thread.running &&
         !thread.activeTurnId &&
+        !thread.admittingTurnId &&
         this.#externalQueue.pause(thread.id, "failed")
       )
         await this.#publishExternalQueue(thread.id);
@@ -7220,6 +7451,7 @@ export class AppServerHost {
         else if (
           !thread.running &&
           !thread.activeTurnId &&
+          !thread.admittingTurnId &&
           !this.#externalQueue.isPaused(thread.id)
         )
           this.#externalQueue.pause(thread.id, "failed");
@@ -7286,9 +7518,17 @@ export class AppServerHost {
     const commands = thread.session.commands;
     if (!commands || !isExternalCommandCandidate(text)) {
       assertActive?.();
-      return this.#beginExternalTurn(thread, text, clientUserMessageId, publishInput, sourceHostId);
+      return this.#beginExternalTurn(
+        thread,
+        text,
+        clientUserMessageId,
+        publishInput,
+        sourceHostId,
+        assertActive,
+      );
     }
     this.#pendingExternalCommandRequests.add(thread.id);
+    let busyRefusal = false;
     try {
       const adapter = this.#externalAdapters.get(thread.harnessId);
       const command = await resolveExternalCommand(commands, text, {
@@ -7305,6 +7545,7 @@ export class AppServerHost {
           clientUserMessageId,
           publishInput,
           sourceHostId,
+          assertActive,
         );
       }
       return await this.#beginExternalCommand(
@@ -7313,8 +7554,10 @@ export class AppServerHost {
         command.arguments,
         undefined,
         sourceHostId,
+        assertActive,
       );
     } catch (error) {
+      busyRefusal = isUnacceptedSessionBusyError(error);
       if (error instanceof ExternalCommandError || error instanceof ExternalSteerError) throw error;
       this.#diagnose(error);
       throw new ExternalCommandError(
@@ -7323,7 +7566,13 @@ export class AppServerHost {
       );
     } finally {
       this.#pendingExternalCommandRequests.delete(thread.id);
-      if (!thread.running && !thread.activeTurnId && this.#externalQueue.pause(thread.id, "failed"))
+      if (
+        !busyRefusal &&
+        !thread.running &&
+        !thread.activeTurnId &&
+        !thread.admittingTurnId &&
+        this.#externalQueue.pause(thread.id, "failed")
+      )
         await this.#publishExternalQueue(thread.id);
     }
   }
@@ -7357,6 +7606,7 @@ export class AppServerHost {
     clientUserMessageId?: string,
     publishInput = false,
     sourceHostId?: unknown,
+    assertActive?: () => void,
   ): Promise<{
     turnId: HostTurnId;
     turn: JsonObject;
@@ -7368,9 +7618,15 @@ export class AppServerHost {
     if (
       thread.running ||
       thread.activeTurnId ||
+      thread.admittingTurnId ||
       this.#pendingExternalCommandRequests.has(thread.id)
     ) {
-      throw new ExternalSteerError(-32072, "External Thread already has an active Turn");
+      throw new ExternalSteerError(
+        -32072,
+        "External Thread already has an active Turn",
+        true,
+        "sessionBusy",
+      );
     }
     const turnId = hostTurnIdSchema.parse(randomUUID());
     const startedAtMs = Date.now();
@@ -7388,8 +7644,7 @@ export class AppServerHost {
       }),
     };
     const gate = turnProjectionGate();
-    thread.running = true;
-    thread.activeTurnId = turnId;
+    thread.admittingTurnId = turnId;
     thread.projectedTerminalTurnId = null;
     thread.projectedTurns.set(turnId, projection);
     thread.responseGates.set(turnId, gate);
@@ -7401,21 +7656,37 @@ export class AppServerHost {
       }
       const stored = await this.#repository.find(thread.id);
       const injected = withInjectedText(stored, rewriteDelegationMentionText(text));
+      await this.#drainPendingAutonomousOutputs(thread);
       if (!this.#externalSessionAvailable(thread)) {
         throw new ExternalSteerError(-32073, "External Thread is no longer available");
       }
+      if (thread.running || thread.activeTurnId) {
+        throw new ExternalSteerError(
+          -32072,
+          "External Thread already has an active Turn",
+          true,
+          "sessionBusy",
+        );
+      }
+      assertActive?.();
       const result = await thread.session.execute({
         type: "turn.start",
         turnId,
         input: [{ type: "text", text: injected.text }],
       });
-      if (!result.ok) throw new ExternalSteerError(-32073, result.error.message);
+      if (!result.ok)
+        throw new ExternalSteerError(-32073, result.error.message, true, result.error.code);
+      if (!this.#externalSessionAvailable(thread) || this.#outputLoopStates.get(thread)?.ended) {
+        throw new ExternalSteerError(-32073, "External Thread is no longer available");
+      }
+      if (thread.admittingTurnId === turnId) thread.admittingTurnId = null;
+      thread.running = true;
+      thread.activeTurnId = turnId;
       await this.#releaseInjectedText(thread, turnId, injected);
       return { turnId, turn: projection.projector.pendingTurn(), gate };
     } catch (error) {
       restoreExecutionHost();
-      thread.running = false;
-      thread.activeTurnId = null;
+      if (thread.admittingTurnId === turnId) thread.admittingTurnId = null;
       thread.projectedTurns.delete(turnId);
       thread.responseGates.delete(turnId);
       gate.resolve();
@@ -7500,15 +7771,27 @@ export class AppServerHost {
   }
 
   async #consumeHarnessOutputs(thread: ExternalThread): Promise<void> {
+    const loopState = { processing: null as Promise<void> | null, delivered: 0, ended: false };
+    this.#outputLoopStates.set(thread, loopState);
     try {
       for await (const output of thread.session.outputs) {
+        loopState.delivered += 1;
         const passiveTelemetry =
-          !thread.running && !thread.activeTurnId && isPassiveTelemetryOutput(output);
-        await this.#externalRuntime.idleRelease.consumeOutput(
+          !thread.running &&
+          !thread.activeTurnId &&
+          !thread.admittingTurnId &&
+          isPassiveTelemetryOutput(output);
+        const task = this.#externalRuntime.idleRelease.consumeOutput(
           thread,
           () => this.#projectHarnessOutput(thread, output),
           passiveTelemetry ? { touch: false } : undefined,
         );
+        loopState.processing = task;
+        try {
+          await task;
+        } finally {
+          if (loopState.processing === task) loopState.processing = null;
+        }
       }
       // Even an idle Session cannot deliver the next Turn's events after EOF.
       thread.sessionUnavailable = true;
@@ -7526,6 +7809,8 @@ export class AppServerHost {
         (failure) => this.#diagnose(failure),
       );
     } finally {
+      loopState.processing = null;
+      loopState.ended = true;
       this.#externalSteering.fault(
         thread.id,
         new Error("External Harness output ended before replacement"),
@@ -7854,7 +8139,8 @@ export class AppServerHost {
       if (this.#externalQueue.pause(thread.id, "outcome-unknown"))
         await this.#publishExternalQueue(thread.id);
       this.#diagnose(`${thread.harnessId} Harness Session faulted: ${event.error.message}`);
-      for (const { projector } of [...thread.projectedTurns.values()]) {
+      for (const [turnId, { projector }] of [...thread.projectedTurns]) {
+        if (turnId === thread.admittingTurnId) continue;
         for (const failure of projector.failureEvents(event.error)) {
           await this.#projectHarnessOutput(thread, { kind: "event", event: failure });
         }
@@ -7864,6 +8150,7 @@ export class AppServerHost {
       if (
         !thread.running &&
         !thread.activeTurnId &&
+        !thread.admittingTurnId &&
         !this.#hasRunningSubagents(thread.id) &&
         !thread.session.hasBackgroundWork?.()
       ) {
