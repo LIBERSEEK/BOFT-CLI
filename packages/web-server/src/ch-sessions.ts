@@ -1,3 +1,7 @@
+import {
+  projectHarnessId as resolveProjectHarnessId,
+  registerProjectHarnessDefault,
+} from "./project-harness-default.ts";
 import { draftPermissionMode, type DraftConfiguration } from "./draft-configuration.ts";
 /** CH-backed Web facade: canonical Threads are owned/persisted by CH, Web holds only rendering buffers. */
 import { randomUUID } from "node:crypto";
@@ -52,7 +56,7 @@ import { threadListTitle } from "./ch-thread-title.ts";
 import { threadRecencyMs } from "./ch-thread-time.ts";
 import { ChThreadHistory } from "./ch-thread-history.ts";
 import { WebThreadStates, type UsageLoad } from "./web-thread-state.ts";
-import { ChHarnessCommands, permissionCommand } from "./ch-harness-commands.ts";
+import { ChHarnessCommands, codexPlanCommand, permissionCommand } from "./ch-harness-commands.ts";
 import { ChNativeGoals, goalCommand, goalReceipt, parseGoalArguments } from "./ch-native-goal.ts";
 import { WebSkills } from "./skills.ts";
 import { hostThreadIdSchema } from "@codexhost/shared-contracts";
@@ -115,8 +119,10 @@ interface Draft {
   id: string;
   cwd?: string;
   projectId?: string;
+  projectHarnessId?: string;
   selection: ModelSelection;
   permissionModeId?: string;
+  codexPlanMode?: boolean;
   createdAt: number;
   canonicalId?: string;
   creating?: Promise<string>;
@@ -141,6 +147,7 @@ export class ChSessions {
   private readonly nativeGoals: ChNativeGoals;
   private drafts = new Map<string, Draft>();
   private controls = new Set<StreamSink>();
+  private readonly planChanges = new Set<string>();
   private refreshing: Promise<CatalogRefresh | undefined> | undefined;
   private refreshingCatalog = false;
   private refreshingArchives = false;
@@ -1099,6 +1106,18 @@ export class ChSessions {
     } else if (this.handoffs.has(id)) {
       view.log.setProjection(WEB_HANDOFF_PROJECTION, this.handoffs.get(id) ?? null);
     }
+    if ((this.threads.get(id)?.configurationRevision ?? 0) === configurationRevision) {
+      const mode = view.ownerSnapshot?.configuration.codexCollaborationMode;
+      this.projectCodexPlanMode(
+        view,
+        harnessId === "codex" &&
+          !view.thread.parentThreadId &&
+          view.thread.canAcceptDirectInput !== false &&
+          mode !== undefined
+          ? mode === "plan"
+          : null,
+      );
+    }
     if (view.ownerSnapshot && this.hostOnline && !this.closed) {
       this.syncedRunningInteractions.add(id);
       this.interactions?.update(view.ownerSnapshot);
@@ -1266,11 +1285,67 @@ export class ChSessions {
       projections: { kind: "cached", asOfSeq: 0, values },
     };
   }
+  private async supportsCodexPlanMode(): Promise<boolean> {
+    if (!this.realtime) return false;
+    const result = await this.host
+      .request<{ data?: { mode?: string }[] }>("collaborationMode/list", {})
+      .catch(() => undefined);
+    return (
+      Array.isArray(result?.data) &&
+      result.data.some((entry) => entry?.mode === "plan") &&
+      result.data.some((entry) => entry?.mode === "default")
+    );
+  }
+  private codexPlanSelection(sessionId: string): boolean | undefined {
+    const draft = this.drafts.get(sessionId);
+    if (draft && !draft.canonicalId)
+      return draft.selection.provider === "codex" ? draft.codexPlanMode === true : undefined;
+    const projected = this.threads.view(this.id(sessionId))?.log.projections.codexPlanMode;
+    return typeof projected === "boolean" ? projected : undefined;
+  }
+  private projectCodexPlanMode(view: ChThreadHistory, active: boolean | null): void {
+    const previous = view.log.projections.codexPlanMode;
+    view.log.setProjection("codexPlanMode", active);
+    if (previous !== undefined && (typeof previous === "boolean") !== (active !== null))
+      this.events.emit("commands/change", view.thread.id);
+  }
+  private async selectCodexPlanMode(id: string, active: boolean): Promise<void> {
+    const mode = active ? "plan" : "default";
+    if (this.planChanges.has(id))
+      throw new RpcError("session/busy", "Codex is already changing plan mode.");
+    this.planChanges.add(id);
+    const epoch = this.hostEpoch;
+    try {
+      const confirmed = await this.host.request<{ mode?: string }>(
+        "codexhost/thread/collaboration-mode/select",
+        { threadId: id, mode },
+      );
+      if (this.closed || epoch !== this.hostEpoch || confirmed?.mode !== mode)
+        throw new RpcError(
+          "session/plan-unconfirmed",
+          "Codex did not confirm the mode. Refresh the conversation.",
+        );
+      const state = this.threads.ensure(id);
+      state.configurationRevision = (state.configurationRevision ?? 0) + 1;
+      if (state.view) this.projectCodexPlanMode(state.view, active);
+    } finally {
+      this.planChanges.delete(id);
+      this.realtime?.invalidate(id);
+    }
+  }
   private async draftSummary(draft: Draft, includeControls = true) {
-    // Catalog rows need only saved draft metadata; controls load when the draft is opened.
-    const inspection = includeControls
-      ? await this.catalog.inspect(draft.selection.provider, draft.cwd)
-      : undefined;
+    // Finish asynchronous reads before constructing a coherent draft snapshot.
+    let controls;
+    do {
+      const provider = draft.selection.provider;
+      const [inspection, supportsPlan, name] = await Promise.all([
+        includeControls ? this.catalog.inspect(provider, draft.cwd) : undefined,
+        includeControls && provider === "codex" ? this.supportsCodexPlanMode() : false,
+        this.catalog.name(provider),
+      ]);
+      controls = { provider, inspection, supportsPlan, name };
+    } while (controls.provider !== draft.selection.provider);
+    const { inspection, supportsPlan, name } = controls;
     return {
       sessionId: draft.id,
       cwd: draft.cwd,
@@ -1292,11 +1367,15 @@ export class ChSessions {
                     }
                   : {}),
                 modelSelection: { lastUsed: null, next: draft.selection },
+                codexPlanMode:
+                  draft.selection.provider === "codex" && supportsPlan
+                    ? draft.codexPlanMode === true
+                    : null,
               }
             : {}),
           harnessIdentity: {
             id: draft.selection.provider,
-            name: await this.catalog.name(draft.selection.provider),
+            name,
           },
           ...(inspection
             ? {
@@ -1318,14 +1397,23 @@ export class ChSessions {
     args: Record<string, unknown>,
     configuration?: DraftConfiguration,
   ): Promise<{ sessionId: string; agentPreset: string }> {
-    const request = requestOf<{ cwd?: string; workspaceId?: string; sessionId?: string }>(args);
+    const request = requestOf<{
+      cwd?: string;
+      workspaceId?: string;
+      sessionId?: string;
+      matchProjectDefault?: boolean;
+    }>(args);
     const workspace = request.workspaceId ? this.workspaces.get(request.workspaceId) : undefined;
     const cwd = request.cwd ?? workspace?.path;
+    const byCwd = cwd ? this.workspaces.byPath(resolve(cwd)) : undefined;
     const projectId =
       workspace?.projectId ??
-      (cwd && this.workspaces.usesNativeProjects
-        ? this.workspaces.byPath(resolve(cwd))?.projectId
-        : undefined);
+      (cwd && this.workspaces.usesNativeProjects ? byCwd?.projectId : undefined);
+    const project = workspace ?? byCwd;
+    const projectHarnessId =
+      !configuration && project
+        ? resolveProjectHarnessId(this.workspaces, project.workspaceId)
+        : undefined;
     if ((request.workspaceId !== undefined || request.cwd !== undefined) && !cwd)
       throw new RpcError("workspace/invalid-path", "Choose a valid computer working directory.");
     const id = request.sessionId ?? `draft-${randomUUID()}`;
@@ -1337,14 +1425,47 @@ export class ChSessions {
       !existing.started &&
       existing.cwd === cwd &&
       existing.projectId === projectId
-    )
+    ) {
+      // Reusing a blank candidate for a new draft must match the project default; restoring keeps its own.
+      if (!configuration && request.matchProjectDefault) {
+        if (existing.projectHarnessId !== projectHarnessId)
+          throw new RpcError("session/writer-held", "Start a new draft with the project default.", {
+            sessionId: id,
+          });
+        if (projectHarnessId !== undefined) {
+          const preferences = this.preferences?.get().catch(() => undefined);
+          const expected = (
+            await this.catalog.models(false, undefined, preferences, projectHarnessId)
+          ).default;
+          if (this.closed) throw new RpcError("session/closed", "Web sessions are closing.");
+          if (
+            this.drafts.get(id) !== existing ||
+            existing.canonicalId ||
+            existing.creating ||
+            existing.started
+          )
+            throw new RpcError("session/busy", "This Session already exists; start a new draft.");
+          if (
+            (project
+              ? resolveProjectHarnessId(this.workspaces, project.workspaceId)
+              : undefined) !== projectHarnessId ||
+            existing.selection.provider !== expected?.provider
+          )
+            throw new RpcError(
+              "session/writer-held",
+              "Start a new draft with the project default.",
+              { sessionId: id },
+            );
+        }
+      }
       return { sessionId: id, agentPreset: "standard" };
+    }
     if (existing || this.rows.has(id))
       throw new RpcError("session/busy", "This Session already exists; start a new draft.");
     const preferences = configuration ? undefined : this.preferences?.get().catch(() => undefined);
     const selection =
       configuration?.selection ??
-      (await this.catalog.models(false, undefined, preferences)).default;
+      (await this.catalog.models(false, undefined, preferences, projectHarnessId)).default;
     if (!selection)
       throw new RpcError(
         "host/no-harness",
@@ -1354,6 +1475,7 @@ export class ChSessions {
       id,
       ...(cwd ? { cwd } : {}),
       ...(projectId ? { projectId } : {}),
+      ...(projectHarnessId ? { projectHarnessId } : {}),
       selection,
       createdAt: Date.now(),
     };
@@ -1478,6 +1600,10 @@ export class ChSessions {
         );
       thread.projectId = updated.thread.projectId;
       this.refreshingProjectAssignments?.set(thread.id, draft.projectId);
+    }
+    if (draft.codexPlanMode !== undefined) {
+      await this.selectCodexPlanMode(thread.id, draft.codexPlanMode);
+      delete draft.codexPlanMode;
     }
     draft.canonicalId = thread.id;
     this.files?.bind(draft.id, thread.id);
@@ -2034,6 +2160,7 @@ export class ChSessions {
       };
     });
     rpc.register("session/create", (args) => this.create(args));
+    registerProjectHarnessDefault(rpc, this.workspaces, this.catalog);
     rpc.register("session/fork", async (args) => {
       const request = requestOf<{ sessionId: string; atSeq?: number }>(args);
       if (
@@ -2125,10 +2252,12 @@ export class ChSessions {
             inspection,
             config?.permissionModeId,
           );
+          delete draft.codexPlanMode;
           delete draft.permissionModeId;
           if (permissionModeId) draft.permissionModeId = permissionModeId;
         }
         draft.selection = request;
+        if (before.provider !== request.provider) this.events.emit("commands/change");
         await this.preferences
           ?.remember(request.provider, {
             model,
@@ -2230,6 +2359,8 @@ export class ChSessions {
           "goal/command-required",
           "Submit /goal as a command on a local Codex Thread with native goals enabled.",
         );
+      if (this.planChanges.has(this.id(request.sessionId)))
+        throw new RpcError("session/busy", "Wait for Codex to confirm plan mode before sending.");
       const existingOwner =
         !draft || draft.canonicalId ? await this.owner(request.sessionId) : undefined;
       let steerTurnId: string | undefined;
@@ -2276,6 +2407,8 @@ export class ChSessions {
           )
         : this.id(request.sessionId);
       const owner = existingOwner ?? (await this.owner(threadId));
+      if (this.planChanges.has(threadId))
+        throw new RpcError("session/busy", "Wait for Codex to confirm plan mode before sending.");
       if (steerTurnId) {
         await this.host.request("turn/steer", {
           threadId,
@@ -2293,6 +2426,26 @@ export class ChSessions {
             : {}),
           ...(request.requestId ? { clientUserMessageId: request.requestId } : {}),
         });
+      }
+      // Record only accepted user submissions, including continuations of existing Threads.
+      const row = this.rows.get(threadId);
+      const confirmedProjectId = row?.projectId;
+      const project =
+        row?.workspaceKind === "projectless"
+          ? undefined
+          : ((this.workspaces.usesNativeProjects && confirmedProjectId
+              ? this.workspaces.byProjectId(confirmedProjectId)
+              : undefined) ?? this.workspaces.ownerOf(threadId));
+      if (project) {
+        try {
+          this.workspaces.rememberHarness(project.workspaceId, owner.harnessId);
+        } catch {
+          // Sending already succeeded; a preference failure must not invite a duplicate send.
+          this.events.emit(
+            "codexhost/preferences-error",
+            "The project's last Harness could not be saved.",
+          );
+        }
       }
       if (draft && !draft.titleRequested) {
         draft.titleRequested = true;
@@ -2819,6 +2972,14 @@ export class ChSessions {
     // not an executable Host command. Advertising it here breaks the menu roster.
     rpc.register("commands/list", async (args) => {
       const id = String(args.agentId ?? "");
+      const commands =
+        this.codexPlanSelection(id) !== undefined &&
+        !this.closed &&
+        this.hostOnline &&
+        (await this.supportsCodexPlanMode()) &&
+        this.codexPlanSelection(id) !== undefined
+          ? [permissionCommand, codexPlanCommand]
+          : [permissionCommand];
       try {
         const scope = await this.goalScope(id);
         if (
@@ -2826,7 +2987,7 @@ export class ChSessions {
           (await this.supportsDraftGoals()) &&
           (await this.goalScope(id)) === "draft"
         )
-          return [permissionCommand, goalCommand];
+          return [...commands, goalCommand];
         if (scope === "local") {
           const state = nativeCodexGoalResultSchema.safeParse(
             await this.host.request(NATIVE_CODEX_GOAL_METHOD, {
@@ -2834,16 +2995,67 @@ export class ChSessions {
               action: "get",
             }),
           );
-          if (state.success) return [permissionCommand, goalCommand];
+          if (state.success) return [...commands, goalCommand];
         }
       } catch {
         // An older Host, a disabled feature, or an unavailable Thread has no Goal row.
       }
-      return [permissionCommand];
+      return commands;
     });
     rpc.register("commands/execute", async (args) => {
       const id = String(args.agentId ?? "");
       const line = String(args.line ?? "").trim();
+      const draft = this.drafts.get(id);
+      const plan = /^\/plan(?:\s+([\s\S]*))?$/u.exec(line.trim());
+      if (plan) {
+        const threadId = this.id(id);
+        const unboundDraft = draft && !draft.canonicalId ? draft : undefined;
+        const current = this.codexPlanSelection(id);
+        // External Harness slash commands have their own route and catalogs.
+        if (current === undefined) return undefined;
+        if (Array.isArray(args.submittedAttachments) && args.submittedAttachments.length > 0)
+          throw new RpcError("session/plan-attachments", "Remove attachments before using /plan.");
+        if (!this.realtime || this.closed || !this.hostOnline)
+          throw new RpcError(
+            "session/plan-unavailable",
+            "The native Codex connection is unavailable.",
+          );
+        const action = plan[1];
+        if (action !== undefined && action !== "on" && action !== "off")
+          throw new RpcError("session/plan-argument", "Use /plan, /plan on, or /plan off.");
+        if (unboundDraft) {
+          if (!(await this.supportsCodexPlanMode()))
+            throw new RpcError(
+              "session/plan-unavailable",
+              "This Codex version does not support plan mode.",
+            );
+          if (
+            this.drafts.get(id) !== unboundDraft ||
+            this.closed ||
+            !this.hostOnline ||
+            unboundDraft.creating ||
+            unboundDraft.canonicalId ||
+            unboundDraft.selection.provider !== "codex"
+          )
+            throw new RpcError("session/busy", "Draft selection changed.");
+          const active = action === undefined ? !unboundDraft.codexPlanMode : action === "on";
+          unboundDraft.codexPlanMode = active;
+          for (const sink of this.controls)
+            sink.push({
+              type: "projection",
+              sessionId: id,
+              key: "codexPlanMode",
+              value: active,
+              seq: 0,
+            });
+        } else {
+          await this.selectCodexPlanMode(
+            threadId,
+            action === undefined ? !current : action === "on",
+          );
+        }
+        return { commandId: randomUUID(), result: { kind: "success" } };
+      }
       if (nativeCodexGoalInvocation.test(line)) {
         const scope = await this.goalScope(id);
         if (scope === "other") return undefined;
@@ -2916,7 +3128,6 @@ export class ChSessions {
       const match = /^\/permission\s+(.+)$/u.exec(line);
       if (!match) return undefined;
       const modeId = match[1] ?? "";
-      const draft = this.drafts.get(id);
       const harnessId =
         draft && !draft.canonicalId ? draft.selection.provider : (await this.owner(id)).harnessId;
       const inspection = await this.catalog.inspect(

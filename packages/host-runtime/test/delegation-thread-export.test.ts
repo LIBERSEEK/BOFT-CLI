@@ -277,7 +277,7 @@ describe("Thread export", () => {
       "boft thread export <thread> (rarely needed)\n",
     );
     expect(delegationCliHelp(["thread", "send", "--help"])).toContain(
-      "boft thread send <thread> (--message <text> | --message-file <path|->) [--interrupt] [--steer true|false]",
+      "boft thread send <thread> (--message <text> | --message-file <path|->) [--host <hostId>] [--interrupt] [--steer true|false] [--watch true|false] [--watch-timeout-ms <n>] [--format json|compact|text]",
     );
   });
 });
