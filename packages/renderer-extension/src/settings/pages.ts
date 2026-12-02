@@ -176,6 +176,8 @@ export interface RendererUpdateClient extends MacOsSigningClient {
   /** Opens an http(s) URL in the OS browser; absent when the Host cannot. */
   openExternalUrl?(url: string): Promise<void>;
   openWeb?(): Promise<unknown>;
+  /** Opens or brings forward the CodexHost desktop window; local Host only. */
+  openDesktopShell?(): Promise<unknown>;
 }
 
 function panelIconName(view: string): RendererSettingsIconName {
@@ -1105,7 +1107,10 @@ export function createDefaultRendererSettingsPages(
       messages.locale,
       usageStatisticsHosts,
     ),
-    createAppearanceSettingsPage(messages, getLoadedSessionsClient),
+    createAppearanceSettingsPage(messages, getLoadedSessionsClient, () => {
+      const client = getUpdateClient();
+      return client?.openDesktopShell?.bind(client);
+    }),
     updatesPage(messages, getUpdateClient),
     aboutPage(messages, getUpdateClient),
   ]);

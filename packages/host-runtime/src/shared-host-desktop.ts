@@ -17,6 +17,7 @@ import {
 import type { ModelPriceCatalog } from "./model-prices.js";
 import { RuntimeMaintenance } from "./runtime-maintenance.js";
 import { consoleEntrypoint, createHostConsoleOpener } from "./console-opener.js";
+import { createHostDesktopShellOpener } from "./desktop-shell-opener.js";
 import { createHostWebOpener } from "./web-opener.js";
 import { createLauncherExternalUrlOpener } from "./launcher-url-opener.js";
 import type { HostUpdateCoordinator } from "./update-coordinator.js";
@@ -100,6 +101,7 @@ export function sharedHostDesktop(
     request && options.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1"
       ? createLauncherExternalUrlOpener(options.environment)
       : undefined;
+  const desktopShellOpener = createHostDesktopShellOpener(options.environment);
   const createHost = () =>
     new AppServerHost({
       stockCodexPath: options.stockCodex,
@@ -139,6 +141,7 @@ export function sharedHostDesktop(
         : {}),
       ...(webOpener ? { webOpener } : {}),
       ...(externalUrlOpener ? { externalUrlOpener } : {}),
+      ...(desktopShellOpener ? { desktopShellOpener } : {}),
       onDelegationApi: options.register,
     });
   let host: AppServerHost | undefined;

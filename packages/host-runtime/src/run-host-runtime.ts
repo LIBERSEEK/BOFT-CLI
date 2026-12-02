@@ -73,6 +73,7 @@ import { remoteOfficialAppServerSocketPath } from "./remote-official-app-server.
 import { startConsoleControlServer } from "./console-control-server.js";
 import { consoleEntrypoint, createHostConsoleOpener } from "./console-opener.js";
 import { createLauncherExternalUrlOpener } from "./launcher-url-opener.js";
+import { createHostDesktopShellOpener } from "./desktop-shell-opener.js";
 import { createHostWebOpener } from "./web-opener.js";
 import { createHostUpdateCoordinator, type HostUpdateCoordinator } from "./update-coordinator.js";
 import { HostReleaseAnnouncement } from "./release-announcement.js";
@@ -448,6 +449,7 @@ export async function runHostRuntime(input: {
     input.environment.CODEXHOST_REMOTE_SSH_MANAGED === "1"
       ? undefined
       : createLauncherExternalUrlOpener(input.environment);
+  const desktopShellOpener = createHostDesktopShellOpener(input.environment);
 
   const runBody = async (): Promise<number> => {
     if (!isRemoteUnixListenerInvocation(input.arguments)) {
@@ -503,6 +505,7 @@ export async function runHostRuntime(input: {
                 ...(consoleOpener ? { consoleOpener } : {}),
                 ...(externalUrlOpener ? { externalUrlOpener } : {}),
                 ...(webOpener ? { webOpener } : {}),
+                ...(desktopShellOpener ? { desktopShellOpener } : {}),
               });
               void host.hostExtensions?.seedDefaultDesktopExtensions(
                 undefined,
@@ -535,6 +538,7 @@ export async function runHostRuntime(input: {
               ...(consoleOpener ? { consoleOpener } : {}),
               ...(externalUrlOpener ? { externalUrlOpener } : {}),
               ...(webOpener ? { webOpener } : {}),
+              ...(desktopShellOpener ? { desktopShellOpener } : {}),
             };
             const host = new AppServerHost({
               ...(runtimeMaintenance ? { runtimeMaintenance } : {}),
@@ -561,6 +565,7 @@ export async function runHostRuntime(input: {
                   diagnosticOutput,
                   onDelegationApi: (api) => registry.register(api),
                   ...(externalUrlOpener ? { externalUrlOpener } : {}),
+                  ...(desktopShellOpener ? { desktopShellOpener } : {}),
                 }),
             });
             await listener.listen();
@@ -698,6 +703,7 @@ export async function runHostRuntime(input: {
               ...announcementOptions,
               ...(updateCoordinator ? { updateCoordinator } : {}),
               ...(externalUrlOpener ? { externalUrlOpener } : {}),
+              ...(desktopShellOpener ? { desktopShellOpener } : {}),
             });
           },
         });

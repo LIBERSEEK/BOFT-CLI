@@ -79,10 +79,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isoToMs(value: unknown): number | undefined {
+function parseTimestampMs(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
+  }
   if (typeof value !== "string" || value.length === 0) return undefined;
   const ms = Date.parse(value);
-  return Number.isFinite(ms) ? ms : undefined;
+  return Number.isFinite(ms) && ms >= 0 ? Math.floor(ms) : undefined;
 }
 
 /** Elapsed milliseconds between two timestamps, when both parse and are ordered. */
@@ -105,6 +108,21 @@ function recordDurationsMs(messages: ClaudeHistoryMessage[]): Map<string, number
     if (durationMs !== undefined) durations.set(current.uuid, durationMs);
   }
   return durations;
+}
+
+function turnTimestampRange(
+  messages: readonly { timestampMs: number | undefined }[],
+): { startedAtMs: number; completedAtMs: number } | undefined {
+  let startedAtMs: number | undefined;
+  let completedAtMs: number | undefined;
+  for (const entry of messages) {
+    if (entry.timestampMs === undefined) continue;
+    startedAtMs ??= entry.timestampMs;
+    completedAtMs = Math.max(startedAtMs, entry.timestampMs);
+  }
+  return startedAtMs !== undefined && completedAtMs !== undefined
+    ? { startedAtMs, completedAtMs }
+    : undefined;
 }
 
 function textParts(value: unknown): string[] {
@@ -235,7 +253,7 @@ function conversationMessages(values: unknown[], sessionId: string): ClaudeHisto
         type: "steering",
         uuid: queued.uuid,
         sourceUuid: queued.sourceUuid,
-        timestampMs: isoToMs(value.timestamp),
+        timestampMs: parseTimestampMs(value.timestamp),
         message: { role: "user", content: queued.prompt },
         failed: false,
         nested: false,
@@ -260,11 +278,13 @@ function conversationMessages(values: unknown[], sessionId: string): ClaudeHisto
     // A native interruption reuses the promptId of the record that started the Turn
     // or of a notification merged into it.
     const interrupted = isInterruptionRecord(value, turnPromptIds);
+    const timestampMs =
+      parseTimestampMs(value.timestamp) ?? parseTimestampMs(value.message.timestamp);
     const message: ClaudeHistoryMessage = {
       type: value.type,
       uuid: value.uuid,
       message: value.message,
-      timestampMs: isoToMs(value.timestamp),
+      timestampMs,
       // Failure metadata belongs to the outer SDK/transcript record, not its Message.
       failed:
         value.type === "assistant" &&
@@ -466,6 +486,7 @@ export function mapClaudeSnapshotWithCheckpointIds(
     while (end < messages.length && !messages[end]?.startsTurn) end += 1;
     const turnMessages = messages.slice(index, end);
     const outcome = turnOutcome(turnMessages);
+    const timing = turnTimestampRange(turnMessages);
     const results = toolResultBlocks(turnMessages);
     const structuredResults = new Map(
       turnMessages.flatMap(({ structuredResults }) => [...(structuredResults ?? [])]),
@@ -475,8 +496,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
     // A checkpoint before the latest delivered input cannot retain the displayed prefix.
     const checkpointMessage =
       checkpointIndex > lastSteering ? turnMessages[checkpointIndex] : undefined;
-    const startedAtMs = turnMessages[0]?.timestampMs;
-    const completedAtMs = turnMessages.at(-1)?.timestampMs;
     let agentMessageOrdinal = 0;
     let reasoningOrdinal = 0;
     // Tool Items count only what live reaches the Tool lifecycle: root, non-Subagent
@@ -492,6 +511,7 @@ export function mapClaudeSnapshotWithCheckpointIds(
         nativeTurnKey: user.uuid,
         formatVersion: 1,
       }),
+      ...(timing ? timing : {}),
       ...(checkpointMessage
         ? {
             checkpoint: nativeCheckpointRefSchema.parse({
@@ -502,8 +522,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
             }),
           }
         : {}),
-      ...(startedAtMs !== undefined ? { startedAtMs } : {}),
-      ...(completedAtMs !== undefined ? { completedAtMs } : {}),
       input: visibleUserTextParts(user).map((text) => ({
         type: "text",
         text: displayedUserText(text),
@@ -832,8 +850,6 @@ export function mapClaudeSubagentSnapshot(
     while (end < messages.length && !isHumanUser(messages[end] as ClaudeHistoryMessage)) end += 1;
     const turnMessages = messages.slice(index, end);
     const results = toolResultBlocks(turnMessages);
-    const startedAtMs = turnMessages[0]?.timestampMs;
-    const completedAtMs = turnMessages.at(-1)?.timestampMs;
     const outcome: HistoricalTurnOutcome = {
       status: "unknown",
       reason: "Claude Subagent history does not include complete Result terminal evidence",
@@ -928,6 +944,7 @@ export function mapClaudeSubagentSnapshot(
       }
     }
     const checkpointMessage = turnMessages.findLast(({ type }) => type === "assistant");
+    const timing = turnTimestampRange(turnMessages);
     turns.push({
       nativeTurnRef: nativeTurnRefSchema.parse({
         harnessId: claudeCodeHarnessId,
@@ -938,6 +955,7 @@ export function mapClaudeSubagentSnapshot(
             : `subagent-turn-${user?.uuid ?? index}`,
         formatVersion: 1,
       }),
+      ...(timing ? timing : {}),
       ...(checkpointMessage
         ? {
             checkpoint: nativeCheckpointRefSchema.parse({
@@ -948,8 +966,6 @@ export function mapClaudeSubagentSnapshot(
             }),
           }
         : {}),
-      ...(startedAtMs !== undefined ? { startedAtMs } : {}),
-      ...(completedAtMs !== undefined ? { completedAtMs } : {}),
       input: user
         ? visibleUserTextParts(user).map((text) => ({
             type: "text",

@@ -53,6 +53,12 @@ export interface RendererSettingsMessages {
   readonly otherSection: string;
   readonly appearanceDescription: string;
   readonly appearanceGroup: string;
+  readonly desktopShellGroup: string;
+  readonly desktopShellTitle: string;
+  readonly desktopShellDescription: string;
+  readonly desktopShellOpen: string;
+  readonly desktopShellOpening: string;
+  readonly desktopShellFailed: string;
   readonly loadedSessions: {
     title: string;
     description: string;
@@ -378,8 +384,15 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   generalSection: "General",
   pluginsSection: "Plugin Settings",
   otherSection: "About",
-  appearanceDescription: "Conversation display and local resource management.",
+  appearanceDescription: "BOFT CLI window, conversation display, and local resource management.",
   appearanceGroup: "Appearance",
+  desktopShellGroup: "BOFT CLI window",
+  desktopShellTitle: "Open the BOFT CLI window",
+  desktopShellDescription:
+    "Use BOFT CLI in its own window with this computer's background services. If it is already open, it comes forward with its page intact.",
+  desktopShellOpen: "Open",
+  desktopShellOpening: "Opening…",
+  desktopShellFailed: "The BOFT CLI window could not be opened",
   loadedSessions: {
     title: "Loaded sessions",
     description:
@@ -783,8 +796,15 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   generalSection: "通用",
   pluginsSection: "插件设置",
   otherSection: "关于",
-  appearanceDescription: "会话显示与本地资源管理。",
+  appearanceDescription: "BOFT CLI 窗口、会话显示与本地资源管理。",
   appearanceGroup: "外观",
+  desktopShellGroup: "BOFT CLI 窗口",
+  desktopShellTitle: "打开 BOFT CLI 窗口",
+  desktopShellDescription:
+    "在独立窗口中使用 BOFT CLI，与这里共用本机后台；窗口已打开时直接切换过去，页面保持不变。",
+  desktopShellOpen: "打开",
+  desktopShellOpening: "正在打开…",
+  desktopShellFailed: "BOFT CLI 窗口打开失败",
   loadedSessions: {
     title: "已加载会话",
     description:

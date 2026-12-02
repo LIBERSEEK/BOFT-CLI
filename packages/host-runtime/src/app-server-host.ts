@@ -56,6 +56,8 @@ import {
   isHostExtensionManagementMethod,
   consoleOpenParamsSchema,
   consoleOpenResultSchema,
+  desktopShellOpenParamsSchema,
+  desktopShellOpenResultSchema,
   webOpenParamsSchema,
   webOpenResultSchema,
   externalUrlOpenParamsSchema,
@@ -314,6 +316,7 @@ import {
   type HostProductTelemetry,
 } from "./product-telemetry.js";
 import type { HostConsoleOpener } from "./console-opener.js";
+import type { HostDesktopShellOpener } from "./desktop-shell-opener.js";
 import type { HostWebOpener } from "./web-opener.js";
 
 const CONSOLE_REQUEST_TIMEOUT_MS = 120_000;
@@ -510,6 +513,7 @@ export interface AppServerHostOptions {
   consoleOpener?: HostConsoleOpener;
   webOpener?: HostWebOpener;
   externalUrlOpener?: (url: string) => Promise<void>;
+  desktopShellOpener?: HostDesktopShellOpener;
   onDelegationApi?: (api: DelegationControlRegistration) => (() => void) | undefined;
   /** Shared by all Hosts of one runtime; defaults to the bundled snapshot only. */
   modelPrices?: ModelPriceCatalog;
@@ -1357,6 +1361,7 @@ export class AppServerHost {
     this.#repository = new ExternalThreadRepository(
       options.mappingStore ??
         createProductionExternalThreadStore(this.#options.environment ?? process.env),
+      (error) => this.#diagnose(error),
     );
     this.#threadPins = new ThreadPins(
       this.#repository,
@@ -1572,8 +1577,8 @@ export class AppServerHost {
       outputFailed: (thread) => this.#externalRuntime.idleRelease.outputFailed(thread),
       submitPrewarm: (thread) => this.#externalRuntime.submitPrewarm(thread),
       notifyExternalThreadStarted: (thread) => this.#notifyExternalThreadStarted(thread),
-      persistTerminalIdentity: (thread, event) =>
-        this.#externalRuntime.persistTerminalIdentity(thread, event),
+      persistTerminalIdentity: (thread, event, timing) =>
+        this.#externalRuntime.persistTerminalIdentity(thread, event, timing),
       retainFailedTurn: (...args) => this.#externalRuntime.retainFailedTurn(...args),
       captureCompletedPreview: (thread, turn) =>
         this.#externalRuntime.captureCompletedPreview(thread, turn),
@@ -1648,6 +1653,7 @@ export class AppServerHost {
       handleConsoleOpen: (request) => this.#handleConsoleOpen(request),
       handleWebOpen: (request) => this.#handleWebOpen(request),
       handleExternalUrlOpen: (request) => this.#handleExternalUrlOpen(request),
+      handleDesktopShellOpen: (request) => this.#handleDesktopShellOpen(request),
       handleCodexAccountRequest: (request) => this.#handleCodexAccountRequest(request),
       inspectHarness: (request) => this.#inspectHarness(request),
       openHarnessWebUi: (request) => this.#openHarnessWebUi(request),
@@ -5254,6 +5260,26 @@ export class AppServerHost {
     }
   }
 
+  async #handleDesktopShellOpen(request: JsonRpcRequest): Promise<void> {
+    if (!desktopShellOpenParamsSchema.safeParse(request.params ?? {}).success) {
+      await this.#writer.json(rpcError(request, -32602, "Desktop shell params must be empty"));
+      return;
+    }
+    const opener = this.#options.desktopShellOpener;
+    if (!opener) {
+      await this.#writer.json(
+        rpcError(request, -32090, "The BOFT CLI window can be opened on the local Host only"),
+      );
+      return;
+    }
+    try {
+      const result = desktopShellOpenResultSchema.parse(await opener.open());
+      await this.#writer.json(rpcEnvelope(request, { result }));
+    } catch (error) {
+      await this.#writer.json(rpcError(request, -32092, errorMessage(error).slice(0, 500)));
+    }
+  }
+
   async #handleUpdateRequest(request: JsonRpcRequest): Promise<void> {
     const params = updateEmptyParamsSchema.safeParse(
       request.params === undefined ? {} : request.params,
@@ -6128,12 +6154,14 @@ export class AppServerHost {
     const turnId = requestedTurnId ?? hostTurnIdSchema.parse(randomUUID());
     const manualCompaction = descriptor.invocation === "/compact";
     const argumentText = typeof arguments_?.text === "string" ? arguments_.text.trim() : "";
+    const startedAtMs = Date.now();
     const projection: ProjectedTurn = {
+      startedAtMs,
       projector: new CodexTurnProjector({
         threadId: thread.id,
         turnId,
         cwd: thread.cwd,
-        startedAtMs: Date.now(),
+        startedAtMs,
         // An agy prompt-backed command can settle as a persisted conversation Turn.
         ...(thread.harnessId === "antigravity" && !manualCompaction
           ? {
@@ -7634,12 +7662,14 @@ export class AppServerHost {
     }
     this.#options.productTelemetry?.recordHarness(thread.harnessId);
     const turnId = hostTurnIdSchema.parse(requestedTurnId);
+    const startedAtMs = Date.now();
     const projection: ProjectedTurn = {
+      startedAtMs,
       projector: new CodexTurnProjector({
         threadId: thread.id,
         turnId,
         cwd: thread.cwd,
-        startedAtMs: Date.now(),
+        startedAtMs,
         initialInput: [{ type: "text", text }],
       }),
     };
@@ -8496,6 +8526,7 @@ export class AppServerHost {
     const turnId = hostTurnIdSchema.parse(randomUUID());
     const startedAtMs = Date.now();
     const projection: ProjectedTurn = {
+      startedAtMs,
       projector: new CodexTurnProjector({
         threadId: thread.id,
         turnId,
