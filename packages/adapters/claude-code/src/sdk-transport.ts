@@ -640,6 +640,8 @@ export class ClaudeSdkTransport implements ClaudeTurnTransport {
       environment: this.#environment,
     });
     const thinking = claudeThinkingConfiguration(this.#thinkingOptionId);
+    const entrypoint =
+      this.#environment.CODEXHOST_CLAUDE_CODE_ENTRYPOINT === "cli" ? "cli" : SESSION_ENTRYPOINT;
     const activeQuery = this.#queryFactory({
       prompt: this.#input,
       options: {
@@ -662,6 +664,9 @@ export class ClaudeSdkTransport implements ClaudeTurnTransport {
         pathToClaudeCodeExecutable: executable,
         // Omitted settingSources loads user, project and local settings like the
         // Claude Code CLI, so project CLAUDE.md and .claude/skills apply.
+        // The SDK sends an empty system prompt when this option is omitted; the
+        // Claude Code preset keeps the default prompt consistent with the CLI.
+        systemPrompt: { type: "preset", preset: "claude_code" },
         permissionMode: this.#permissionMode,
         ...(this.#allowDangerouslySkipPermissions ? { allowDangerouslySkipPermissions: true } : {}),
         canUseTool: (toolName, input, options) => this.#canUseTool(toolName, input, options),
@@ -675,7 +680,7 @@ export class ClaudeSdkTransport implements ClaudeTurnTransport {
           // stays unset because it hides these tools again.
           CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
           ...this.#environment,
-          CLAUDE_CODE_ENTRYPOINT: SESSION_ENTRYPOINT,
+          CLAUDE_CODE_ENTRYPOINT: entrypoint,
           CLAUDE_AGENT_SDK_CLIENT_APP: CLIENT_APP,
         }),
         spawnClaudeCodeProcess: (options) => this.#spawn(options),

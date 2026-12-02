@@ -89,12 +89,7 @@ import {
   projectReplayedEventsToTurns,
 } from "./acp-projection.js";
 import { AntigravitySessionUsageTracker } from "./acp-usage.js";
-import {
-  createAntigravityBackgroundMcpServer,
-  isAntigravityBackgroundWaitTool,
-} from "./background-wait-mcp.js";
 import { resolveAntigravityExecutable } from "./command.js";
-import { antigravityDelegationInstructions, antigravitySessionInstructions } from "./delegation.js";
 import { forkAntigravitySession, nativeConversationDbPath, validNativeSessionRef } from "./fork.js";
 import {
   parseAntigravityModels,
@@ -142,17 +137,6 @@ const harnessId = harnessIdSchema.parse("antigravity");
 const SKIP = "dangerously-skip-permissions";
 export const QUOTA_REFRESH_COOLDOWN_MS = 600_000;
 const COMPACTION_SYNC_DEBOUNCE_MS = 120;
-
-export const ANTIGRAVITY_WORKSPACE_FILE_INSTRUCTION =
-  "[System Instruction: When creating new files in the workspace, use the write_to_file tool. When modifying existing files, use the replace_file_content tool. Never include ArtifactMetadata when calling write_to_file for workspace files; it is reserved for artifacts in the brain directory. Do not use terminal commands such as Set-Content, Out-File, echo, or cat to write code files. For clarification, use ask_question, which is connected to the CodexHost Desktop through a Hook. Use single-choice or text questions. The Hook returns the user's response in its reason while blocking the native auto-skip behavior; do not retry merely because the native tool reports it was blocked.]";
-
-function antigravityWorkingDirectoryInstruction(cwd: string): string {
-  return `[System Instruction: The project working directory is ${JSON.stringify(cwd)}. Run terminal commands and resolve relative file paths in this directory unless the task requires another one.]`;
-}
-
-function antigravityWorkspaceInstructions(cwd: string): string {
-  return `${ANTIGRAVITY_WORKSPACE_FILE_INSTRUCTION}\n\n${antigravityWorkingDirectoryInstruction(cwd)}`;
-}
 
 export const antigravitySessionCapabilities: HarnessSessionCapabilities = {
   configuration: {
@@ -604,10 +588,6 @@ export class AntigravitySession implements HarnessSession {
     return Promise.resolve(this.#options.quota.read(this.#creditsModelId));
   }
 
-  #delegationPrompt(): { systemPromptAppend?: string } {
-    const prompt = antigravityDelegationInstructions(this.#options.environment);
-    return prompt ? { systemPromptAppend: prompt } : {};
-  }
   #newTransport(skipPermissions: boolean): AntigravityAcpTransportLike {
     const options: AntigravityAcpTransportOptions = {
       cwd: this.#options.cwd,
@@ -647,13 +627,10 @@ export class AntigravitySession implements HarnessSession {
         return;
       }
       const ref = this.nativeRef ?? this.#options.nativeRef;
-      const home = antigravityHome(this.#options.environment);
       const { opened } = await transport.openSession({
         kind: ref ? "resume" : "create",
         ...(ref ? { sessionId: ref.nativeSessionId } : {}),
         cwd: this.#options.cwd,
-        mcpServers: [createAntigravityBackgroundMcpServer(home, ref?.nativeSessionId)],
-        systemPromptAppend: `${antigravitySessionInstructions(this.#options.environment)}\n\n${antigravityWorkspaceInstructions(this.#options.cwd)}`,
       });
       if (ref && opened.sessionId !== ref.nativeSessionId)
         throw new AntigravityTransportError(
@@ -1543,7 +1520,12 @@ export class AntigravitySession implements HarnessSession {
             : {}),
         },
         emit: (event) => {
-          if (this.#isCurrent(turn) || turn.detachedToolCallIds.size > 0) this.#emit(event);
+          if (this.#isCurrent(turn) || turn.detachedToolCallIds.size > 0) {
+            if (event.type === "item.started" && this.#isCurrent(turn)) {
+              this.#completeText(turn, { status: "succeeded" });
+            }
+            this.#emit(event);
+          }
         },
         onSubagentSpawned: (id, item) => this.#subagents.track(id, item),
       });
@@ -1588,7 +1570,6 @@ export class AntigravitySession implements HarnessSession {
             if (!this.#isCurrent(turn) || turn.cancelled) return;
             turn.hasToolCalls = true;
             turn.firstOutputAtMs ??= Date.now();
-            this.#completeText(turn, { status: "succeeded" });
             this.#handleToolEvent(turn, event);
           } else {
             if (!this.#isCurrent(turn) || turn.cancelled) return;
@@ -1941,17 +1922,6 @@ export class AntigravitySession implements HarnessSession {
       !this.#isCurrent(turn)
     )
       return Promise.resolve({ outcome: { outcome: "cancelled" } });
-    const rawToolCall = request.toolCall as Record<string, unknown>;
-    const toolName = typeof rawToolCall.name === "string" ? rawToolCall.name : "";
-    if (
-      this.#state.effectivePermissionModeId !== "plan" &&
-      isAntigravityBackgroundWaitTool(toolName)
-    ) {
-      const allowOnce = request.options.find((option) => option.kind === "allow_once");
-      if (allowOnce) {
-        return Promise.resolve({ outcome: { outcome: "selected", optionId: allowOnce.optionId } });
-      }
-    }
     const interactionId = hostInteractionIdSchema.parse(randomUUID());
     const projected = projectAcpApprovalInteraction({
       interactionId,

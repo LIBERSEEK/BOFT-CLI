@@ -211,7 +211,9 @@ impl Launcher {
                 .or_else(|| line.strip_prefix("codexhost launcher:"))
                 .map(str::trim),
             Some(
-                "codexhost console could not be started" | "codexhost console returned no address"
+                "codexhost console could not be started"
+                    | "codexhost console returned no address"
+                    | "codexhost open failed"
             )
         )
     }
@@ -222,7 +224,7 @@ impl Launcher {
             !line.is_empty()
                 && !line.starts_with("(node:")
                 && !line.starts_with("(Use `node --trace-warnings")
-                && !line.starts_with("codexhost console:")
+                && !line.starts_with("codexhost console: http://127.0.0.1:")
                 && !line.starts_with("codexhost web:")
                 && !line.starts_with("boft web:")
         });
@@ -238,6 +240,7 @@ impl Launcher {
         let cleaned = line
             .strip_prefix("boft launcher:")
             .or_else(|| line.strip_prefix("codexhost launcher:"))
+            .or_else(|| line.strip_prefix("codexhost console:"))
             .or_else(|| line.strip_prefix("codexhost:"))
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -631,6 +634,13 @@ exit 1
             )
             .as_deref(),
             Some("codexhost console could not be started")
+        );
+        assert_eq!(
+            Launcher::summarize_stderr(
+                b"codexhost console: Could not open the default browser. Open http://127.0.0.1:4399/ manually.\ncodexhost launcher: codexhost open failed\n"
+            )
+            .as_deref(),
+            Some("Could not open the default browser. Open http://127.0.0.1:4399/ manually.")
         );
         assert_eq!(
             Launcher::summarize_stderr(

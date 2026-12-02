@@ -540,6 +540,7 @@ describe("Renderer fixed Model request client", () => {
       "readDelegationThread",
       "readHostExtensionAsset",
       "readHostExtensionCatalogIcon",
+      "readHostExtensionCatalogScreenshot",
       "readUpdateStatus",
       "recoverHostExtensions",
       "refreshCodexAccounts",

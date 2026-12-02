@@ -280,12 +280,9 @@ export class AntigravityAcpTransport implements AntigravityAcpTransportLike {
     this.#pendingEvents = [];
     const params = {
       cwd: input.cwd,
-      mcpServers: [...(input.mcpServers ?? [])],
+      mcpServers: [],
       ...(input.additionalDirectories?.length
         ? { additionalDirectories: input.additionalDirectories }
-        : {}),
-      ...(input.systemPromptAppend
-        ? { _meta: { antigravity: { systemPrompt: { append: input.systemPromptAppend } } } }
         : {}),
     };
     try {

@@ -73,8 +73,12 @@ import { HarnessDisplaySettingsStore } from "./harness-display-settings.js";
 import { isModelPriceOverridesMethod } from "./model-price-overrides-file.js";
 import { HARNESS_DISPLAY_CHANGED_METHOD } from "@codexhost/shared-contracts";
 import {
+  attachDelegationSkillInput,
+  extractThreadReferencesFromInput,
   rewriteDelegationMentionInput,
   rewriteDelegationMentionText,
+  type DelegationSkillReference,
+  type ThreadReferenceTarget,
 } from "./delegation-mention-rewrite.js";
 import { managedDelegationSkillReference } from "./delegation-skill.js";
 import { AccountRateLimits } from "./codex-runtime/account-rate-limits.js";
@@ -922,6 +926,23 @@ function sandboxResult(params: JsonObject): JsonObject {
   };
 }
 
+const EXTERNAL_THREAD_REF_SHARED_LOOKUP_TIMEOUT_MS = 300;
+
+async function withOptionalTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 function turnProjectionGate(): TurnProjectionGate {
   let resolve = (): void => undefined;
   const promise = new Promise<void>((complete) => {
@@ -1105,6 +1126,7 @@ export class AppServerHost {
   #pendingExternalCommandRequests = new Set<string>();
   /** External Threads with a pending or successful `thread/started` write. */
   readonly #announcedExternalThreadIds = new Set<string>();
+  readonly #announcedOfficialThreadIds = new Set<string>();
   readonly #activeConfigurationSelects = new Map<string, number>();
   readonly #externalQueue = new ExternalThreadQueue();
   readonly #queuedTurnStarts = new Map<
@@ -1199,7 +1221,7 @@ export class AppServerHost {
       },
       environment: () => this.#options.environment ?? process.env,
       waitForPlugins: () => this.#waitForPlugins(),
-      listRecords: () => this.#repository.list(),
+      listRecords: () => this.#repository.listSummaries(),
       listSectionPlacements: async () =>
         this.#sectionDefinitions.project(await this.#repository.listSectionPlacements()),
       locateExternalThread: (threadId) => this.#locateExternalThread(threadId),
@@ -1291,6 +1313,7 @@ export class AppServerHost {
         this.#pendingOfficialTurnStarts.clear();
         this.#pendingOfficialDeletes.clear();
         this.#activeOfficialTurns.clear();
+        this.#announcedOfficialThreadIds.clear();
         this.#treeWatch?.resetOfficial();
         this.#client.resetNativeSession();
         for (const listener of this.#nativeSettingsNotifications) listener(null);
@@ -1897,6 +1920,7 @@ export class AppServerHost {
         this.clientEvents.sectionsChanged();
         return;
       }
+      if (!this.#shouldForwardSharedOfficialAnnouncement(message)) return;
       void this.#writer.json(message).catch((error: unknown) => this.#diagnose(error));
     });
     this.#scheduleSectionReconciliation();
@@ -2038,6 +2062,7 @@ export class AppServerHost {
    * read about it. Its delegated children then stand at the top of the tree.
    */
   async #forgetDeletedThread(threadId: string): Promise<void> {
+    this.#announcedOfficialThreadIds.delete(threadId);
     for (const delegation of await this.#repository.listDelegations()) {
       if (delegation.childHostThreadId === threadId || delegation.parentHostThreadId === threadId)
         await this.#repository.removeDelegation(delegation.delegationId);
@@ -2811,7 +2836,11 @@ export class AppServerHost {
     );
   }
 
-  /** Native Codex Turns: turn `#` delegation chips into an explicit Skill-backed request. */
+  /**
+   * Native Codex Turns: turn `#` delegation chips into an explicit Skill-backed request,
+   * and attach the managed delegation Skill (without altering user text or mention items)
+   * when a `thread://` reference points to a known external Harness Thread.
+   */
   async #rewriteOfficialDelegationMentions(
     request: JsonRpcRequest,
     frame: Buffer<ArrayBufferLike>,
@@ -2819,22 +2848,92 @@ export class AppServerHost {
     if (request.method !== "turn/start" && request.method !== "turn/steer") return frame;
     if (!isRecord(request.params) || !Array.isArray(request.params.input)) return frame;
     const input = request.params.input as JsonValue[];
+    const hasDelegationMention = input.some(
+      (item) =>
+        isRecord(item) &&
+        typeof item.text === "string" &&
+        item.text.includes(DELEGATION_MENTION_PATH_PREFIX),
+    );
+    const threadReferences = extractThreadReferencesFromInput(input);
+    if (!hasDelegationMention && threadReferences.length === 0) return frame;
+
+    let cachedSkill: DelegationSkillReference | null | undefined;
+    const readSkill = async (): Promise<DelegationSkillReference | null> => {
+      if (cachedSkill === undefined) {
+        cachedSkill = await managedDelegationSkillReference(
+          this.#options.environment ? { environment: this.#options.environment } : {},
+        );
+      }
+      return cachedSkill;
+    };
+
+    let rewritten = hasDelegationMention
+      ? rewriteDelegationMentionInput(input, await readSkill())
+      : null;
+    const currentInput = rewritten ?? input;
     if (
-      !input.some(
-        (item) =>
-          isRecord(item) &&
-          typeof item.text === "string" &&
-          item.text.includes(DELEGATION_MENTION_PATH_PREFIX),
-      )
+      threadReferences.length > 0 &&
+      (await this.#referencesKnownExternalThread(request.method, request.params, threadReferences))
     ) {
-      return frame;
+      const withSkill = attachDelegationSkillInput(currentInput, await readSkill());
+      if (withSkill) rewritten = withSkill;
     }
-    const rewritten = rewriteDelegationMentionInput(input, await managedDelegationSkillReference());
     if (!rewritten) return frame;
     return encodeJsonFrame({
       ...(request as unknown as JsonObject),
       params: { ...(request.params as JsonObject), input: rewritten },
     });
+  }
+
+  async #referencesKnownExternalThread(
+    method: "turn/start" | "turn/steer",
+    params: Record<string, unknown>,
+    references: readonly ThreadReferenceTarget[],
+  ): Promise<boolean> {
+    // Only an active Turn's verified execution host can carry over to context-free steering;
+    // a context-free turn/start never guesses a remote SSH Host identity.
+    const sourceHostId =
+      threadReferenceSourceHost(params) ??
+      (method === "turn/steer" && typeof params.threadId === "string"
+        ? this.#officialRuntimeScope.owner.executionHostId(params.threadId)
+        : undefined);
+    const candidateIds: string[] = [];
+    const seen = new Set<string>();
+    for (const ref of references) {
+      const matchesHost =
+        ref.hostId === undefined ||
+        ref.hostId === "local" ||
+        (sourceHostId !== undefined && ref.hostId === sourceHostId);
+      if (!matchesHost || seen.has(ref.threadId)) continue;
+      seen.add(ref.threadId);
+      candidateIds.push(ref.threadId);
+    }
+    if (candidateIds.length === 0) return false;
+    return this.#hasKnownExternalThread(candidateIds);
+  }
+
+  async #hasKnownExternalThread(threadIds: readonly string[]): Promise<boolean> {
+    const remaining: string[] = [];
+    for (const threadId of threadIds) {
+      if (this.#externalRuntime.get(threadId) !== undefined) return true;
+      if (this.#options.sharedThreads?.knowsTreeOwner(threadId)) return true;
+      remaining.push(threadId);
+    }
+    for (const threadId of remaining) {
+      try {
+        const record = await this.#repository.find(threadId);
+        if (record !== null && record.harnessId !== "codex") return true;
+      } catch {
+        // Best-effort lookup: never block or fail a native Codex Turn.
+      }
+    }
+    const shared = this.#options.sharedThreads;
+    if (!shared) return false;
+    const owners = await withOptionalTimeout(
+      shared.ownership(remaining),
+      EXTERNAL_THREAD_REF_SHARED_LOOKUP_TIMEOUT_MS,
+    );
+    return owners !== null && owners.size > 0;
   }
 
   async #forwardOfficialNonRequest(
@@ -2988,7 +3087,7 @@ export class AppServerHost {
         typeof parsed.method === "string" &&
         !("id" in parsed) &&
         !this.#observedSessionUsage.shouldForwardNotification(parsed);
-      if (!privateTelemetry) {
+      if (!privateTelemetry && this.#shouldForwardSharedOfficialAnnouncement(parsed)) {
         if (forwarded === parsed) await this.#writer.frame(input.frame);
         else await this.#writer.json(forwarded);
       }
@@ -3001,6 +3100,25 @@ export class AppServerHost {
     }
     this.#nativeAccountObserver?.observe(parsed);
     await this.#observeDeletedProject(parsed);
+  }
+
+  #shouldForwardSharedOfficialAnnouncement(message: JsonValue): boolean {
+    // A Desktop viewer can hear the same start from official Codex and the Shared Thread bridge.
+    // An external-only relay must forward the bridge event even if it observes the native event.
+    if (this.#options.externalOnly || !this.#options.sharedThreads) return true;
+    if (!isRecord(message) || !isRecord(message.params)) return true;
+    const { method, params } = message;
+    if (method === "thread/closed" || method === "thread/deleted") {
+      if (typeof params.threadId === "string")
+        this.#announcedOfficialThreadIds.delete(params.threadId);
+    } else if (method === "thread/started" && isRecord(params.thread)) {
+      const { id, modelProvider } = params.thread;
+      if (typeof id === "string" && modelProvider !== "codexhost") {
+        if (this.#announcedOfficialThreadIds.has(id)) return false;
+        this.#announcedOfficialThreadIds.add(id);
+      }
+    }
+    return true;
   }
 
   async #observeDeletedProject(value: JsonValue): Promise<void> {
@@ -3551,6 +3669,7 @@ export class AppServerHost {
     const delegationId = hostThreadIdSchema.parse(randomUUID());
     this.#pendingOfficialDelegationThreads.add(threadId);
     let delegationPersisted = false;
+    let renamed = false;
     let turnId: string;
     try {
       // Persist the delegation lineage before turn/start so hop enforcement closes the first-turn window.
@@ -3566,8 +3685,12 @@ export class AppServerHost {
       });
       delegationPersisted = true;
       // The title is presentation only: a failure keeps the default title and still delivers the task.
-      await this.#requestOfficial("thread/name/set", { threadId, name: input.title }).catch(
-        () => undefined,
+      renamed = await this.#requestOfficial("thread/name/set", {
+        threadId,
+        name: input.title,
+      }).then(
+        (reply) => !isRecord(reply.error),
+        () => false,
       );
       const turn = await this.#requestOfficial("turn/start", {
         threadId,
@@ -3597,6 +3720,23 @@ export class AppServerHost {
       const pendingTerminal = this.#pendingOfficialTerminalStatuses.get(threadId);
       await this.#repository.setDelegationStatus(delegationId, pendingTerminal ?? "running");
       this.clientEvents.changed(threadId, "codexhost/thread/tree/changed");
+      this.clientEvents.changed(threadId, "thread/start");
+      if (this.#options.externalOnly && thread) {
+        const announcedThread: JsonObject = {
+          ...thread,
+          ...(renamed && input.title ? { name: input.title } : {}),
+          turns: [],
+        };
+        // Announce the official child Thread across SharedThreadOwner -> SharedThreadBridge
+        // so already-connected Desktop / SSH Remote clients add it without restarting.
+        await this.#writer
+          .json({
+            method: "thread/started",
+            emittedAtMs: Date.now(),
+            params: { thread: announcedThread },
+          })
+          .catch((error: unknown) => this.#diagnose(error));
+      }
       return {
         delegationId,
         threadId,
@@ -4979,7 +5119,7 @@ export class AppServerHost {
 
   /** Clear External assignments to a project official Codex reported as deleted. */
   async #clearDeletedProjectAssignments(projectId: string): Promise<void> {
-    const records = await this.#repository.list();
+    const records = await this.#repository.listSummaries();
     for (const record of records) {
       if (record.projectId !== projectId) continue;
       // A concurrent Desktop update may have reassigned the Thread since the listing.
@@ -8828,24 +8968,20 @@ export class AppServerHost {
     }
     if (event.type === "subagent.transcript.changed") {
       const nativeSubagentId = event.nativeSubagentId;
-      const record = (await this.#repository.list()).find(
-        (candidate) =>
-          candidate.subagent?.parentHostThreadId === thread.id &&
-          candidate.subagent.nativeSubagentId === nativeSubagentId &&
-          candidate.nativeSessionRef?.nativeSessionId ===
-            thread.record.nativeSessionRef?.nativeSessionId,
+      const record = await this.#repository.findSubagent(
+        thread.id,
+        nativeSubagentId,
+        thread.record.nativeSessionRef?.nativeSessionId ?? null,
       );
       if (record) await this.#refreshOpenSubagentThread(record.hostThreadId, false);
       return;
     }
     if (event.type === "subagent.state.changed") {
       const nativeSubagentId = event.nativeSubagentId;
-      const record = (await this.#repository.list()).find(
-        (candidate) =>
-          candidate.subagent?.parentHostThreadId === thread.id &&
-          candidate.subagent.nativeSubagentId === nativeSubagentId &&
-          candidate.nativeSessionRef?.nativeSessionId ===
-            thread.record.nativeSessionRef?.nativeSessionId,
+      const record = await this.#repository.findSubagent(
+        thread.id,
+        nativeSubagentId,
+        thread.record.nativeSessionRef?.nativeSessionId ?? null,
       );
       if (!record) return;
       const status = event.status === "pending" || event.status === "running" ? "active" : "idle";

@@ -5,7 +5,6 @@ import type {
   InitializeResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
-  McpServer,
 } from "@agentclientprotocol/sdk";
 import type { HarnessErrorCode } from "@codexhost/harness-adapter";
 
@@ -171,8 +170,6 @@ export interface AntigravityOpenAcpSessionInput {
   kind: "create" | "resume";
   sessionId?: string;
   cwd: string;
-  mcpServers?: readonly McpServer[];
-  systemPromptAppend?: string;
   additionalDirectories?: string[];
 }
 
