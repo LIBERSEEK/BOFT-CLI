@@ -3,18 +3,14 @@ import { harnessInstallationGuide } from "./harness-installation-guides.js";
 import { createRendererSettingsIcon } from "./icons.js";
 import type { RendererSettingsMessages } from "./localization.js";
 
-export interface HarnessInstallationAction {
-  run: () => void;
-  status: "idle" | "installing" | "checking";
-}
-
+/** Installation actions and manual commands; the website link lives in the header. */
 export function createHarnessInstallationPanel(
   document: Document,
   plugin: HarnessPluginDescriptor | undefined,
   hostId: string,
   messages: RendererSettingsMessages,
   copy: (button: HTMLButtonElement, command: string, label: string) => void,
-  installation?: HarnessInstallationAction,
+  installation?: { run: () => void; status: "idle" | "installing" | "checking" },
 ): HTMLElement {
   const zh = messages.locale === "zh-CN";
   const guide = harnessInstallationGuide(plugin, messages.locale);
@@ -76,20 +72,15 @@ export function createHarnessInstallationPanel(
     block.append(label, pre, actions);
     panel.append(block);
   }
-  const link = (url: string, label: string): void => {
-    const anchor = document.createElement("a");
-    anchor.className = "settings-command-button settings-command-button--secondary";
-    anchor.href = url;
-    anchor.target = "_blank";
-    anchor.rel = "noopener noreferrer";
-    anchor.append(label, createRendererSettingsIcon("external-link", 14));
-    panel.append(anchor);
-  };
   for (const download of guide.downloads ?? []) {
-    link(
-      download.url,
-      `${download.label} · ${zh ? "下载与安装指南" : "Download and installation guide"}`,
-    );
+    const link = document.createElement("a");
+    link.className = "settings-command-button settings-command-button--secondary";
+    link.href = download.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = zh ? "下载" : "Download";
+    link.setAttribute("aria-label", `${link.textContent} ${download.label}`);
+    panel.append(link);
   }
   if (guide.after) paragraph(guide.after);
   if (!plugin?.installation && guide.url) {

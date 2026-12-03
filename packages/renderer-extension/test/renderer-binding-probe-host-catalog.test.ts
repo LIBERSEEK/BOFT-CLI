@@ -150,7 +150,6 @@ vi.mock("../src/renderer-sidebar-agent-icons.js", async (importOriginal) => ({
     testState.sidebarOptions = options;
     return { refresh: testState.sidebarRefresh, dispose: vi.fn() };
   },
-  installRendererSidebarExternalPinning: () => vi.fn(),
 }));
 
 vi.mock("../src/renderer-settings-lifecycle.js", () => ({
@@ -1726,7 +1725,6 @@ describe("Renderer binding Host-scoped Claude catalogs", () => {
       harnessId: "pi",
       nativeSessionId: "native-session",
     });
-
     expect(local.listSessionImportSources).not.toHaveBeenCalled();
     expect(local.listHarnessSessions).not.toHaveBeenCalled();
     expect(local.importHarnessSession).not.toHaveBeenCalled();
@@ -2836,7 +2834,7 @@ describe("Renderer binding Host-scoped Claude catalogs", () => {
     ).toBe(false);
   });
 
-  it("reloads a same-Host empty Claude catalog on an explicit availability refresh", async () => {
+  it("reloads a same-Host empty Claude catalog on explicit refresh", async () => {
     installFakeBrowser();
     let claudeInspections = 0;
     const hostA = {
@@ -2904,9 +2902,10 @@ describe("Renderer binding Host-scoped Claude catalogs", () => {
     await new Promise((resolve) => setTimeout(resolve, 25));
 
     expect(claudeInspections).toBe(inspectionsAfterRefresh);
-    await vi.waitFor(() =>
-      expect(testState.renderedModelViews.at(-1)).toMatchObject({ status: "ready" }),
-    );
+    expect(testState.renderedModelViews.at(-1)).toMatchObject({
+      status: "ready",
+      catalog: readyInspection().catalog,
+    });
     expect(testState.renderedModelViews).not.toContainEqual(
       expect.objectContaining({ status: "error" }),
     );

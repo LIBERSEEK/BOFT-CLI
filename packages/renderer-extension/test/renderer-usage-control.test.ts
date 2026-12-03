@@ -10,7 +10,6 @@ import {
   formatRendererPlanWindow,
   formatRendererTokenCount,
   formatRendererTokenRate,
-  rendererUsageCompactParts,
   rendererUsageHasDisplayData,
   rendererUsageMessages,
 } from "../src/renderer-usage-control.js";
@@ -39,8 +38,7 @@ describe("Renderer Usage localization", () => {
     expect(rendererUsageMessages("zh-CN")).toMatchObject({
       usage: "用量",
       context: "上下文",
-      latestCacheHit: "缓存命中率",
-      recordedCredits: "已记录消耗",
+      latestCacheHit: "最近缓存命中（CH）",
       inputOutput: "输入 / 输出",
       sessionCostEstimate: "费用估算",
     });
@@ -49,7 +47,6 @@ describe("Renderer Usage localization", () => {
       usage: "Usage",
       context: "Context",
       latestCacheHit: "Latest cache hit (CH)",
-      recordedCredits: "Recorded usage",
       inputOutput: "Input / output",
       sessionCostEstimate: "Cost estimate",
     });
@@ -70,27 +67,9 @@ describe("Renderer Usage token-count formatting", () => {
   });
 });
 
-describe("Renderer Usage credits formatting", () => {
-  it("formats recorded credits with a three-decimal floor for tiny values", () => {
-    expect(formatRendererCredits(1.25)).toBe("1.25 credits");
-    expect(formatRendererCredits(0.0004)).toBe("<0.001 credits");
-  });
-});
-
 describe("Renderer Usage context-summary formatting", () => {
   it("shows the used percentage and the context window", () => {
     expect(formatRendererContextSummary(15_000, 934_500)).toBe("1.6% / 934.5K");
-  });
-
-  it("prefers native context occupancy on external compact chips even when cache hit is present", () => {
-    const usage = {
-      cacheHitRatePercent: 77.7,
-      totalCostUsd: 0.331,
-      contextUsedTokens: 91_648,
-      contextWindowTokens: 256_000,
-    };
-    expect(rendererUsageCompactParts(usage)).toEqual(["77.7%", "$0.331"]);
-    expect(rendererUsageCompactParts(usage, "en", "context")).toEqual(["35.8% / 256K"]);
   });
 });
 
@@ -112,8 +91,6 @@ describe("Renderer Usage plan-window formatting", () => {
 
 describe("Renderer Usage Claude plan windows", () => {
   it("does not show Usage for a plan-only snapshot", () => {
-    expect(rendererUsageHasDisplayData({ totalCredits: 1.25 })).toBe(true);
-    expect(rendererUsageHasDisplayData({ contextUsagePercent: 12.5 })).toBe(true);
     expect(rendererUsageHasDisplayData({ planFiveHourUsedPercent: 45 })).toBe(false);
     expect(rendererUsageHasDisplayData({ planSevenDayUsedPercent: 12 })).toBe(false);
   });

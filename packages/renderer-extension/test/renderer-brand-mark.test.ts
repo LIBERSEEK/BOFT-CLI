@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it, vi } from "vitest";
 
 import boftBrandIconUrl from "../src/assets/codexhost-brand-icon.png";
@@ -47,13 +45,4 @@ describe("settings and console BOFT brand mark", () => {
       expect(createElement).toHaveBeenCalledTimes(2);
     });
   }
-
-  it("preserves the artwork without a theme-dependent plate or scaling", () => {
-    const brandCss = readFileSync(
-      new URL("../src/renderer-brand-mark.css", import.meta.url),
-      "utf8",
-    );
-    expect(brandCss).toContain("object-fit: contain");
-    expect(brandCss).not.toMatch(/background|border-radius|transform|prefers-color-scheme/u);
-  });
 });

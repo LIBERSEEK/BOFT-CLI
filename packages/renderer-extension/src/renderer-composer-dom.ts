@@ -109,7 +109,6 @@ export interface ComposerAgentControl {
   harnessCommands: RendererHarnessCommandControl;
   sendButton: HTMLButtonElement;
   sendDisabledBeforeSwitch: boolean | null;
-  leftoverNativeModelControls: NativeControlState[];
   stopCompactLayout?: () => void;
 }
 
@@ -132,15 +131,6 @@ function buttonText(button: HTMLButtonElement): string {
   return controlDescription(button);
 }
 
-const OWNED_RENDERER_CONTROL_SELECTOR = [
-  `[${CONTROL_ATTRIBUTE}]`,
-  "[data-codexhost-model-control]",
-  "[data-codexhost-permission-mode-control]",
-  "[data-codexhost-usage-control]",
-  "[data-codexhost-credits-control]",
-  "[data-codexhost-harness-command-control]",
-].join(", ");
-
 function isOwnedRendererControl(element: Element): boolean {
   return (
     element.hasAttribute(CONTROL_ATTRIBUTE) ||
@@ -152,12 +142,6 @@ function isOwnedRendererControl(element: Element): boolean {
     element.hasAttribute("data-codexhost-harness-command-control") ||
     element.hasAttribute("data-codexhost-handoff-control")
   );
-}
-
-function isInsideOwnedRendererControl(element: Element): boolean {
-  return typeof element.closest === "function"
-    ? Boolean(element.closest(OWNED_RENDERER_CONTROL_SELECTOR))
-    : isOwnedRendererControl(element);
 }
 
 export function isComposerSubmitButton(button: HTMLButtonElement): boolean {
@@ -557,9 +541,16 @@ function lastNativeButtonWithin(composer: Element): HTMLButtonElement | null {
   const buttons = composerButtonsWithin(composer);
   for (let index = buttons.length - 1; index >= 0; index -= 1) {
     const button = buttons[index];
-    if (button && !isInsideOwnedRendererControl(button)) return button;
+    if (button && !isInsideOwnedRendererControl(button, composer)) return button;
   }
   return null;
+}
+
+function isInsideOwnedRendererControl(element: Element, composer: Element): boolean {
+  for (let node: Element | null = element; node && node !== composer; node = node.parentElement) {
+    if (typeof node.hasAttribute === "function" && isOwnedRendererControl(node)) return true;
+  }
+  return false;
 }
 
 /**
@@ -618,9 +609,13 @@ function refreshUsagePlacement(control: ComposerAgentControl): void {
     if (control.usage) control.usage.anchor = null;
     return;
   }
+  const previousUsageParent = control.usage.root.parentElement;
+  const previousUsageNextSibling = control.usage.root.nextElementSibling;
   control.usage.place(anchor);
-  // Commands sit immediately left of Usage, not in the Model/Agent/Send cluster.
-  control.harnessCommands?.placeBefore(control.usage.root);
+  const usagePositionChanged =
+    previousUsageParent !== control.usage.root.parentElement ||
+    previousUsageNextSibling !== control.usage.root.nextElementSibling;
+  if (usagePositionChanged) control.harnessCommands?.placeBefore(control.usage.root);
 }
 
 // Deliberately independent of `refreshUsagePlacement`: Credits no longer
@@ -655,35 +650,6 @@ function refreshNativePermissionModeControl(control: ComposerAgentControl): void
   ) {
     parent.insertBefore(control.permissionModePicker.root, candidate);
   }
-}
-
-function leftoverNativeModelButtons(composer: Element): HTMLElement[] {
-  return [...composer.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"]')].filter(
-    (element) => !isInsideOwnedRendererControl(element) && !isNativeModelControlCandidate(element),
-  );
-}
-
-function syncLeftoverNativeModelControls(control: ComposerAgentControl, hide: boolean): void {
-  control.leftoverNativeModelControls ??= [];
-  if (!hide) {
-    for (const state of control.leftoverNativeModelControls) restoreNativeControl(state);
-    control.leftoverNativeModelControls = [];
-    return;
-  }
-  const buttons = leftoverNativeModelButtons(control.composer);
-  const keep = new Set(buttons);
-  control.leftoverNativeModelControls = control.leftoverNativeModelControls.filter((state) => {
-    if (keep.has(state.element)) return true;
-    restoreNativeControl(state);
-    return false;
-  });
-  const known = new Set(control.leftoverNativeModelControls.map((state) => state.element));
-  for (const button of buttons) {
-    if (known.has(button)) continue;
-    const captured = captureNativeControl(button);
-    if (captured) control.leftoverNativeModelControls.push(captured);
-  }
-  for (const state of control.leftoverNativeModelControls) setNativeControlHidden(state, true);
 }
 
 function setNativeControlHidden(
@@ -729,9 +695,6 @@ export function reconcileComposerNativeControls(
       : null,
   );
   setNativeControlHidden(control.nativeModelControl, hideModel);
-  // Codex API Account chips can miss the fiber-based Model candidate. Hide any
-  // leftover native menu buttons so external Agents do not keep showing them.
-  syncLeftoverNativeModelControls(control, hideModel);
   // Context usage is shared by Codex and external Harnesses. External Usage
   // data is projected into the same native Codex indicator, so it must remain
   // visible when the external Model control is substituted.
@@ -850,8 +813,7 @@ export function mountComposerAgentControl(
     harnessCommands,
     sendButton,
     sendDisabledBeforeSwitch: null,
-    leftoverNativeModelControls: [],
-  } satisfies ComposerAgentControl;
+  };
   refreshTrailingClusterPlacement(control);
   refreshUsagePlacement(control);
   refreshCreditsPlacement(control);
@@ -970,13 +932,7 @@ export function renderComposerAgentControl(
     locale,
   );
   if (control.usage) {
-    renderRendererUsageControl(
-      control.usage,
-      usage,
-      locale,
-      selectedCodexAccount?.email ?? selectedCodexAccount?.label ?? null,
-      state.agent === "codex" ? "default" : "context",
-    );
+    renderRendererUsageControl(control.usage, usage, locale);
   }
   control.harnessCommands.setLocale(locale);
   control.harnessCommands.root.hidden = state.agent === "codex";
@@ -1005,8 +961,6 @@ export function disposeComposerAgentControl(control: ComposerAgentControl): void
   restoreNativeControl(control.nativeModelControl);
   restoreNativeControl(control.nativeContextUsageControl);
   restoreNativeControl(control.nativePermissionModeControl);
-  for (const state of control.leftoverNativeModelControls) restoreNativeControl(state);
-  control.leftoverNativeModelControls = [];
   control.composerIndicators?.dispose();
   control.credits.dispose();
   control.usage?.dispose();

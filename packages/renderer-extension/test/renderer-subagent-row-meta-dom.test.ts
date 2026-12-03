@@ -132,20 +132,34 @@ describe("renderer subagent row meta DOM decoration", () => {
       requestTarget: () => ({ sendRequest }),
     };
 
-    const { button } = createSubagentButton({
+    const { button, label } = createSubagentButton({
       conversationId: "agy-sub-2",
       displayName: "Verifier",
       status: "active",
     });
-    document.body.append(button);
+    const { button: officialButton } = createSubagentButton({
+      conversationId: "codex-sub-1",
+      displayName: "Official subagent",
+      status: "done",
+    });
+    document.body.append(button, officialButton);
 
-    const installed = installRendererSubagentRowMeta(document);
+    const ownershipClient = {
+      inspectThread: vi.fn().mockImplementation(async ({ threadId }) => ({
+        owner: threadId === "agy-sub-2" ? "external" : "codex",
+      })),
+    };
+    const installed = installRendererSubagentRowMeta(document, () => ownershipClient);
     try {
+      await vi.advanceTimersByTimeAsync(260);
       await vi.advanceTimersByTimeAsync(260);
       await vi.advanceTimersByTimeAsync(260);
       expect(button.querySelector(`[${SUBAGENT_ROW_META_ATTRIBUTE}]`)?.textContent).toBe(
         "已中断 · Claude Sonnet 4.6 · High",
       );
+      expect(label.parentElement).toBe(button);
+      expect(label.nextElementSibling?.hasAttribute(SUBAGENT_ROW_META_ATTRIBUTE)).toBe(true);
+      expect(officialButton.querySelector(`[${SUBAGENT_ROW_META_ATTRIBUTE}]`)).toBeNull();
     } finally {
       installed.dispose();
     }

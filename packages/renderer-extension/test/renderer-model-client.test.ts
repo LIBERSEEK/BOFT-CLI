@@ -588,7 +588,6 @@ describe("Renderer fixed Model request client", () => {
       "uninstallHostExtension",
       "updateHostExtension",
       "updateRemote",
-      "updateThreadPinned",
       "usesIndependentNativeInference",
       "watchThreadTree",
     ]);

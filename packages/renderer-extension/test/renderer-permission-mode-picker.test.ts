@@ -181,25 +181,6 @@ describe("Renderer Permission Mode picker presentation", () => {
     });
   });
 
-  it("keeps BOFT legacy permission translations and respects plugin wording", () => {
-    const legacy = harnessPermissionModeCatalogSchema.parse({
-      modes: [{ id: "workspace-write", label: "workspace-write" }],
-      defaultModeId: "workspace-write",
-    }).modes[0];
-    if (!legacy) throw new Error("Legacy Permission Mode fixture is unavailable");
-    expect(rendererPermissionModePresentation(legacy, "en").label).toBe("Workspace write");
-    expect(rendererPermissionModePresentation(legacy, "zh-CN").label).toBe("工作区写入");
-    expect(
-      rendererPermissionModePresentation(
-        {
-          ...legacy,
-          localizations: { "zh-CN": { label: "插件写入策略", description: "插件定义的权限" } },
-        },
-        "zh-CN",
-      ),
-    ).toEqual({ label: "插件写入策略", description: "插件定义的权限" });
-  });
-
   it.each([
     {
       harness: "OpenCode",

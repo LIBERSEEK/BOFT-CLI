@@ -29,9 +29,9 @@ export function createClaudeLongContextControl(
   text.textContent = messages.connectionLongContextLabel;
   const input = document.createElement("input");
   input.type = "checkbox";
-  input.checked = true;
+  input.checked = false;
   input.setAttribute("role", "switch");
-  input.setAttribute("aria-checked", "true");
+  input.setAttribute("aria-checked", "false");
   input.setAttribute("aria-label", messages.connectionLongContextLabel);
   input.dataset.connectionAction = "long-context";
   const tooltip = document.createElement("div");

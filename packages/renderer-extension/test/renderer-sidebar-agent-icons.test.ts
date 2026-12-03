@@ -12,9 +12,7 @@ import type { RendererAgent } from "../src/agent-selection-state.js";
 import type { RendererModelClient } from "../src/renderer-model-client.js";
 import { RendererMethodUnavailableError } from "../src/renderer-request-sender.js";
 import {
-  SIDEBAR_EXTERNAL_THREAD_ATTRIBUTE,
   installRendererSidebarAgentIcons,
-  installRendererSidebarExternalPinning,
   SIDEBAR_AGENT_ICON_ATTRIBUTE,
   draftIdFromSidebarRowElement,
   rendererAgentForThreadOwnership,
@@ -28,7 +26,6 @@ const CLAUDE_CODE_HARNESS_ID = harnessIdSchema.parse("claude-code");
 const OPENCODE_HARNESS_ID = harnessIdSchema.parse("opencode");
 const ANTIGRAVITY_HARNESS_ID = harnessIdSchema.parse("antigravity");
 const HERMES_HARNESS_ID = harnessIdSchema.parse("hermes");
-const MUSE_HARNESS_ID = harnessIdSchema.parse("muse");
 const FUTURE_HARNESS_ID = harnessIdSchema.parse("future-agent");
 
 class FakeRow implements SidebarAgentIconRow {
@@ -174,73 +171,6 @@ describe("Renderer sidebar Agent ownership", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it("persists external Thread pinning without intercepting title, tree, or archive clicks", async () => {
-    const attributes = {
-      "data-app-action-sidebar-thread-row": "",
-      "data-app-action-sidebar-thread-id": "local:external-thread",
-      "data-app-action-sidebar-thread-host-id": "local",
-      "data-app-action-sidebar-thread-pinned": "false",
-      [SIDEBAR_EXTERNAL_THREAD_ATTRIBUTE]: "true",
-    };
-    const row = document.createElement("div");
-    for (const [name, value] of Object.entries(attributes)) row.setAttribute(name, value);
-    row.innerHTML = `
-      <div data-thread-title-trigger>
-        <button aria-label="Collapse" data-codexhost-sidebar-tree-toggle="external-thread"><span>⌄</span></button>
-        <button data-interactive-row-button><span data-thread-title>Thread</span></button>
-      </div>
-      <button aria-label="Pin">Pin</button>
-      <button aria-label="Archive">Archive</button>`;
-    Object.defineProperty(row, "__reactFiber$test", {
-      value: {
-        memoizedProps: { conversationId: "external-thread", dataAttributes: attributes },
-        return: null,
-      },
-    });
-    document.body.append(row);
-    const title = row.querySelector<HTMLButtonElement>("[data-interactive-row-button]");
-    const chevron = row.querySelector<HTMLElement>("[data-codexhost-sidebar-tree-toggle] span");
-    const pin = row.querySelector<HTMLButtonElement>('[aria-label="Pin"]');
-    const archive = row.querySelector<HTMLButtonElement>('[aria-label="Archive"]');
-    if (!title || !chevron || !pin || !archive) throw new Error("Expected all row buttons");
-    for (const button of [title, pin, archive]) {
-      Object.defineProperty(button, "__reactFiber$test", { value: {} });
-    }
-    const titleClick = vi.fn();
-    const treeClick = vi.fn();
-    const pinClick = vi.fn();
-    const archiveClick = vi.fn();
-    title.addEventListener("click", titleClick);
-    chevron.addEventListener("click", treeClick);
-    pin.addEventListener("click", pinClick);
-    archive.addEventListener("click", archiveClick);
-    const updateThreadPinned = vi.fn(async () => undefined);
-    const stop = installRendererSidebarExternalPinning({
-      getClient: () => ({ ...clientWith(async () => ({ threads: [] })), updateThreadPinned }),
-    });
-
-    try {
-      title.click();
-      chevron.click();
-      archive.click();
-      expect(titleClick).toHaveBeenCalledOnce();
-      expect(treeClick).toHaveBeenCalledOnce();
-      expect(archiveClick).toHaveBeenCalledOnce();
-      expect(updateThreadPinned).not.toHaveBeenCalled();
-      pin.click();
-      expect(pinClick).not.toHaveBeenCalled();
-      await settle();
-      expect(updateThreadPinned).toHaveBeenCalledExactlyOnceWith({
-        threadId: "external-thread",
-        isPinned: true,
-      });
-      expect(pinClick).toHaveBeenCalledOnce();
-    } finally {
-      stop();
-      row.remove();
-    }
   });
 
   it("checks SSH path rows only after native ownership and rechecks them on closure", async () => {
@@ -1098,13 +1028,6 @@ describe("Renderer sidebar Agent ownership", () => {
         harnessId: HERMES_HARNESS_ID,
       }),
     ).toBe("hermes");
-    expect(
-      rendererAgentForThreadOwnership({
-        threadId: "muse-thread" as HostThreadId,
-        owner: "external",
-        harnessId: MUSE_HARNESS_ID,
-      }),
-    ).toBe("muse");
     expect(
       rendererAgentForThreadOwnership({
         threadId: "qoder-thread" as HostThreadId,

@@ -7,7 +7,6 @@ import type {
 
 import {
   getSharedAgentGroupPreferenceStore,
-  partitionAgentsByInstallStatus,
   type AgentGroupEntry,
   type AgentGroupPreferenceStore,
   type AgentGroupSection,
@@ -1084,13 +1083,9 @@ export function createConnectionsSettingsPage(
           if (isNotInstalled) notInstalledAgents.add(agent);
         }
 
-        const preferenceOrder = partitionAgentsByInstallStatus(
-          groupPreference
-            .list(notInstalledAgents, currentCatalog)
-            .filter((entry) => agentByKey.has(entry.agent)),
-          (agent) => !notInstalledAgents.has(agent),
-        );
-        groupPreference.reconcileOrder(preferenceOrder, currentCatalog);
+        const preferenceOrder = groupPreference
+          .list(notInstalledAgents, currentCatalog)
+          .filter((entry) => agentByKey.has(entry.agent));
         currentMainEntries = preferenceOrder.filter((entry) => entry.section === "main");
         currentMoreEntries = preferenceOrder.filter((entry) => entry.section === "more");
 

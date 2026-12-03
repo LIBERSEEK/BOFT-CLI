@@ -53,12 +53,6 @@ declare global {
   }
 }
 
-export function isRendererSettingsDialogSupported(
-  dialog: Pick<HTMLDialogElement, "showModal" | "close">,
-): boolean {
-  return typeof dialog.showModal === "function" && typeof dialog.close === "function";
-}
-
 /** Resolve light/dark from the host document's color-scheme (Codex Desktop theme). */
 export function resolveRendererSettingsTheme(ownerDocument: Document = document): "light" | "dark" {
   try {

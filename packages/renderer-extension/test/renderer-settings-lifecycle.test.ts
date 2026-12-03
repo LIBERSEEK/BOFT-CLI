@@ -326,7 +326,6 @@ describe("Renderer Settings lifecycle", () => {
     expect(openImportedThread).toHaveBeenCalledWith(
       "imported-thread",
       expect.any(AbortSignal),
-
       "remote-1",
     );
     expect(events).toEqual(["opened", "closed"]);

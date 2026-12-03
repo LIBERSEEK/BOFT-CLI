@@ -73,7 +73,7 @@ import {
   RendererUpdateRequestTimeoutError,
   runBoundedRendererUpdateRequest,
 } from "./update-request.js";
-import liberseekLogoVideoUrl from "../assets/logo-animated.mp4";
+import brandLogoUrl from "../assets/codexhost-brand-icon.png";
 import { createRendererUpdateStatusPoll } from "./update-status-poll.js";
 import { confirmUpdateWithRunningTasks } from "./update-confirmation.js";
 import { describeUpdateFailure } from "./update-failure-messages.js";
@@ -84,7 +84,6 @@ export const CODEXHOST_RELEASES_LATEST_URL = `${CODEXHOST_GITHUB_REPOSITORY_URL}
 export const CODEXHOST_NPM_MANUAL_UPDATE_COMMAND = "npm install -g @liberseek/boft-cli@latest";
 export const LIBERSEEK_WEBSITE_URL = "https://liberseek.ai";
 // Codex Desktop CSP allows media-src data: but not arbitrary https hosts.
-export const LIBERSEEK_LOGO_VIDEO_URL = liberseekLogoVideoUrl;
 
 interface RendererUserAgentData {
   readonly platform?: string;
@@ -183,7 +182,7 @@ export interface RendererUpdateClient extends MacOsSigningClient {
 function panelIconName(view: string): RendererSettingsIconName {
   if (view === "failed" || view === "error") return "alert";
   if (view === "unavailable") return "unavailable";
-  if (view === "current") return "check";
+  if (view === "current" || view === "ready") return "check";
   return "updates";
 }
 
@@ -197,36 +196,11 @@ function createPanelHead(document: Document, view: string, title: string): HTMLE
   return head;
 }
 
-function appendUniqueUpdateError(
-  document: Document,
-  panel: HTMLElement,
-  error: string | null | undefined,
-  shown: Set<string>,
-): void {
-  if (!error || shown.has(error)) return;
-  shown.add(error);
-  const detail = document.createElement("p");
-  detail.className = "settings-update-error";
-  detail.textContent = error;
-  panel.append(detail);
-}
-
 function createPanelActions(document: Document, ...buttons: readonly HTMLElement[]): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "settings-update-actions";
   actions.append(...buttons);
   return actions;
-}
-
-function createPanelStatusRow(
-  document: Document,
-  head: HTMLElement,
-  ...buttons: readonly HTMLElement[]
-): HTMLElement {
-  const row = document.createElement("div");
-  row.className = "settings-update-panel__status-row";
-  row.append(head, createPanelActions(document, ...buttons));
-  return row;
 }
 
 function installationLabel(
@@ -397,15 +371,10 @@ function aboutPage(
       brand.target = "_blank";
       brand.rel = "noopener noreferrer";
       brand.setAttribute("aria-label", messages.aboutBrand);
-      const brandVideo = document.createElement("video");
-      brandVideo.className = "settings-about-brand-video";
-      brandVideo.src = LIBERSEEK_LOGO_VIDEO_URL;
-      brandVideo.autoplay = true;
-      brandVideo.loop = true;
-      brandVideo.muted = true;
-      brandVideo.playsInline = true;
-      brandVideo.preload = "metadata";
-      brandVideo.setAttribute("aria-hidden", "true");
+      const brandImage = document.createElement("img");
+      brandImage.className = "settings-about-brand-video";
+      brandImage.src = brandLogoUrl;
+      brandImage.alt = "";
       const brandCopy = document.createElement("div");
       brandCopy.className = "settings-about-brand-copy";
       const brandName = document.createElement("span");
@@ -415,7 +384,7 @@ function aboutPage(
       brandTagline.className = "settings-about-brand-tagline";
       brandTagline.textContent = messages.aboutBrandTagline;
       brandCopy.append(brandName, brandTagline);
-      brand.append(brandVideo, brandCopy);
+      brand.append(brandImage, brandCopy);
 
       page.append(heading, introPanel, repositoryPanel, brand);
       context.content.append(page);
@@ -454,7 +423,7 @@ function updatesPage(
       const document = context.content.ownerDocument;
       const windows = isWindowsRenderer(document.defaultView);
       const header = document.createElement("div");
-      header.className = "settings-connection-page-header settings-update-header";
+      header.className = "settings-update-header";
       const heading = document.createElement("div");
       heading.className = "settings-section-label";
       heading.textContent = messages.pageLabels.updates;
@@ -710,12 +679,15 @@ function updatesPage(
         panel.dataset.updateState = viewPhase;
         delete panel.dataset.inline;
         panel.replaceChildren();
-        setManualFallback(viewPhase === "failed");
         panel.append(createPanelHead(document, viewPhase, message));
         appendServiceStopOutput(status);
-        if (status?.phase === "failed") {
-          appendUniqueUpdateError(document, panel, status.error, new Set([message]));
+        if (status?.phase === "failed" && status.error) {
+          const error = document.createElement("p");
+          error.className = "settings-update-error";
+          error.textContent = status.error;
+          panel.append(error);
         }
+        setManualFallback(viewPhase === "failed");
         if (
           status?.phase === "downloading" &&
           status.totalBytes !== undefined &&
@@ -763,23 +735,23 @@ function updatesPage(
         confirming = true;
         void (async () => {
           try {
-            let runningTaskCount = fallbackRunningTaskCount;
+            let latestRunningTaskCount = fallbackRunningTaskCount;
             try {
               const fresh = await runBoundedRendererUpdateRequest(
                 () => client.checkUpdate(),
                 context.signal,
               );
               if (context.signal.aborted) return;
-              if (fresh) runningTaskCount = fresh.runningTaskCount ?? 0;
+              if (fresh) latestRunningTaskCount = fresh.runningTaskCount ?? 0;
             } catch {
               if (context.signal.aborted) return;
             }
-            if (runningTaskCount > 0) {
+            if (latestRunningTaskCount > 0) {
               const confirmed = await confirmUpdateWithRunningTasks(
                 context.content,
                 messages,
                 context.signal,
-                runningTaskCount,
+                latestRunningTaskCount,
               );
               if (!confirmed || context.signal.aborted) return;
             }
@@ -852,19 +824,17 @@ function updatesPage(
             result.latestVersion,
           );
         }
-        if (result.releaseNotesUrl) releaseLink.href = result.releaseNotesUrl;
+        releaseLink.href = result.releaseNotesUrl || CODEXHOST_RELEASES_LATEST_URL;
         const operationMessage = statusMessage(result.status, messages);
         if (isPendingStatus(result.status)) {
           renderPendingStatus(result.status, operationMessage ?? messages.updatePreparing);
           statusPoll.start(() => client.readUpdateStatus());
           return;
         }
-        const failedLatest =
+        const actionableStatus =
           result.status?.phase === "failed" && result.status.version === result.latestVersion
             ? result.status
             : null;
-        // Ignore a leftover failure once this install already matches latest.
-        const actionableStatus = result.updateAvailable ? failedLatest : null;
         const stagedReady =
           !result.error &&
           !actionableStatus &&
@@ -883,8 +853,9 @@ function updatesPage(
           !result.error &&
           !actionableStatus &&
           result.updateAvailable &&
-          result.installationAvailable &&
           result.backgroundPhase === "failed";
+        const runningTaskCount = result.runningTaskCount ?? 0;
+
         const view = result.error
           ? "error"
           : backgroundFailed
@@ -893,26 +864,14 @@ function updatesPage(
               ? "ready"
               : backgroundDownloading
                 ? "downloading"
-                : actionableStatus
-                  ? "failed"
-                  : result.updateAvailable
-                    ? "available"
-                    : "current";
+                : result.updateAvailable
+                  ? "available"
+                  : "current";
         panel.dataset.updateState = view;
         panel.replaceChildren();
         setManualFallback(Boolean(result.error) || actionableStatus !== null || backgroundFailed);
-        const title =
-          result.error || actionableStatus
-            ? messages.updateFailed
-            : result.updateAvailable
-              ? result.installationAvailable
-                ? messages.updateAvailable
-                : messages.updateWaitingForRegistry
-              : messages.updateUpToDate;
         // Every state gets a status line; a bare button in an empty card reads as unfinished.
-        const canUpdate = result.updateAvailable && result.installationAvailable;
         const inlineUpdate =
-          canUpdate &&
           !result.error &&
           !actionableStatus &&
           !backgroundFailed &&
@@ -923,51 +882,32 @@ function updatesPage(
           result.installationAvailable;
         if (inlineUpdate) panel.dataset.inline = "";
         else delete panel.dataset.inline;
-        const head = createPanelHead(
-          document,
-          view,
-          backgroundFailed
-            ? messages.updateBackgroundFailedTitle.replace("{version}", result.latestVersion ?? "")
-            : backgroundDownloading
-              ? messages.updateBackgroundDownloading.replace(
-                  "{version}",
-                  result.latestVersion ?? "",
-                )
-              : stagedReady
-                ? messages.updateRestartToUpdate
-                : title,
+        panel.append(
+          createPanelHead(
+            document,
+            view,
+            actionableStatus
+              ? (statusMessage(actionableStatus, messages) ?? messages.updateFailed)
+              : result.error
+                ? messages.updateFailed
+                : backgroundFailed
+                  ? messages.updateBackgroundFailedTitle.replace(
+                      "{version}",
+                      result.latestVersion ?? "",
+                    )
+                  : backgroundDownloading
+                    ? messages.updateBackgroundDownloading.replace(
+                        "{version}",
+                        result.latestVersion ?? "",
+                      )
+                    : result.updateAvailable
+                      ? // Not installable without an error: the npm registry has not synced it yet.
+                        result.installationAvailable
+                        ? messages.updateAvailable
+                        : messages.updateWaitingForRegistry
+                      : messages.updateUpToDate,
+          ),
         );
-        const buttons: HTMLElement[] = [];
-        if (backgroundFailed) {
-          const retry = document.createElement("button");
-          retry.type = "button";
-          retry.className = "settings-command-button";
-          retry.append(createRendererSettingsIcon("refresh", 16), messages.updateRetry);
-          retry.addEventListener("click", () => requestStart(client, result.runningTaskCount ?? 0));
-          buttons.push(retry);
-        } else if (canUpdate && !backgroundDownloading) {
-          const update = document.createElement("button");
-          update.type = "button";
-          update.className = "settings-command-button";
-          update.append(createRendererSettingsIcon("updates", 16), messages.updateAndRestart);
-          update.addEventListener("click", () =>
-            requestStart(client, result.runningTaskCount ?? 0),
-          );
-          buttons.push(update);
-        }
-        if (result.error) {
-          const retry = document.createElement("button");
-          retry.type = "button";
-          retry.className = "settings-command-button settings-command-button--secondary";
-          retry.append(createRendererSettingsIcon("refresh", 16), messages.updateRetry);
-          retry.addEventListener("click", () => void load());
-          buttons.push(retry);
-        }
-        if (buttons.length > 0) {
-          panel.append(createPanelStatusRow(document, head, ...buttons));
-        } else {
-          panel.append(head);
-        }
         appendServiceStopOutput(result.status);
         if (stagedReady && result.latestVersion) {
           const summary = document.createElement("p");
@@ -999,15 +939,61 @@ function updatesPage(
           detail.textContent = `${percent}% · ${formatUpdateBytes(result.backgroundDownload.downloadedBytes)} / ${formatUpdateBytes(result.backgroundDownload.totalBytes)}`;
           panel.append(progress, detail);
         }
-        if (backgroundFailed && result.backgroundError) {
+        if (actionableStatus?.error) {
           const error = document.createElement("p");
           error.className = "settings-update-error";
-          error.textContent = result.backgroundError;
+          error.textContent = actionableStatus.error;
           panel.append(error);
         }
-        const shownErrors = new Set<string>([title]);
-        appendUniqueUpdateError(document, panel, actionableStatus?.error, shownErrors);
-        appendUniqueUpdateError(document, panel, result.error, shownErrors);
+        if (backgroundFailed) {
+          if (result.backgroundError) {
+            const error = document.createElement("p");
+            error.className = "settings-update-error";
+            error.textContent = result.backgroundError;
+            panel.append(error);
+          }
+          const hint = document.createElement("p");
+          hint.className = "settings-update-summary";
+          hint.textContent = messages.updateBackgroundFailedHint;
+          panel.append(hint);
+        }
+        if (result.error) {
+          const error = document.createElement("p");
+          error.className = "settings-update-error";
+          error.textContent = result.error;
+          panel.append(error);
+        }
+        const buttons: HTMLElement[] = [];
+        if (backgroundFailed) {
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.className = "settings-command-button";
+          retry.append(createRendererSettingsIcon("refresh", 16), messages.updateRetry);
+          retry.addEventListener("click", () => {
+            if (result.installationAvailable) requestStart(client, runningTaskCount);
+            else void load();
+          });
+          buttons.push(retry);
+        } else if (result.updateAvailable && result.installationAvailable) {
+          const update = document.createElement("button");
+          update.type = "button";
+          update.className = "settings-command-button";
+          update.append(
+            createRendererSettingsIcon("updates", 16),
+            stagedReady ? messages.updateRestartToUpdate : messages.updateAndRestart,
+          );
+          update.addEventListener("click", () => requestStart(client, runningTaskCount));
+          buttons.push(update);
+        }
+        if (result.error) {
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.className = "settings-command-button settings-command-button--secondary";
+          retry.append(createRendererSettingsIcon("refresh", 16), messages.updateRetry);
+          retry.addEventListener("click", () => void load());
+          buttons.push(retry);
+        }
+        if (buttons.length > 0) panel.append(createPanelActions(document, ...buttons));
         notes.replaceChildren();
         if (result.releaseNotes) {
           notes.append(createReleaseNotesElement(document, result.releaseNotes));

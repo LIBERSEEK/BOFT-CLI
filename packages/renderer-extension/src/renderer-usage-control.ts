@@ -28,7 +28,6 @@ export interface RendererUsageControl {
 
 interface RendererUsageMessages {
   readonly usage: string;
-  readonly account: string;
   readonly context: string;
   readonly recordedCredits: string;
   readonly latestCacheHit: string;
@@ -56,7 +55,6 @@ interface RendererUsageMessages {
 
 const ENGLISH_USAGE_MESSAGES: RendererUsageMessages = Object.freeze({
   usage: "Usage",
-  account: "Account",
   context: "Context",
   recordedCredits: "Recorded usage",
   latestCacheHit: "Latest cache hit (CH)",
@@ -85,10 +83,9 @@ const ENGLISH_USAGE_MESSAGES: RendererUsageMessages = Object.freeze({
 
 const CHINESE_USAGE_MESSAGES: RendererUsageMessages = Object.freeze({
   usage: "用量",
-  account: "账号",
   context: "上下文",
   recordedCredits: "已记录消耗",
-  latestCacheHit: "缓存命中率",
+  latestCacheHit: "最近缓存命中（CH）",
   sessionCacheHit: "平均缓存命中",
   outputSpeed: "输出速度（TPS）",
   averageOutputSpeed: "平均输出速度（TPS）",
@@ -252,62 +249,6 @@ export function formatRendererPlanWindow(
   return reset.length > 0 ? `${percent} · ${reset}` : percent;
 }
 
-export type RendererUsageCompactMode = "default" | "context";
-
-/**
- * Compact composer summary. `context` prefers native window occupancy
- * (`35.8% / 256k`) when the snapshot has a context window; cache hit and cost
- * stay in the popover.
- */
-export function rendererUsageCompactParts(
-  usage: ThreadUsageSnapshot | null,
-  locale: RendererSettingsLocale = "en",
-  mode: RendererUsageCompactMode = "default",
-): string[] {
-  const messages = rendererUsageMessages(locale);
-  const hasContext =
-    usage?.contextUsedTokens !== undefined &&
-    usage.contextWindowTokens !== undefined &&
-    usage.contextWindowTokens > 0;
-  if (mode === "context" && usage && hasContext) {
-    return [
-      formatRendererContextSummary(usage.contextUsedTokens ?? 0, usage.contextWindowTokens ?? 0),
-    ];
-  }
-  const parts = [
-    usage?.totalCredits !== undefined ? formatRendererCredits(usage.totalCredits) : null,
-    usage?.cacheHitRatePercent !== undefined
-      ? formatRendererCacheHitRate(usage.cacheHitRatePercent)
-      : null,
-    usage?.outputTokensPerSecond !== undefined
-      ? formatRendererTokenRate(usage.outputTokensPerSecond, locale)
-      : usage?.apiOutputTokensPerSecond !== undefined
-        ? `API ${formatRendererTokenRate(usage.apiOutputTokensPerSecond, locale)}`
-        : null,
-    usage?.totalCostUsd !== undefined
-      ? formatUsageCost({ ...usage, totalCostUsd: usage.totalCostUsd })
-      : null,
-  ].filter((value): value is string => value !== null);
-  if (usage?.contextUsagePercent !== undefined && parts.length === 0) parts.push(messages.usage);
-  if (parts.length === 0 && hasContext && usage?.contextWindowTokens !== undefined) {
-    parts.push(
-      formatRendererContextSummary(usage.contextUsedTokens ?? 0, usage.contextWindowTokens),
-    );
-  }
-  if (parts.length === 0 && usage?.totalTokens !== undefined) {
-    parts.push(`${formatRendererTokenCount(usage.totalTokens)} ${messages.tokensSummary}`);
-  }
-  if (
-    parts.length === 0 &&
-    (usage?.inputTokens !== undefined || usage?.outputTokens !== undefined)
-  ) {
-    parts.push(
-      `${formatRendererTokenCount((usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0))} ${messages.tokensSummary}`,
-    );
-  }
-  return parts;
-}
-
 /** Whether a snapshot contains anything useful for the left Usage popover. */
 export function rendererUsageHasDisplayData(usage: ThreadUsageSnapshot | null): boolean {
   return (
@@ -437,7 +378,6 @@ function renderDetails(
   usage: ThreadUsageSnapshot | null,
   messages: RendererUsageMessages,
   locale: RendererSettingsLocale,
-  accountName: string | null,
 ): void {
   popover.replaceChildren();
   const heading = document.createElement("div");
@@ -445,8 +385,6 @@ function renderDetails(
   heading.style.fontWeight = "600";
   heading.style.marginBottom = "6px";
   popover.append(heading);
-
-  if (accountName) addDetailRow(popover, messages.account, accountName);
 
   if (usage?.contextUsagePercent !== undefined) {
     addContextRow(
@@ -740,21 +678,60 @@ export function renderRendererUsageControl(
   control: RendererUsageControl,
   usage: ThreadUsageSnapshot | null,
   locale: RendererSettingsLocale = control.locale,
-  accountName: string | null = null,
-  compactMode: RendererUsageCompactMode = "default",
 ): boolean {
   control.locale = locale;
   const messages = rendererUsageMessages(locale);
   control.popover.setAttribute("aria-label", messages.threadUsageDetails);
-  const visible = rendererUsageHasDisplayData(usage) || Boolean(accountName);
+  const cacheHitRatePercent = usage?.cacheHitRatePercent;
+  const outputTokensPerSecond = usage?.outputTokensPerSecond;
+  const totalCostUsd = usage?.totalCostUsd;
+  const hasContext =
+    usage?.contextUsedTokens !== undefined && usage.contextWindowTokens !== undefined;
+  const hasTokenUsage =
+    usage?.totalTokens !== undefined ||
+    usage?.inputTokens !== undefined ||
+    usage?.cachedInputTokens !== undefined ||
+    usage?.cacheWriteInputTokens !== undefined ||
+    usage?.outputTokens !== undefined;
+  const visible = rendererUsageHasDisplayData(usage);
   control.root.style.display = visible ? "inline-flex" : "none";
   if (!visible) {
     closePopover(control);
     return false;
   }
 
-  const summary = rendererUsageCompactParts(usage, locale, compactMode);
+  const summary = [
+    usage?.totalCredits !== undefined ? formatRendererCredits(usage.totalCredits) : null,
+    cacheHitRatePercent !== undefined
+      ? `${messages.cacheHitSummary} ${formatRendererCacheHitRate(cacheHitRatePercent)}`
+      : null,
+    outputTokensPerSecond !== undefined
+      ? formatRendererTokenRate(outputTokensPerSecond, locale)
+      : usage?.apiOutputTokensPerSecond !== undefined
+        ? `API ${formatRendererTokenRate(usage.apiOutputTokensPerSecond, locale)}`
+        : null,
+    usage && totalCostUsd !== undefined ? formatUsageCost({ ...usage, totalCostUsd }) : null,
+  ].filter((value): value is string => value !== null);
   const contextPercent = usage?.contextUsagePercent;
+  if (contextPercent !== undefined && summary.length === 0) summary.push(messages.usage);
+  if (
+    summary.length === 0 &&
+    hasContext &&
+    usage?.contextWindowTokens !== undefined &&
+    usage.contextWindowTokens > 0
+  ) {
+    summary.push(
+      formatRendererContextSummary(usage.contextUsedTokens ?? 0, usage.contextWindowTokens),
+    );
+  }
+  if (summary.length === 0 && usage?.totalTokens !== undefined) {
+    summary.push(`${formatRendererTokenCount(usage.totalTokens)} ${messages.tokensSummary}`);
+  }
+  if (summary.length === 0 && hasTokenUsage) {
+    summary.push(
+      `${formatRendererTokenCount((usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0))} ${messages.tokensSummary}`,
+    );
+  }
   const compactSummary = summary.join(" · ") || messages.usage;
   const accessibleSummary = `${messages.threadUsage}: ${compactSummary}${
     contextPercent !== undefined ? `; ${messages.context} ${decimal(contextPercent, 1)}%` : ""
@@ -764,6 +741,6 @@ export function renderRendererUsageControl(
   control.trigger.setAttribute("aria-label", accessibleSummary);
   control.trigger.title = accessibleSummary;
   control.label.textContent = compactSummary;
-  renderDetails(control.popover, usage, messages, locale, accountName);
+  renderDetails(control.popover, usage, messages, locale);
   return true;
 }

@@ -1,4 +1,7 @@
-import type { HarnessDisplayEntries } from "@codexhost/shared-contracts";
+import {
+  DEFAULT_HARNESS_DISPLAY_ORDER,
+  type HarnessDisplayEntries,
+} from "@codexhost/shared-contracts";
 import type { ExternalRendererAgent, RendererAgent } from "./agent-selection-state.js";
 
 /** Display-only grouping; never affects installation or availability. */
@@ -21,7 +24,6 @@ export interface AgentGroupPreferenceStore {
     beforeAgent?: ExternalRendererAgent | null,
     catalog?: AgentDisplayCatalog,
   ): void;
-  reconcileOrder(entries: readonly AgentGroupEntry[], catalog?: AgentDisplayCatalog): void;
   resetToDefault(): void;
   subscribe(listener: () => void): () => void;
   legacyEntries(): HarnessDisplayEntries;
@@ -30,49 +32,10 @@ export interface AgentGroupPreferenceStore {
   setSyncStatus(status: AgentGroupSyncStatus): void;
   setWriter(writer: ((entries: HarnessDisplayEntries) => void) | null): void;
 }
-export function partitionAgentsByInstallStatus<T extends { agent: ExternalRendererAgent }>(
-  entries: readonly T[],
-  isInstalled: (agent: ExternalRendererAgent) => boolean,
-): T[] {
-  return [
-    ...entries.filter(({ agent }) => isInstalled(agent)),
-    ...entries.filter(({ agent }) => !isInstalled(agent)),
-  ];
-}
-
 export const AGENT_GROUP_PREFERENCE_STORAGE_KEY = "codexhost.agentGroupPreference.v1";
 
 // Display preference only: this list never registers or synthesizes plugins.
-const DEFAULT_AGENT_ORDER = [
-  "pi",
-  "claude-code",
-  "deepseek-harness",
-  "opencode",
-  "grok",
-  "omp",
-  "antigravity",
-  "kiro-cli",
-  "codebuddy",
-  "workbuddy",
-  "cursor-cli",
-  "hermes",
-  "muse",
-  "qoder",
-  "qoder-cn",
-  "kimi-code",
-  "zcode",
-];
-const defaultRank = new Map(DEFAULT_AGENT_ORDER.map((id, index) => [id, index]));
-export const DEFAULT_MAIN_EXTERNAL_AGENTS = [
-  "claude-code",
-  "grok",
-  "pi",
-  "hermes",
-  "opencode",
-] as const;
-export function defaultAgentGroupSection(agent: ExternalRendererAgent): AgentGroupSection {
-  return (DEFAULT_MAIN_EXTERNAL_AGENTS as readonly string[]).includes(agent) ? "main" : "more";
-}
+const defaultRank = new Map(DEFAULT_HARNESS_DISPLAY_ORDER.map((id, index) => [id, index]));
 function safeLocalStorage(): Storage | null {
   try {
     return typeof window !== "undefined" ? window.localStorage : null;
@@ -170,17 +133,13 @@ export function createAgentGroupPreferenceStore(
             entry.section === "auto"
               ? notInstalled?.has(entry.agent as ExternalRendererAgent)
                 ? "more"
-                : defaultAgentGroupSection(entry.agent)
+                : "main"
               : entry.section,
         }));
     },
     sectionOf(agent, notInstalled = false) {
       const section = entries.find((entry) => entry.agent === agent)?.section;
-      return section && section !== "auto"
-        ? section
-        : notInstalled
-          ? "more"
-          : defaultAgentGroupSection(agent);
+      return section && section !== "auto" ? section : notInstalled ? "more" : "main";
     },
     moveAgent(agent, section, beforeAgent = null, catalog) {
       if (agent === "codex") return;
@@ -192,16 +151,6 @@ export function createAgentGroupPreferenceStore(
       const moved = { agent, section };
       if (index >= 0) next.splice(index, 0, moved);
       else next.push(moved);
-      commit(next);
-    },
-    reconcileOrder(requested, catalog) {
-      const requestedAgents = new Set(requested.map(({ agent }) => agent));
-      const next = normalize([
-        ...requested,
-        ...withDefaults(catalog).filter(({ agent }) => !requestedAgents.has(agent)),
-      ]);
-      if (JSON.stringify(next) === JSON.stringify(entries)) return;
-      entries = next;
       commit(next);
     },
     resetToDefault() {

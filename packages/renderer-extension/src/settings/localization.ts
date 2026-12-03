@@ -230,11 +230,6 @@ export interface RendererSettingsMessages {
   readonly connectionLongContextOn: string;
   readonly connectionLongContextOff: string;
   readonly connectionLongContextModelsLabel: string;
-  readonly connectionInstallDescription: string;
-  readonly connectionOpenInstallation: string;
-  readonly connectionInstallCommand: string;
-  readonly connectionCopyPrompt: string;
-  readonly connectionInstallPrompt: string;
   readonly connectionInstallRunning: string;
   readonly harnessVersion: HarnessVersionMessages;
   readonly harnessVersionTitle: string;
@@ -537,8 +532,8 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   connectionRemoteHost: "Remote Host",
   connectionActiveHost: "Current",
   connectionReason: "Reason",
-  connectionRefresh: "Scan environment",
-  connectionRefreshing: "Scanning...",
+  connectionRefresh: "Run connection diagnostics",
+  connectionRefreshing: "Running diagnostics...",
   connectionViewError: "View error",
   connectionCopyDetails: "Copy diagnostics",
   connectionCopied: "Copied",
@@ -585,7 +580,6 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   launchPathSaveError:
     "Could not save. Enter an existing absolute installation folder on this Host and check configuration permissions.",
   connectionOfficialWebsite: "Visit official website",
-  connectionOpenInstallation: "Open official installation page",
   connectionOpenHarnessWeb: "Open DeepSeek Harness Web",
   connectionDeepSeekTestedVersions:
     "Supported DSH versions: 0.1.7-rc.1, 0.1.7-rc.2, 0.2.0-rc.1, 0.2.0-rc.2, 0.2.1-rc.1, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.4, 0.2.1-rc.5, 0.2.2-rc.1 and 0.2.2-rc.2. Versions newer than 0.2.2-rc.2 can be tried, but compatibility may be limited; versions older than 0.1.7-rc.1 must be upgraded first.",
@@ -595,12 +589,6 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
     "On: Claude models use a 1M context window. Claude CLI uses that larger window locally.",
   connectionLongContextOff: "Off: Claude models use the 200k window.",
   connectionLongContextModelsLabel: "Models:",
-  connectionInstallDescription:
-    "This Harness was not detected. Copy the official install command, copy an install prompt for another Agent, or open the official installation page. After installing, return here and run the check again.",
-  connectionInstallCommand: "Install command",
-  connectionCopyPrompt: "Copy prompt",
-  connectionInstallPrompt:
-    "Please install {name} (CLI command: {binary}) on this machine.\n\nUse the official install method and run:\n{command}\n\nOfficial installation page: {url}\n\nAfter installation, verify that `{binary}` is available in the terminal and report the result.",
   connectionInstallRunning:
     "Installing on the selected Host. You can leave this page; login or setup may still be required afterward.",
   harnessVersion: harnessVersionEnglish,
@@ -873,7 +861,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   sessionImportPageSize: "每页:",
   sessionImportPrevious: "上一页",
   sessionImportNext: "下一页",
-  sessionImportPageSummary: "第 {page} / {pages} 页 · 共 {total} 条",
+  sessionImportPageSummary: "共 {total} 条 / {from}-{to}",
   sessionImportLoadFailed: "无法读取当前 Host 上的会话，请检查目录访问权限或重复的会话 ID 后重试。",
   sessionImportFailed: "无法导入该会话。",
   sessionImportUntitled: "未命名会话",
@@ -943,8 +931,8 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   connectionRemoteHost: "远程 Host",
   connectionActiveHost: "当前",
   connectionReason: "原因",
-  connectionRefresh: "扫描环境",
-  connectionRefreshing: "正在扫描...",
+  connectionRefresh: "重新诊断连接",
+  connectionRefreshing: "正在诊断...",
   connectionViewError: "查看错误",
   connectionCopyDetails: "复制诊断信息",
   connectionCopied: "已复制",
@@ -986,7 +974,6 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   launchPathLoadError: "无法读取启动设置。保存安装目录或恢复自动发现即可替换。",
   launchPathSaveError: "保存失败。请填写此 Host 上实际存在的安装目录绝对路径，并确认配置目录可写。",
   connectionOfficialWebsite: "访问官网",
-  connectionOpenInstallation: "前往官方安装页面",
   connectionOpenHarnessWeb: "打开 DeepSeek Harness Web",
   connectionDeepSeekTestedVersions:
     "支持 DSH 版本：0.1.7-rc.1、0.1.7-rc.2、0.2.0-rc.1、0.2.0-rc.2、0.2.1-rc.1、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.4、0.2.1-rc.5、0.2.2-rc.1 和 0.2.2-rc.2。高于 0.2.2-rc.2 的版本可以尝试连接，但适配度可能有限；低于 0.1.7-rc.1 的版本需要先升级。",
@@ -996,12 +983,6 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
     "开启后: Claude 模型使用 1M 上下文。Claude CLI 会在本地按这个更大的窗口工作。",
   connectionLongContextOff: "关闭后: Claude 模型将使用 200k 窗口。",
   connectionLongContextModelsLabel: "适配模型:",
-  connectionInstallDescription:
-    "尚未检测到该 Harness。可以复制官方安装命令、复制安装 Prompt 交给其他 Agent 执行，或前往官方安装页面。安装完成后请返回此页面重新检查。",
-  connectionInstallCommand: "安装命令",
-  connectionCopyPrompt: "复制 Prompt",
-  connectionInstallPrompt:
-    "请帮我在本机安装 {name}（CLI 命令：{binary}）。\n\n请按官方安装方式执行以下命令，并处理 PATH、权限和依赖问题：\n{command}\n\n官方安装页面：{url}\n\n安装完成后请验证 `{binary}` 可以在终端中运行，并告诉我结果。",
   connectionInstallRunning: "正在所选 Host 上安装，离开页面不会中断。安装后可能仍需登录或配置。",
   harnessVersion: harnessVersionChinese,
   harnessVersionTitle: "Harness CLI 版本",

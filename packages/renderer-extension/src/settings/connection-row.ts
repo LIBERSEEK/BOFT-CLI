@@ -183,22 +183,8 @@ export function createConnectionRowView(
   let currentItem: ConnectionListItem | null = null;
   let currentSelect: () => void = () => undefined;
   let currentGroup: ConnectionRowGroupController | null = null;
-  let dragArmed = false;
 
-  handle?.addEventListener("pointerdown", (event) => {
-    if ((event as PointerEvent).button !== 0 || currentGroup?.disabled) return;
-    dragArmed = true;
-    row.draggable = true;
-  });
-  row.addEventListener("pointerup", () => {
-    dragArmed = false;
-    row.draggable = false;
-  });
-  row.addEventListener("pointercancel", () => {
-    dragArmed = false;
-    row.draggable = false;
-  });
-
+  let installButton: HTMLButtonElement | null = null;
   let viewErrorButton: HTMLButtonElement | null = null;
   let versionAvailableBadge: HTMLElement | null = null;
   let updateButton: HTMLButtonElement | null = null;
@@ -217,21 +203,11 @@ export function createConnectionRowView(
     currentSelect();
   });
   if (groupable) {
-    row.addEventListener("dragstart", (event) => {
-      if (!dragArmed) {
-        event.preventDefault();
-        return;
-      }
-      currentGroup?.onDragStart(event);
-    });
+    row.addEventListener("dragstart", (event) => currentGroup?.onDragStart(event));
     row.addEventListener("dragover", (event) => currentGroup?.onDragOver(event));
     row.addEventListener("dragleave", (event) => currentGroup?.onDragLeave(event));
     row.addEventListener("drop", (event) => currentGroup?.onDrop(event));
-    row.addEventListener("dragend", (event) => {
-      dragArmed = false;
-      row.draggable = false;
-      currentGroup?.onDragEnd(event);
-    });
+    row.addEventListener("dragend", (event) => currentGroup?.onDragEnd(event));
   }
 
   const setSelected = (selected: boolean): void => {
@@ -335,9 +311,8 @@ export function createConnectionRowView(
           updateButton = button;
         }
         updateButton.disabled = version.updating;
-        const updateTitle = `${messages.harnessVersionUpdate}: ${item.name}\n${messages.harnessVersionCurrent}: ${version.state.currentVersion ?? "—"}\n${messages.harnessVersionLatest}: ${harnessVersionLabel(version.state, messages.harnessVersion)}`;
-        if (updateButton.title !== updateTitle) {
-          updateButton.title = updateTitle;
+        if (updateButton.title !== messages.harnessVersionUpdate) {
+          updateButton.title = messages.harnessVersionUpdate;
         }
         const updateAriaLabel = `${messages.harnessVersionUpdate}: ${item.name}`;
         if (updateButton.getAttribute("aria-label") !== updateAriaLabel) {
@@ -377,10 +352,7 @@ export function createConnectionRowView(
       reconcileElementChildren(action, nextActions);
 
       if (group) {
-        if (group.disabled) {
-          dragArmed = false;
-          row.draggable = false;
-        }
+        row.draggable = !group.disabled;
         if (row.dataset.connectionGroupSection !== group.section) {
           row.dataset.connectionGroupSection = group.section;
         }

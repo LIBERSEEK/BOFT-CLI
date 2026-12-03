@@ -8,11 +8,6 @@ declare module "*.svg" {
   export default dataUrl;
 }
 
-declare module "*.mp4" {
-  const dataUrl: string;
-  export default dataUrl;
-}
-
 declare module "*.svg?raw" {
   const svgText: string;
   export default svgText;

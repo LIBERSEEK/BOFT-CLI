@@ -1,3 +1,5 @@
+import { hostThreadIdSchema } from "@codexhost/shared-contracts";
+
 import {
   createSubagentThreadModelResolver,
   createSubagentThreadStatusResolver,
@@ -10,11 +12,11 @@ import {
   type SubagentThreadStatus,
   type SubagentThreadStatusResolver,
 } from "./renderer-subagent-thread-model.js";
+import type { RendererModelClient } from "./renderer-model-client.js";
 
 export { isParentComposerModelLabel };
 
 export const SUBAGENT_ROW_META_ATTRIBUTE = "data-codexhost-subagent-meta";
-export const SUBAGENT_ROW_COPY_ATTRIBUTE = "data-codexhost-subagent-copy";
 export const SUBAGENT_ITEM_BUTTON_SELECTOR = 'button[data-slot="thread-summary-panel-item-button"]';
 export const SUBAGENT_ITEM_LABEL_SELECTOR = '[data-slot="thread-summary-panel-item-label"]';
 
@@ -445,11 +447,6 @@ export function subagentRowMetaFromElement(element: HTMLElement): SubagentRowMet
   return found;
 }
 
-function findNameNode(element: HTMLElement): HTMLElement | null {
-  const label = element.querySelector<HTMLElement>(SUBAGENT_ITEM_LABEL_SELECTOR);
-  return label ?? element;
-}
-
 function createMetaNode(ownerDocument: Document): HTMLElement {
   const meta = ownerDocument.createElement("span");
   meta.setAttribute(SUBAGENT_ROW_META_ATTRIBUTE, "true");
@@ -462,33 +459,6 @@ function createMetaNode(ownerDocument: Document): HTMLElement {
   return meta;
 }
 
-function ensureColumnCopy(nameNode: HTMLElement): { copy: HTMLElement; meta: HTMLElement } {
-  const parent = nameNode.parentElement;
-  if (parent?.getAttribute(SUBAGENT_ROW_COPY_ATTRIBUTE) === "true") {
-    const existing = parent.querySelector<HTMLElement>(`[${SUBAGENT_ROW_META_ATTRIBUTE}]`);
-    if (existing) return { copy: parent, meta: existing };
-    const meta = createMetaNode(nameNode.ownerDocument);
-    parent.append(meta);
-    return { copy: parent, meta };
-  }
-  const copy = nameNode.ownerDocument.createElement("span");
-  copy.setAttribute(SUBAGENT_ROW_COPY_ATTRIBUTE, "true");
-  copy.style.display = "flex";
-  copy.style.flexDirection = "column";
-  copy.style.alignItems = "flex-start";
-  copy.style.justifyContent = "center";
-  copy.style.minWidth = "0";
-  copy.style.flex = "1";
-  copy.style.overflow = "hidden";
-  nameNode.style.maxWidth = "100%";
-  nameNode.style.minWidth = "0";
-  nameNode.replaceWith(copy);
-  copy.append(nameNode);
-  const meta = createMetaNode(nameNode.ownerDocument);
-  copy.append(meta);
-  return { copy, meta };
-}
-
 export function decorateSubagentRow(
   element: HTMLElement,
   resolver?: SubagentThreadModelResolver,
@@ -497,21 +467,25 @@ export function decorateSubagentRow(
   const label = element.querySelector<HTMLElement>(SUBAGENT_ITEM_LABEL_SELECTOR);
   const harvested =
     subagentRowMetaFromElement(element) ?? (label ? subagentRowMetaFromElement(label) : null);
-  if (!harvested) return false;
-  const row = resolveSubagentRow(harvested, resolver, statusResolver);
-  const text = formatSubagentRowMeta(row);
-  const nameNode = findNameNode(element);
-  if (!nameNode || !text) {
-    element.querySelector(`[${SUBAGENT_ROW_META_ATTRIBUTE}]`)?.remove();
+  const existing = element.querySelector<HTMLElement>(`[${SUBAGENT_ROW_META_ATTRIBUTE}]`);
+  const text =
+    harvested && formatSubagentRowMeta(resolveSubagentRow(harvested, resolver, statusResolver));
+  if (!text) {
+    existing?.remove();
     return false;
   }
-  const { meta } = ensureColumnCopy(nameNode);
+  const meta = existing ?? createMetaNode(element.ownerDocument);
   if (meta.textContent !== text) meta.textContent = text;
+  if (!existing) {
+    if (label) label.after(meta);
+    else element.append(meta);
+  }
   return true;
 }
 
 export function decorateSubagentRows(
   root: ParentNode,
+  isExternal: (threadId: string) => boolean,
   resolver?: SubagentThreadModelResolver,
   statusResolver?: SubagentThreadStatusResolver,
 ): number {
@@ -520,6 +494,12 @@ export function decorateSubagentRows(
   let decorated = 0;
   for (const element of buttons) {
     if (!isHtmlElement(element)) continue;
+    const label = element.querySelector<HTMLElement>(SUBAGENT_ITEM_LABEL_SELECTOR);
+    const row = subagentRowMetaFromElement(element) ?? (label && subagentRowMetaFromElement(label));
+    if (!row?.conversationId || !isExternal(row.conversationId)) {
+      element.querySelector(`[${SUBAGENT_ROW_META_ATTRIBUTE}]`)?.remove();
+      continue;
+    }
     if (decorateSubagentRow(element, resolver, statusResolver)) decorated += 1;
   }
   return decorated;
@@ -527,20 +507,22 @@ export function decorateSubagentRows(
 
 function isOwnMetaMutation(mutations: MutationRecord[]): boolean {
   return mutations.every((mutation) => {
-    const nodes = [...mutation.addedNodes, ...mutation.removedNodes, mutation.target];
+    const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
+    if (nodes.length === 0) nodes.push(mutation.target);
     return nodes.every((node) => {
       if (!isDomElement(node)) return mutation.type === "characterData";
       return (
         node.getAttribute?.(SUBAGENT_ROW_META_ATTRIBUTE) === "true" ||
-        node.getAttribute?.(SUBAGENT_ROW_COPY_ATTRIBUTE) === "true" ||
-        Boolean(node.closest?.(`[${SUBAGENT_ROW_META_ATTRIBUTE}]`)) ||
-        Boolean(node.closest?.(`[${SUBAGENT_ROW_COPY_ATTRIBUTE}]`))
+        Boolean(node.closest?.(`[${SUBAGENT_ROW_META_ATTRIBUTE}]`))
       );
     });
   });
 }
 
-export function installRendererSubagentRowMeta(root?: ParentNode): {
+export function installRendererSubagentRowMeta(
+  root: ParentNode,
+  getClient: () => Pick<RendererModelClient, "inspectThread"> | null,
+): {
   refresh(): void;
   dispose(): void;
 } {
@@ -550,7 +532,7 @@ export function installRendererSubagentRowMeta(root?: ParentNode): {
   if (
     !owner ||
     typeof MutationObserver === "undefined" ||
-    typeof Element === "undefined" ||
+    typeof HTMLElement === "undefined" ||
     typeof document === "undefined"
   ) {
     return { refresh() {}, dispose() {} };
@@ -559,12 +541,47 @@ export function installRendererSubagentRowMeta(root?: ParentNode): {
   let scanScheduled = false;
   let mutating = false;
   let debounce: ReturnType<typeof setTimeout> | undefined;
+  const ownership = new Map<string, boolean>();
+  const pending = new Set<string>();
+  let client: ReturnType<typeof getClient>;
   const scan = (): void => {
     scanScheduled = false;
     if (disposed) return;
     mutating = true;
     try {
-      decorateSubagentRows(owner, resolver, statusResolver);
+      const nextClient = getClient();
+      if (client !== nextClient) {
+        ownership.clear();
+        pending.clear();
+        client = nextClient;
+      }
+      decorateSubagentRows(
+        owner,
+        (threadId) => {
+          if (!nextClient) return false;
+          const id = hostThreadIdSchema.safeParse(threadId);
+          if (!id.success) return false;
+          const known = ownership.get(threadId);
+          if (known !== undefined) return known;
+          if (!pending.has(threadId)) {
+            pending.add(threadId);
+            void nextClient.inspectThread({ threadId: id.data }).then(
+              (inspection) => {
+                if (disposed || client !== nextClient) return;
+                pending.delete(threadId);
+                ownership.set(threadId, inspection.owner === "external");
+                schedule();
+              },
+              () => {
+                if (client === nextClient) pending.delete(threadId);
+              },
+            );
+          }
+          return false;
+        },
+        resolver,
+        statusResolver,
+      );
     } finally {
       mutating = false;
     }
@@ -606,11 +623,6 @@ export function installRendererSubagentRowMeta(root?: ParentNode): {
       resolver.dispose();
       statusResolver.dispose();
       if (isDomElement(owner) || (typeof Document !== "undefined" && owner instanceof Document)) {
-        for (const copy of owner.querySelectorAll(`[${SUBAGENT_ROW_COPY_ATTRIBUTE}]`)) {
-          const label = copy.querySelector(SUBAGENT_ITEM_LABEL_SELECTOR);
-          if (label && copy.parentElement) copy.replaceWith(label);
-          else copy.remove();
-        }
         for (const meta of owner.querySelectorAll(`[${SUBAGENT_ROW_META_ATTRIBUTE}]`)) {
           meta.remove();
         }

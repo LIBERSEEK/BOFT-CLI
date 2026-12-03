@@ -24,12 +24,10 @@ vi.mock("../../src/settings/icons.js", () => ({
   isRendererSettingsIconName: () => true,
 }));
 
-vi.mock("../../src/assets/logo-animated.mp4", () => ({
-  default: "data:video/mp4;base64,AAAA",
-}));
-
 import { createAgentGroupPreferenceStore } from "../../src/agent-group-preference.js";
 import { CLAUDE_LONG_CONTEXT_MODELS } from "../../src/settings/claude-long-context-control.js";
+import type { CodexSshConnection } from "../../src/codex-ssh-adapter.js";
+import type { RemoteConnectionsControl } from "../../src/remote-connections-control.js";
 import { RendererSettingsPageScope } from "../../src/settings/core.js";
 import {
   createConnectionsSettingsPage,
@@ -1516,12 +1514,23 @@ describe("Renderer Connections page", () => {
     expect(installation.mock.calls).toEqual(
       ["pi", "claude-code", "kiro-cli", "grok", "omp"].map((agent) => ["local", agent, "check"]),
     );
-    // BOFT shows the update action as an icon; version details stay in its tooltip and inspector.
-    const piUpdate = updateButton("pi");
-    expect(piUpdate?.title).toBe("Update: pi\nCurrent version: 1.0.0\nLatest version: 1.1.0");
-    expect(piUpdate?.getAttribute("aria-label")).toBe("Update: pi");
-    expect(visibleText(row("pi"))).not.toContain("1.1.0");
-    expect(visibleText(row("kiro-cli"))).not.toContain("1.1.0");
+    for (const agent of ["pi", "kiro-cli"]) {
+      const action = descendants(row(agent)).find(
+        ({ className }) => className === "settings-connection-row__action",
+      );
+      assert(action);
+      const hint = action.children.find(
+        (child) => (child as FakeElement).className === "settings-connection-version-available",
+      ) as FakeElement | undefined;
+      expect(hint?.textContent).toBe("Update available");
+      expect(hint?.title).toBe("Current version: 1.0.0\nLatest version: 1.1.0");
+      expect(visibleText(row(agent))).not.toContain("1.1.0");
+      if (agent === "pi") {
+        expect(action.children.indexOf(updateButton(agent))).toBe(
+          action.children.indexOf(hint) + 1,
+        );
+      }
+    }
     for (const agent of ["claude-code", "kiro-cli", "grok", "omp"]) {
       expect(updateButton(agent)).toBeUndefined();
     }
@@ -1532,7 +1541,7 @@ describe("Renderer Connections page", () => {
     assert(update);
     update.dispatch("click", { stopPropagation() {} });
     update.dispatch("click", { stopPropagation() {} });
-    await vi.waitFor(() => expect(updateButton("pi")?.disabled).toBe(true));
+    await vi.waitFor(() => expect(visibleText(row("pi"))).toContain("Updating"));
     expect(installation.mock.calls.filter(([, , action]) => action === "update")).toEqual([
       ["local", "pi", "update"],
     ]);
@@ -1647,12 +1656,7 @@ describe("Renderer Connections page", () => {
     });
     await vi.waitFor(() => expect(installation).toHaveBeenCalledWith("local", "pi", "check"));
     expect(installation).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => {
-      const update = descendants(content).find(
-        (element) => element.dataset.connectionAction === "update",
-      );
-      expect(update?.title).toContain("Latest version: 1.1.0");
-    });
+    await vi.waitFor(() => expect(visibleText(content)).toContain("Update available"));
     const row = descendants(content).find((element) => element.dataset.connectionItem === "pi");
     if (!row) throw new Error("Expected Pi row");
     row.dispatch("click", { target: null });
@@ -1775,7 +1779,7 @@ describe("Renderer Connections page", () => {
       }
       if (agent === "workbuddy") {
         expect(visibleText(panel)).toContain("请下载并安装 WorkBuddy 桌面应用。");
-        expect(visibleNotesText(panel)).toContain("下载与安装指南");
+        expect(visibleText(panel)).not.toContain("下载与安装指南");
       }
       if (agent === "zcode") expect(visibleText(panel)).toContain("请安装 ZCode Desktop");
       expect(
@@ -2044,7 +2048,7 @@ describe("Renderer Connections page", () => {
     },
   );
 
-  it.each(["workbuddy"] as const)(
+  it.each(["workbuddy", "zcode"] as const)(
     "edits %s launch settings in the local right-side inspector",
     async (agent) => {
       const messages = rendererSettingsMessages("zh-CN");
@@ -2466,11 +2470,11 @@ describe("Renderer Connections page", () => {
     if (!refresh) throw new Error("Connection refresh button is not rendered");
     refresh.dispatch("click");
     expect(refresh.disabled).toBe(true);
-    expect(visibleNotesText(refresh)).toContain("正在扫描...");
+    expect(visibleNotesText(refresh)).toContain("正在诊断...");
     expect(diagnostics.refresh).toHaveBeenCalledWith(undefined, "retry");
     refreshRequest.resolve(undefined);
     await vi.waitFor(() => expect(refresh.disabled).toBe(false));
-    expect(visibleNotesText(refresh)).toContain("扫描环境");
+    expect(visibleNotesText(refresh)).toContain("重新诊断连接");
 
     const dshRow = descendants(content).find(
       ({ dataset }) => dataset.connectionItem === "deepseek-harness",
@@ -2506,195 +2510,6 @@ describe("Renderer Connections page", () => {
     );
     expect(selectedRemoteTab).toBeDefined();
     expect(selectedRemoteTab?.getAttribute("aria-selected")).toBe("true");
-
-    cleanup?.();
-  });
-
-  it("lists installed Agents before uninstalled ones even when preference order mixes them", () => {
-    const storage = {
-      data: new Map<string, string>(),
-      getItem(key: string) {
-        return this.data.get(key) ?? null;
-      },
-      setItem(key: string, value: string) {
-        this.data.set(key, value);
-      },
-      removeItem(key: string) {
-        this.data.delete(key);
-      },
-      clear() {
-        this.data.clear();
-      },
-      key() {
-        return null;
-      },
-      get length() {
-        return this.data.size;
-      },
-    } satisfies Storage;
-    const groupPreference = createAgentGroupPreferenceStore(storage);
-    // Confirmed preference has the uninstalled Agent first in Main.
-    groupPreference.replace([
-      { agent: "deepseek-harness", section: "main" },
-      { agent: "pi", section: "main" },
-    ]);
-
-    const diagnostics: RendererConnectionDiagnostics = {
-      snapshot: vi.fn((): RendererConnectionSnapshot => ({
-        adapter: {
-          state: "ready",
-          reason: "ready",
-          modelUpdates: 1,
-          hook: "request-bridge",
-        },
-        hosts: [
-          {
-            hostId: "local",
-            active: true,
-            agents: [
-              { agent: "deepseek-harness", availability: "notInstalled", error: null },
-              { agent: "pi", availability: "ready", error: null },
-            ],
-          },
-        ],
-      })),
-      refresh: vi.fn(async () => undefined),
-      subscribe: vi.fn(() => () => undefined),
-    };
-    const page = createConnectionsSettingsPage(
-      rendererSettingsMessages("zh-CN"),
-      () => diagnostics,
-      groupPreference,
-    );
-    const document = new FakeDocument();
-    const content = document.createElement("main");
-    const scope = new RendererSettingsPageScope();
-    const cleanup = page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-
-    const agentRows = descendants(content).filter(
-      (candidate) =>
-        candidate.dataset.connectionItem === "pi" ||
-        candidate.dataset.connectionItem === "deepseek-harness",
-    );
-    expect(agentRows.map((row) => row.dataset.connectionItem)).toEqual(["pi", "deepseek-harness"]);
-    expect(
-      groupPreference
-        .list()
-        .filter((entry) => entry.agent === "pi" || entry.agent === "deepseek-harness")
-        .map((entry) => entry.agent),
-    ).toEqual(["pi", "deepseek-harness"]);
-
-    cleanup?.();
-  });
-
-  it("can move an Agent from More back to Main even when Main has no same-install peer", () => {
-    const storage = {
-      data: new Map<string, string>(),
-      getItem(key: string) {
-        return this.data.get(key) ?? null;
-      },
-      setItem(key: string, value: string) {
-        this.data.set(key, value);
-      },
-      removeItem(key: string) {
-        this.data.delete(key);
-      },
-      clear() {
-        this.data.clear();
-      },
-      key() {
-        return null;
-      },
-      get length() {
-        return this.data.size;
-      },
-    } satisfies Storage;
-    const groupPreference = createAgentGroupPreferenceStore(storage);
-    groupPreference.setWriter((entries) => {
-      groupPreference.replace(entries);
-    });
-    groupPreference.setSyncStatus("ready");
-    // Uninstalled Agent alone in More; Main only has an installed peer.
-    groupPreference.moveAgent("pi", "main", null);
-    groupPreference.moveAgent("deepseek-harness", "more", null);
-
-    const diagnostics: RendererConnectionDiagnostics = {
-      snapshot: vi.fn((): RendererConnectionSnapshot => ({
-        adapter: {
-          state: "ready",
-          reason: "ready",
-          modelUpdates: 0,
-          hook: "request-bridge",
-        },
-        hosts: [
-          {
-            hostId: "local",
-            active: true,
-            agents: [
-              { agent: "pi", availability: "ready", error: null },
-              { agent: "deepseek-harness", availability: "notInstalled", error: null },
-            ],
-          },
-        ],
-      })),
-      refresh: vi.fn(async () => undefined),
-      subscribe: vi.fn(() => () => undefined),
-    };
-    const page = createConnectionsSettingsPage(
-      rendererSettingsMessages("zh-CN"),
-      () => diagnostics,
-      groupPreference,
-    );
-    const document = new FakeDocument();
-    const content = document.createElement("main");
-    const scope = new RendererSettingsPageScope();
-    createRendererSettingsIcon.mockClear();
-    const cleanup = page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-
-    expect(groupPreference.sectionOf("deepseek-harness")).toBe("more");
-
-    expect(createRendererSettingsIcon).toHaveBeenCalledWith("chevron-down", 15);
-    expect(createRendererSettingsIcon).toHaveBeenCalledWith("chevron-up", 15);
-
-    const installedRow = descendants(content).find(
-      ({ dataset }) => dataset.connectionItem === "pi",
-    );
-    assert(installedRow);
-    expect(installedRow.draggable).toBe(false);
-    const handle = descendants(installedRow).find(({ className }) =>
-      className.split(" ").includes("settings-connection-row__handle"),
-    );
-    assert(handle);
-    const dragEvent = {
-      preventDefault() {},
-      stopPropagation() {},
-      dataTransfer: { setData() {}, effectAllowed: "move" },
-    };
-    installedRow.dispatch("dragstart", dragEvent);
-    expect(installedRow.dataset.connectionDragging).not.toBe("true");
-    handle.dispatch("pointerdown", { button: 0 });
-    expect(installedRow.draggable).toBe(true);
-    installedRow.dispatch("pointerup");
-    expect(installedRow.draggable).toBe(false);
-    handle.dispatch("pointerdown", { button: 0 });
-    installedRow.dispatch("dragstart", dragEvent);
-    expect(installedRow.dataset.connectionDragging).toBe("true");
-
-    const divider = elementWithClass(content, "settings-connection-group-divider");
-    divider.dispatch("dragover", dragEvent);
-    // Simulate the More→Main path exposed by dropping on the divider.
-    groupPreference.moveAgent("deepseek-harness", "main", "pi");
-    // After moving ahead of installed `pi`, reconcile on next render keeps buckets:
-    // installed first, then uninstalled — but section must be main.
-    expect(groupPreference.sectionOf("deepseek-harness")).toBe("main");
 
     cleanup?.();
   });
@@ -2856,8 +2671,8 @@ describe("Renderer Connections page", () => {
     );
     const input = descendants(longContextSwitch).find((element) => element.tagName === "input");
     if (!input) throw new Error("Expected 1M switch");
-    expect(input.checked).toBe(true);
-    expect(input.getAttribute("aria-checked")).toBe("true");
+    expect(input.checked).toBe(false);
+    expect(input.getAttribute("aria-checked")).toBe("false");
     expect(input.getAttribute("role")).toBe("switch");
     const tooltip = descendants(longContextSwitch).find(
       (element) => element.getAttribute("role") === "tooltip",
@@ -2946,6 +2761,91 @@ describe("Renderer Connections page", () => {
 });
 
 describe("Agents page diagnostics and updates", () => {
+  it.each(["loaded", "failed", "unmounted"] as const)(
+    "uses configured remote Host names without changing IDs (%s)",
+    async (result) => {
+      const hostId = "remote-ssh-codex-managed:8185b421-eeec-4f3b-bca7-21ea95341381";
+      const request = Promise.withResolvers<CodexSshConnection[]>();
+      const control: RemoteConnectionsControl = {
+        ssh: {
+          list: vi.fn(() => request.promise),
+          save: vi.fn(),
+          remove: vi.fn(),
+          connect: vi.fn(),
+          state: vi.fn(),
+        },
+        setup: vi.fn(),
+        runtime: vi.fn(),
+        update: vi.fn(),
+      };
+      const diagnostics: RendererConnectionDiagnostics = {
+        snapshot: () => ({
+          adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
+          hosts: ["local", hostId, "remote-ssh-discovered:legacy"].map((id) => ({
+            hostId: id,
+            active: id === hostId,
+            agents: [],
+          })),
+        }),
+        refresh: vi.fn(),
+        subscribe: () => () => undefined,
+      };
+      const page = createDefaultRendererSettingsPages(
+        rendererSettingsMessages("zh-CN"),
+        undefined,
+        () => diagnostics,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => control,
+      ).find(({ id }) => id === "connections");
+      assert(page);
+      const document = new FakeDocument();
+      const content = document.createElement("main");
+      const scope = new RendererSettingsPageScope();
+      const cleanup = page.mount({
+        content: content as unknown as HTMLElement,
+        signal: scope.signal,
+        runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+      });
+      expect(control.ssh.list).toHaveBeenCalledWith(scope.signal);
+      if (result === "unmounted") {
+        scope.dispose();
+        cleanup?.();
+      }
+      if (result === "failed") request.reject(new Error("Native connection list unavailable"));
+      else
+        request.resolve([
+          {
+            hostId,
+            displayName: "公司电脑",
+            source: "codex-managed",
+            sshHost: "user@office",
+            sshAlias: null,
+            sshPort: null,
+            identity: null,
+            autoConnect: true,
+          },
+        ]);
+      await request.promise.catch(() => undefined);
+      const tabs = descendants(content).filter(({ dataset }) => dataset.connectionHostTab);
+      expect(tabs.map(({ textContent }) => textContent)).toEqual([
+        "本地",
+        result === "loaded" ? "公司电脑" : hostId.split(":")[1],
+        "legacy",
+      ]);
+      const remoteTab = tabs.find(({ dataset }) => dataset.connectionHostTab === hostId);
+      assert(remoteTab);
+      expect(remoteTab.getAttribute("aria-selected")).toBe("true");
+      expect(remoteTab.title).toContain(remoteTab.textContent);
+      if (result !== "unmounted") {
+        cleanup?.();
+        scope.dispose();
+      }
+    },
+  );
+
   it("shows desktop integration without a Host and updates its status after an environment scan", async () => {
     const refreshRequest = deferred<undefined>();
     let adapter: RendererConnectionSnapshot["adapter"] = {
@@ -2992,10 +2892,10 @@ describe("Agents page diagnostics and updates", () => {
     if (!refresh) throw new Error("Environment scan button is not rendered");
     refresh.dispatch("click");
     expect(refresh.disabled).toBe(true);
-    expect(visibleNotesText(refresh)).toContain("正在扫描...");
+    expect(visibleNotesText(refresh)).toContain("正在诊断...");
     refreshRequest.resolve(undefined);
     await vi.waitFor(() => expect(refresh.disabled).toBe(false));
-    expect(visibleNotesText(refresh)).toContain("扫描环境");
+    expect(visibleNotesText(refresh)).toContain("重新诊断连接");
     expect(visibleText(section)).toContain("安装中");
 
     cleanup?.();
@@ -3777,48 +3677,6 @@ describe("Renderer Updates page", () => {
     scope.dispose();
   });
 
-  it("does not repeat a stale failed update error when already on the latest version", async () => {
-    const error = "macOS DMG does not contain BOFT.app";
-    const client = {
-      checkUpdate: vi.fn(async () => ({
-        ...updateCheck({ ...updateStatus("failed"), error }),
-        currentVersion: "1.2.3",
-        latestVersion: "1.2.3",
-        updateAvailable: false,
-      })),
-      startUpdate: vi.fn(),
-      readUpdateStatus: vi.fn(async () => ({ status: null })),
-    };
-    const page = createDefaultRendererSettingsPages(undefined, () => client).find(
-      ({ id }) => id === "updates",
-    );
-    if (!page) throw new Error("Updates page is not registered");
-
-    const document = new FakeDocument();
-    const content = document.createElement("main");
-    const scope = new RendererSettingsPageScope();
-    const cleanup = page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-
-    await vi.waitFor(() => {
-      const panel = elementWithClass(content, "settings-update-panel");
-      expect(visibleText(panel)).toContain("You are up to date.");
-      expect(visibleText(panel)).not.toContain(error);
-      expect(
-        descendants(panel).filter(({ className }) => className === "settings-update-error"),
-      ).toHaveLength(0);
-    });
-    expect(
-      visibleText(elementWithClass(content, "settings-update-manual-description")),
-    ).not.toContain("The automatic update did not complete");
-
-    cleanup?.();
-    scope.dispose();
-  });
-
   it("shows a failed update error once while the latest version is still available", async () => {
     const error = "macOS DMG does not contain BOFT.app";
     const client = {
@@ -4399,9 +4257,9 @@ describe("Renderer Updates page", () => {
       rel: "noopener noreferrer",
     });
     expect(aboutPage.children.at(-1)).toBe(brand);
-    const brandVideo = descendants(content).find(({ tagName }) => tagName === "video") as
+    const brandImage = descendants(content).find(({ tagName }) => tagName === "img") as
       (FakeElement & { src?: string }) | undefined;
-    expect(brandVideo?.src).toMatch(/^data:video\/mp4/);
+    expect(brandImage?.src).toContain("codexhost-brand-icon.png");
     expect(text.indexOf("是开源项目。")).toBeLessThan(text.indexOf("请给我们一个 Star"));
     expect(text.indexOf("请给我们一个 Star")).toBeLessThan(text.indexOf("LIBERSEEK"));
 
@@ -4501,8 +4359,8 @@ describe("Renderer Updates page", () => {
   it("offers the codexhost console on the About page when the Host can open it", async () => {
     const openConsole = vi
       .fn()
-      .mockRejectedValueOnce(new Error("port 26339 is used by another program"))
-      .mockResolvedValueOnce({ url: "http://127.0.0.1:26339/" });
+      .mockRejectedValueOnce(new Error("port 4399 is used by another program"))
+      .mockResolvedValueOnce({ url: "http://127.0.0.1:4399/" });
     const client = {
       checkUpdate: vi.fn(),
       startUpdate: vi.fn(),
@@ -4532,7 +4390,7 @@ describe("Renderer Updates page", () => {
     if (!button) throw new Error("console button is missing");
     button.dispatch("click");
     await vi.waitFor(() =>
-      expect(visibleText(content)).toContain("port 26339 is used by another program"),
+      expect(visibleText(content)).toContain("port 4399 is used by another program"),
     );
     button.dispatch("click");
     await vi.waitFor(() => expect(openConsole).toHaveBeenCalledTimes(2));

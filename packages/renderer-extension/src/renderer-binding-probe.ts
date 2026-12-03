@@ -107,9 +107,7 @@ import {
 import type { RendererModelClient } from "./renderer-model-client.js";
 import { RendererMethodUnavailableError } from "./renderer-request-sender.js";
 import { thinkingOptionsForModel } from "./renderer-model-picker.js";
-import { installRendererApprovalStyle } from "./renderer-approval-style.js";
 import { installRendererSubagentRowMeta } from "./renderer-subagent-row-meta.js";
-import { installRendererSummaryPanelGuard } from "./renderer-summary-panel-guard.js";
 import { readClaudePermissionModePreference } from "./renderer-permission-mode-preference.js";
 import { isPermissionModeControlReady } from "./renderer-permission-mode-picker.js";
 import {
@@ -121,7 +119,6 @@ import {
 } from "./renderer-new-thread-preference.js";
 import {
   installRendererSidebarAgentIcons,
-  installRendererSidebarExternalPinning,
   BrowserSidebarAgentIconDom,
   SIDEBAR_THREAD_ROW_SELECTOR,
 } from "./renderer-sidebar-agent-icons.js";
@@ -462,12 +459,12 @@ export function restoredThreadOwnership(inspection: ThreadInspection): RestoredT
   if (route) {
     if (route.harnessId !== inspection.harnessId)
       throw new Error("Thread plugin identity mismatch");
-    const model = inspection.effectiveModel ?? route.model;
+    const model = inspection.effectiveModel ?? route?.model;
     const thinkingOptionId =
       inspection.availableThinkingOptions !== undefined
         ? selectableThinkingOptionId(inspection)
-        : (inspection.effectiveThinkingOptionId ?? route.thinkingOptionId);
-    const permissionModeId = inspection.effectivePermissionModeId ?? route.permissionModeId;
+        : (inspection.effectiveThinkingOptionId ?? route?.thinkingOptionId);
+    const permissionModeId = inspection.effectivePermissionModeId ?? route?.permissionModeId;
     return {
       agent: inspection.harnessId,
       ...(model ? { model } : {}),
@@ -590,15 +587,6 @@ export function restoredThreadOwnership(inspection: ThreadInspection): RestoredT
       ...(permissionModeId ? { permissionModeId } : {}),
     };
   }
-  if (inspection.harnessId === "hermes") {
-    return {
-      agent: "hermes",
-      ...(inspection.effectiveModel ? { model: inspection.effectiveModel } : {}),
-      ...(inspection.effectivePermissionModeId
-        ? { permissionModeId: inspection.effectivePermissionModeId }
-        : {}),
-    };
-  }
   if (
     inspection.harnessId === "kiro-cli" ||
     inspection.harnessId === "codebuddy" ||
@@ -624,16 +612,16 @@ export function restoredThreadOwnership(inspection: ThreadInspection): RestoredT
       ...(permissionModeId ? { permissionModeId } : {}),
     };
   }
-  return restoredPluginRouteOwnership(inspection);
-}
-
-function isKnownExternalRendererAgent(value: string): value is ExternalRendererAgent {
-  return value !== "codex" && harnessIdSchema.safeParse(value).success;
-}
-
-function restoredPluginRouteOwnership(inspection: ThreadInspection): RestoredThreadOwnership {
-  if (inspection.owner !== "external") {
-    throw new Error("Thread owner is not a Renderer Agent");
+  if (inspection.harnessId === "hermes") {
+    // Hermes rides the shared harness-plugin route; effective configuration
+    // comes from the Thread inspection, not a Harness-specific codec.
+    return {
+      agent: "hermes",
+      ...(inspection.effectiveModel ? { model: inspection.effectiveModel } : {}),
+      ...(inspection.effectivePermissionModeId
+        ? { permissionModeId: inspection.effectivePermissionModeId }
+        : {}),
+    };
   }
   if (inspection.harnessId === "qoder" || inspection.harnessId === "qoder-cn") {
     const route = decodeHarnessPluginRoute(inspection.transportModelId);
@@ -653,35 +641,29 @@ function restoredPluginRouteOwnership(inspection: ThreadInspection): RestoredThr
       ...(permissionModeId ? { permissionModeId } : {}),
     };
   }
-  const agent = inspection.harnessId;
-  if (!isKnownExternalRendererAgent(agent)) {
-    throw new Error("Thread owner is not a Renderer Agent");
-  }
-  const transportSelection = decodeHarnessPluginRoute(inspection.transportModelId);
-  if (transportSelection && transportSelection.harnessId !== agent) {
-    throw new Error(`${agent} Thread reported an incompatible transport Model`);
-  }
   if (
-    !transportSelection &&
-    !inspection.effectiveModel &&
-    !inspection.effectivePermissionModeId &&
-    !selectableThinkingOptionId(inspection)
+    inspection.harnessId === "kimi-code" ||
+    inspection.harnessId === "zcode" ||
+    inspection.harnessId === "muse"
   ) {
-    throw new Error(`${agent} Thread reported an incompatible transport Model`);
+    const route = decodeHarnessPluginRoute(inspection.transportModelId);
+    if (!route || route.harnessId !== inspection.harnessId) {
+      throw new Error(`${inspection.harnessId} Thread reported an incompatible transport Model`);
+    }
+    const model = inspection.effectiveModel ?? route?.model;
+    const thinkingOptionId =
+      inspection.availableThinkingOptions !== undefined
+        ? selectableThinkingOptionId(inspection)
+        : (inspection.effectiveThinkingOptionId ?? route?.thinkingOptionId);
+    const permissionModeId = inspection.effectivePermissionModeId ?? route?.permissionModeId;
+    return {
+      agent: inspection.harnessId,
+      ...(model ? { model } : {}),
+      ...(thinkingOptionId ? { thinkingOptionId } : {}),
+      ...(permissionModeId ? { permissionModeId } : {}),
+    };
   }
-  const model = inspection.effectiveModel ?? transportSelection?.model;
-  const thinkingOptionId =
-    inspection.availableThinkingOptions !== undefined
-      ? selectableThinkingOptionId(inspection)
-      : (inspection.effectiveThinkingOptionId ?? transportSelection?.thinkingOptionId);
-  const permissionModeId =
-    inspection.effectivePermissionModeId ?? transportSelection?.permissionModeId;
-  return {
-    agent,
-    ...(model ? { model } : {}),
-    ...(thinkingOptionId ? { thinkingOptionId } : {}),
-    ...(permissionModeId ? { permissionModeId } : {}),
-  };
+  throw new Error("Thread owner is not a Renderer Agent");
 }
 
 export function isOwnershipSubmissionBlocked(status: ComposerOwnershipStatus): boolean {
@@ -909,9 +891,6 @@ export function installRendererBindingProbe(
   const existing = window.__codexhostRendererBindingProbeV1;
   if (existing) return existing;
 
-  const disposeApprovalStyle = installRendererApprovalStyle(document);
-  const subagentRowMeta = installRendererSubagentRowMeta();
-  const summaryPanelGuard = installRendererSummaryPanelGuard(document);
   const enabledAgents = [...new Set(options.enabledAgents ?? DEFAULT_RENDERER_AGENTS)];
   const controller = new DraftAgentController<Element>({
     enabledAgents,
@@ -1009,15 +988,6 @@ export function installRendererBindingProbe(
         : undefined;
     },
     getLocalAgent: localAgentForSidebarThread,
-  });
-  const stopSidebarExternalPinning = installRendererSidebarExternalPinning({
-    getClient: (hostId) => modelClientForHost(hostId),
-    reportError: (error) => {
-      console.error(
-        "codexhost External Thread pin update failed",
-        error instanceof Error ? error.message : String(error),
-      );
-    },
   });
   const stopSidebarClosures = observeRemoteSidebarClosures(
     window,
@@ -4146,6 +4116,11 @@ export function installRendererBindingProbe(
       (mounted) => isMountedComposer(mounted.composer) && mounted.control.root.isConnected,
     );
 
+  const subagentRowMeta = installRendererSubagentRowMeta(document, () => {
+    const hostId = activeModelHostId();
+    return hostId ? modelClientForHost(hostId) : null;
+  });
+
   const questions = installRendererQuestions(window, () => {
     const visible = connectedComposers().filter(
       (mounted) =>
@@ -4302,7 +4277,6 @@ export function installRendererBindingProbe(
       modelControl = nextModelControl ?? null;
       adapterStatus = status;
       subagentRowMeta.refresh();
-      summaryPanelGuard.refresh();
       widgets.refresh();
       treeRelay.reconnect();
       publishConnectionStatus();
@@ -4358,9 +4332,7 @@ export function installRendererBindingProbe(
     dispose() {
       if (disposed) return;
       disposed = true;
-      summaryPanelGuard.dispose();
       subagentRowMeta.dispose();
-      disposeApprovalStyle();
       widgets.dispose();
       unbindDesktopExtensions();
       pendingDefaultPreferences.clear();
@@ -4380,7 +4352,6 @@ export function installRendererBindingProbe(
       disposeSkillReferences();
       stopSidebarClosures();
       sidebarAgentIcons.dispose();
-      stopSidebarExternalPinning();
       sidebarThreadState.dispose();
       nativeScheduleControls.dispose();
       settingsLifecycle.dispose();

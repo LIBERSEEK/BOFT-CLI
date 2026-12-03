@@ -408,7 +408,7 @@ export function renderHarnessAccountRows(
         messages,
         display,
         () => undefined,
-        { filter: account.harnessId === "grok" ? "weekly-only" : "all" },
+        { filter: "all" },
       )
     : renderAccountBalance(document, messages, account.balance);
   const managementCell = createTargetCell(document, importAction);
