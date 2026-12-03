@@ -138,8 +138,8 @@ async function createGlobalCodexhostInstall(prefix) {
   );
   const executableSuffix = process.platform === "win32" ? ".exe" : "";
   for (const relative of [
-    path.join("bin", `boft${executableSuffix}`),
-    path.join("libexec", `boft-shim${executableSuffix}`),
+    path.join("bin", `codexhost${executableSuffix}`),
+    path.join("libexec", `codexhost-shim${executableSuffix}`),
     path.join("app", "host-runtime.mjs"),
     path.join("app", "desktop-controller.mjs"),
     path.join("app", "renderer-extension.js"),
@@ -193,8 +193,8 @@ async function createLauncherLifecycleFixture(root, platform) {
     `${JSON.stringify({ name: platformPackage, version: "0.1.0" })}\n`,
   );
   for (const relative of [
-    path.join("bin", `boft${executableSuffix}`),
-    path.join("libexec", `boft-shim${executableSuffix}`),
+    path.join("bin", `codexhost${executableSuffix}`),
+    path.join("libexec", `codexhost-shim${executableSuffix}`),
     path.join("app", "host-runtime.mjs"),
     path.join("app", "desktop-controller.mjs"),
     path.join("app", "renderer-extension.js"),
@@ -594,7 +594,7 @@ describe("npm package release", () => {
     const source = createNpmBinLauncherSource({ version: "0.1.0" });
     expect(source).toContain('"darwin-arm64": "@liberseek/boft-cli-darwin-arm64"');
     expect(source).toContain(
-      'const launcher = path.join(packageRoot, "bin", `boft${executableSuffix}`);',
+      'const launcher = path.join(packageRoot, "bin", `codexhost${executableSuffix}`);',
     );
     expect(source).toContain('"linux-x64": "@liberseek/boft-cli-linux-x64"');
     expect(source).toContain('"linux-arm64": "@liberseek/boft-cli-linux-arm64"');
@@ -837,7 +837,7 @@ describe("npm package release", () => {
         "--node",
         process.execPath,
         "--shim",
-        expect.stringMatching(/boft-shim$/u),
+        expect.stringMatching(/codexhost-shim$/u),
         "--host-runtime",
         expect.stringMatching(/host-runtime\.mjs$/u),
       ]);
@@ -1037,7 +1037,7 @@ describe("npm package release", () => {
         );
         // Recovery must not depend on the resources used to launch Desktop.
         for (const relative of [
-          "libexec/boft-shim",
+          "libexec/codexhost-shim",
           "app/host-runtime.mjs",
           "app/desktop-controller.mjs",
           "app/renderer-extension.js",
@@ -1045,7 +1045,7 @@ describe("npm package release", () => {
           await rm(path.join(packageRoot, relative));
         }
         await writeExecutable(
-          path.join(packageRoot, "bin", "boft"),
+          path.join(packageRoot, "bin", "codexhost"),
           '#!/bin/sh\necho "early-launcher-reached" >&2\nexit 23\n',
         );
         const launch = spawnCodexhost(cellarNode, userBin, []);
@@ -1056,7 +1056,7 @@ describe("npm package release", () => {
         const reported = JSON.parse(result.stdout);
         expect(reported.args).toEqual(["open"]);
         const realPackageRoot = await realpath(packageRoot);
-        expect(reported.launcher).toBe(path.join(realPackageRoot, "bin", "boft"));
+        expect(reported.launcher).toBe(path.join(realPackageRoot, "bin", "codexhost"));
         expect(reported.packageRoot).toBe(realPackageRoot);
         expect(spawnCodexhost(cellarNode, userBin, ["console", "extra"]).status).toBe(1);
         const update = spawnCodexhost(cellarNode, userBin, ["update"]);
@@ -1101,8 +1101,8 @@ describe("npm package release", () => {
       expect(paths).toEqual(expectedNpmPackagePaths(target));
       expect(paths).toContain("licenses/OpenCode-SDK-LICENSE.txt");
       expect(paths).not.toContain("runtime/node");
-      expect(paths).toContain("bin/boft");
-      expect(paths).toContain("libexec/boft-shim");
+      expect(paths).toContain("bin/codexhost");
+      expect(paths).toContain("libexec/codexhost-shim");
       expect(paths).toContain("libexec/CodexHost.app/Contents/Info.plist");
       expect(paths).toContain("libexec/CodexHost.app/Contents/MacOS/CodexHost");
       expect(paths).toContain("libexec/CodexHost.app/Contents/PkgInfo");
@@ -1110,7 +1110,7 @@ describe("npm package release", () => {
       expect(paths).toContain("libexec/CodexHost.app/Contents/_CodeSignature/CodeResources");
       expect(paths).not.toContain("libexec/codexhost-shell");
       expect(expectedNpmPackagePaths(releaseTarget("windows-x64"))).toContain(
-        "libexec/boft-node-repl.exe",
+        "libexec/codexhost-node-repl.exe",
       );
       expect(expectedNpmPackagePaths(releaseTarget("windows-x64"))).toContain(
         "libexec/codexhost-screenshot.exe",
@@ -1121,9 +1121,9 @@ describe("npm package release", () => {
       expect(expectedNpmPackagePaths(releaseTarget("linux-x64"))).not.toContain(
         "libexec/codexhost-shell",
       );
-      expect(paths).not.toContain("libexec/boft-node-repl");
+      expect(paths).not.toContain("libexec/codexhost-node-repl");
       expect(paths).not.toContain("libexec/codexhost-screenshot");
-      expect(paths).toContain("libexec/boft-updater");
+      expect(paths).toContain("libexec/codexhost-updater");
       expect(paths).toContain("app/codexhost-distribution.json");
       await mkdir(path.join(root, "runtime"), { recursive: true });
       await writeFile(path.join(root, "runtime/node"), "unexpected");

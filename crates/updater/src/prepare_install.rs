@@ -5,14 +5,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 const EXECUTABLES: &[&str] = &[
-    "bin/boft.exe",
-    "bin/boft-start.exe",
+    "bin/codexhost.exe",
+    "bin/codexhost-start.exe",
     "runtime/node.exe",
-    "libexec/boft-shim.exe",
+    "libexec/codexhost-shim.exe",
     "libexec/codexhost-shell.exe",
-    "libexec/boft-node-repl.exe",
+    "libexec/codexhost-node-repl.exe",
     "libexec/codexhost-screenshot.exe",
-    "libexec/boft-updater.exe",
+    "libexec/codexhost-updater.exe",
 ];
 
 fn installation_executables(root: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {

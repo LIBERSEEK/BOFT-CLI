@@ -172,7 +172,7 @@ export class RuntimeMaintenance {
       path.resolve(root, "../boft-cli/bin/boft.js"),
       path.resolve(root, "../../../bin/boft.js"),
     ]);
-    const updater = path.join(root, "libexec/boft-updater");
+    const updater = path.join(root, "libexec/codexhost-updater");
     if (!npm || path.basename(npm) !== "npm-cli.js" || !launcher) return null;
     try {
       await access(updater);
@@ -305,7 +305,7 @@ export class RuntimeMaintenance {
     const directory = path.dirname(this.#statusPath);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const work = await mkdtemp(path.join(directory, "update-remote-"));
-    const helper = path.join(work, "boft-updater");
+    const helper = path.join(work, "codexhost-updater");
     await copyFile(resources.updater, helper);
     await chmod(helper, 0o700);
     const request = path.join(work, "request.json");

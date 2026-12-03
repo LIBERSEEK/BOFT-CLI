@@ -73,7 +73,7 @@
 | 更新 | `update-manager` 的 installer / macOS DMG 路径 | `update-manager` 的 npm 路径 |
 
 - npm 用户的 Node 本身不可用时，控制台无法启动。此时 launcher 在终端打印失败记录摘要；这也是启动失败记录必须由 Rust 写出的原因。
-- 控制台触发的更新沿用现有 `boft-updater` 流程：交给 updater 后控制台服务退出，由 updater 替换文件，不另写一套自我替换逻辑。
+- 控制台触发的更新沿用现有 `codexhost-updater` 流程：交给 updater 后控制台服务退出，由 updater 替换文件，不另写一套自我替换逻辑。
 
 ## 4. 页面内容
 

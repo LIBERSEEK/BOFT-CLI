@@ -24,7 +24,7 @@ function runtimeEnvironment(root: string): NodeJS.ProcessEnv {
   return {
     HOME: path.join(root, "home"),
     [UPDATE_RUNTIME_ENV.launcherPid]: "4321",
-    [UPDATE_RUNTIME_ENV.launcherExecutable]: path.join(root, "bin", "boft"),
+    [UPDATE_RUNTIME_ENV.launcherExecutable]: path.join(root, "bin", "codexhost"),
     [UPDATE_RUNTIME_ENV.runtimeDescriptorPath]: path.join(
       root,
       "runtime",
@@ -42,8 +42,8 @@ describe("installed update context", () => {
     const app = path.join(root, "codexhost.app");
     const host = path.join(app, "Contents", "Resources", "app", "host-runtime.mjs");
     await file(host);
-    await file(path.join(app, "Contents", "Resources", "libexec", "boft-updater"));
-    await file(path.join(root, "bin", "boft"));
+    await file(path.join(app, "Contents", "Resources", "libexec", "codexhost-updater"));
+    await file(path.join(root, "bin", "codexhost"));
     await file(
       path.join(app, "Contents", "Resources", "app", "codexhost-distribution.json"),
       JSON.stringify({
@@ -74,7 +74,7 @@ describe("installed update context", () => {
     const installRoot = path.join(root, "boft-cli");
     const host = path.join(installRoot, "app", "host-runtime.mjs");
     await file(host);
-    await file(path.join(installRoot, "libexec", "boft-updater"));
+    await file(path.join(installRoot, "libexec", "codexhost-updater"));
     await file(
       path.join(installRoot, "app", "codexhost-distribution.json"),
       JSON.stringify({
@@ -99,7 +99,7 @@ describe("installed update context", () => {
         kind: "linux-archive",
         options: {
           installRoot,
-          updaterExecutable: path.join(installRoot, "libexec", "boft-updater"),
+          updaterExecutable: path.join(installRoot, "libexec", "codexhost-updater"),
         },
       },
     });
@@ -123,8 +123,8 @@ describe("installed update context", () => {
     });
     await Promise.all([
       file(host),
-      file(path.join(packageRoot, "libexec", "boft-updater")),
-      file(path.join(root, "bin", "boft")),
+      file(path.join(packageRoot, "libexec", "codexhost-updater")),
+      file(path.join(root, "bin", "codexhost")),
       file(path.join(root, "node")),
       file(path.join(root, "npm-cli.js")),
       file(path.join(root, "codexhost.js")),
@@ -187,8 +187,8 @@ describe("installed update context", () => {
       });
       await Promise.all([
         file(host),
-        file(path.join(packageRoot, "libexec", "boft-updater")),
-        file(path.join(root, "bin", "boft")),
+        file(path.join(packageRoot, "libexec", "codexhost-updater")),
+        file(path.join(root, "bin", "codexhost")),
         file(path.join(root, "node")),
         file(path.join(root, "npm-cli.js")),
         file(path.join(root, "codexhost.js")),
@@ -234,17 +234,17 @@ describe("installed update context", () => {
   });
 
   it.each([
-    ["sibling", ["lib", "node_modules", "@codexhost", "cli-darwin-arm64"]],
+    ["sibling", ["lib", "node_modules", "@liberseek", "boft-cli-darwin-arm64"]],
     [
       "nested",
       [
         "lib",
         "node_modules",
-        "@codexhost",
-        "cli",
+        "@liberseek",
+        "boft-cli",
         "node_modules",
-        "@codexhost",
-        "cli-darwin-arm64",
+        "@liberseek",
+        "boft-cli-darwin-arm64",
       ],
     ],
   ] as const)(
@@ -262,8 +262,8 @@ describe("installed update context", () => {
         prefix,
         "lib",
         "node_modules",
-        "@codexhost",
-        "cli",
+        "@liberseek",
+        "boft-cli",
         "bin",
         "codexhost.js",
       );
@@ -317,16 +317,16 @@ describe("installed update context", () => {
       customPrefix,
       "lib",
       "node_modules",
-      "@codexhost",
-      "cli-darwin-arm64",
+      "@liberseek",
+      "boft-cli-darwin-arm64",
     );
     const host = path.join(packageRoot, "app", "host-runtime.mjs");
     const launcher = path.join(
       customPrefix,
       "lib",
       "node_modules",
-      "@codexhost",
-      "cli",
+      "@liberseek",
+      "boft-cli",
       "bin",
       "codexhost.js",
     );
@@ -401,8 +401,8 @@ describe("installed update context", () => {
         prefix,
         "lib",
         "node_modules",
-        "@codexhost",
-        "cli-darwin-arm64",
+        "@liberseek",
+        "boft-cli-darwin-arm64",
       );
       const host = path.join(packageRoot, "app", "host-runtime.mjs");
       await Promise.all([
@@ -410,7 +410,9 @@ describe("installed update context", () => {
         file(path.join(packageRoot, "libexec", "codexhost-updater")),
         file(path.join(prefix, "bin", "node")),
         file(path.join(prefix, "lib", "node_modules", "npm", "bin", "npm-cli.js")),
-        file(path.join(prefix, "lib", "node_modules", "@codexhost", "cli", "bin", "codexhost.js")),
+        file(
+          path.join(prefix, "lib", "node_modules", "@liberseek", "boft-cli", "bin", "codexhost.js"),
+        ),
         file(
           path.join(packageRoot, "app", "codexhost-distribution.json"),
           JSON.stringify({
@@ -440,14 +442,14 @@ it.skipIf(process.platform !== "win32")(
   async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "codexhost-npm-windows-"));
     roots.push(root);
-    const scope = path.join(root, "prefix", "node_modules", "@codexhost");
-    const packageRoot = path.join(scope, "cli-win32-x64");
+    const scope = path.join(root, "prefix", "node_modules", "@liberseek");
+    const packageRoot = path.join(scope, "boft-cli-win32-x64");
     const nodeExecutable = path.join(root, "node", "node.exe");
     const tools = path.join(root, "npm-tools");
     const npmCli = path.join(tools, "node_modules", "npm", "bin", "npm-cli.js");
     await Promise.all([
       mkdir(packageRoot, { recursive: true }),
-      file(path.join(scope, "cli", "bin", "codexhost.js")),
+      file(path.join(scope, "boft-cli", "bin", "codexhost.js")),
       file(nodeExecutable),
       file(npmCli),
       file(path.join(tools, "npm.cmd"), "@echo off\r\n"),
@@ -470,7 +472,7 @@ it.skipIf(process.platform !== "win32")(
     const explicit = {
       [UPDATE_RUNTIME_ENV.npmNodePath]: nodeExecutable,
       [UPDATE_RUNTIME_ENV.npmCliPath]: npmCli,
-      [UPDATE_RUNTIME_ENV.npmLauncherPath]: path.join(scope, "cli", "bin", "codexhost.js"),
+      [UPDATE_RUNTIME_ENV.npmLauncherPath]: path.join(scope, "boft-cli", "bin", "codexhost.js"),
       [UPDATE_RUNTIME_ENV.npmPackageRoot]: packageRoot,
     };
     await expect(
@@ -481,7 +483,7 @@ it.skipIf(process.platform !== "win32")(
     ).resolves.toMatchObject({
       packageRoot,
     });
-    const linked = path.join(scope, "cli-win32-arm64");
+    const linked = path.join(scope, "boft-cli-win32-arm64");
     await symlink(packageRoot, linked, "junction");
     await expect(resolveNpmRuntimePaths({ ...options, packageRoot: linked })).rejects.toThrow(
       "link or junction; update it manually with npm",

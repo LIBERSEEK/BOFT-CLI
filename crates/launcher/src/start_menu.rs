@@ -15,7 +15,7 @@ fn launcher_command() -> Result<std::process::Command, Box<dyn std::error::Error
     let directory = executable
         .parent()
         .ok_or("codexhost Start Menu executable has no parent directory")?;
-    let launcher = canonical_existing_file(&directory.join("boft.exe"))?;
+    let launcher = canonical_existing_file(&directory.join("codexhost.exe"))?;
     let mut command = Command::new(launcher);
     configure_background_command(&mut command);
     Ok(command)

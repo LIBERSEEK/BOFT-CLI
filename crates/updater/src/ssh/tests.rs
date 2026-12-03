@@ -77,7 +77,7 @@ fn login_environment_finds_tools_despite_a_system_node_and_noisy_startup() {
         &selected.join("node"),
         "#!/bin/sh\ncase \"$*\" in *process.platform*) echo linux-x64;; esac\n",
     );
-    for tool in ["npm", "codex", "codexhost"] {
+    for tool in ["npm", "codex", "boft"] {
         executable(&selected.join(tool), "#!/bin/sh\nexit 0\n");
     }
     // A shell fixture loads a version manager only when both login and interactive flags

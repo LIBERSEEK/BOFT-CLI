@@ -27,7 +27,7 @@ async function fixture(remote = false, updaterStartTimeoutMs?: number) {
     ),
   );
   await writeFile(runtimePath, "// build one");
-  await writeFile(path.join(pkg, "libexec/boft-updater"), "fixture");
+  await writeFile(path.join(pkg, "libexec/codexhost-updater"), "fixture");
   await writeFile(path.join(pkg, "../boft-cli/bin/boft.js"), "fixture");
   const metadataPath = path.join(pkg, "app/codexhost-distribution.json");
   const metadata = (version: string) =>

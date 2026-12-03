@@ -18,8 +18,8 @@ fn main() {
         .set("CompanyName", "LIBERSEEK")
         .set("ProductName", "BOFT CLI")
         .set("FileDescription", "BOFT CLI Background Updater")
-        .set("OriginalFilename", "boft-updater.exe")
-        .set("InternalName", "boft-updater")
+        .set("OriginalFilename", "codexhost-updater.exe")
+        .set("InternalName", "codexhost-updater")
         .set("LegalCopyright", "Copyright (c) codexhost contributors")
         .set_manifest_file(
             manifest

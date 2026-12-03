@@ -15,7 +15,7 @@ async function workspace() {
   roots.push(root);
   await writeFile(
     path.join(root, "package.json"),
-    JSON.stringify({ name: "codexhost", version: "0.12.0" }),
+    JSON.stringify({ name: "@liberseek/boft-cli", version: "0.12.0" }),
   );
   return root;
 }

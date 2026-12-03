@@ -284,7 +284,7 @@ fn command(request: &UpdateRequest) -> Command {
                 command
             }
             Installation::WindowsInstaller(windows) => {
-                Command::new(windows.install_root.join("bin/boft-start.exe"))
+                Command::new(windows.install_root.join("bin/codexhost-start.exe"))
             }
             Installation::MacosDmg(macos) => {
                 let mut command = Command::new("/usr/bin/open");

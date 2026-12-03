@@ -201,7 +201,7 @@ fn apply(request_path: &Path) -> Result<(), Box<dyn Error>> {
 
 fn usage() {
     eprintln!(
-        "usage: boft-updater apply --request <absolute-json-file>\n       boft-updater prepare-install --install-root <absolute-directory>"
+        "usage: codexhost-updater apply --request <absolute-json-file>\n       codexhost-updater prepare-install --install-root <absolute-directory>"
     );
 }
 
@@ -228,7 +228,7 @@ fn main() -> ExitCode {
     match run(&arguments) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("boft updater: {error}");
+            eprintln!("codexhost updater: {error}");
             ExitCode::FAILURE
         }
     }

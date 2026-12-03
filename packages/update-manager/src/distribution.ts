@@ -11,7 +11,7 @@ import type {
 import { requireSemanticVersion } from "./status.js";
 import type { ReleaseTarget } from "./github-release.js";
 
-const PLATFORM_PACKAGE_PATTERN = /^cli-[a-z0-9-]+$/u;
+const PLATFORM_PACKAGE_PATTERN = /^boft-cli-[a-z0-9-]+$/u;
 
 export const UPDATE_RUNTIME_ENV = Object.freeze({
   launcherPid: "CODEXHOST_LAUNCHER_PID",
@@ -123,7 +123,7 @@ function npmPackageLayout(
 ): { launcherCandidate: string; globalModulesRoot: string } | null {
   const scopeDirectory = path.dirname(packageRoot);
   if (
-    path.basename(scopeDirectory) !== "@codexhost" ||
+    path.basename(scopeDirectory) !== "@liberseek" ||
     !PLATFORM_PACKAGE_PATTERN.test(path.basename(packageRoot))
   ) {
     return null;
@@ -133,8 +133,8 @@ function npmPackageLayout(
   const outerScope = path.dirname(cliPackage);
   if (
     path.basename(parentModules) === "node_modules" &&
-    path.basename(cliPackage) === "cli" &&
-    path.basename(outerScope) === "@codexhost"
+    path.basename(cliPackage) === "boft-cli" &&
+    path.basename(outerScope) === "@liberseek"
   ) {
     return {
       launcherCandidate: path.join(cliPackage, "bin", "codexhost.js"),
@@ -142,7 +142,7 @@ function npmPackageLayout(
     };
   }
   return {
-    launcherCandidate: path.resolve(packageRoot, "../cli/bin/codexhost.js"),
+    launcherCandidate: path.resolve(packageRoot, "../boft-cli/bin/codexhost.js"),
     globalModulesRoot: parentModules,
   };
 }
@@ -280,7 +280,7 @@ async function canonicalWindowsNpmPackageRoot(root: string): Promise<string> {
 
 /**
  * Resolves the npm update runtime paths from explicit `CODEXHOST_NPM_*` variables,
- * falling back to the installed `@codexhost/cli-*` global layout only for variables
+ * falling back to the installed `@liberseek/boft-cli-*` global layout only for variables
  * that are unset. Explicitly provided invalid values are always rejected.
  */
 export async function resolveNpmRuntimePaths(
@@ -447,7 +447,7 @@ export async function resolveInstalledUpdateContext(
   const updaterExecutable = path.join(
     resourcesRoot,
     "libexec",
-    platform === "win32" ? "boft-updater.exe" : "boft-updater",
+    platform === "win32" ? "codexhost-updater.exe" : "codexhost-updater",
   );
   const serviceManaged = environment[UPDATE_RUNTIME_ENV.serviceManaged] === "1";
   const common: CommonUpdateOptions = {

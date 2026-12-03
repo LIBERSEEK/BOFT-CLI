@@ -25,7 +25,7 @@ impl AutostartCommand {
     fn arguments(&self) -> Result<Vec<String>, PlatformError> {
         #[cfg(target_os = "windows")]
         let executable = if self.wrapper.is_none() {
-            self.executable.with_file_name("boft-start.exe")
+            self.executable.with_file_name("codexhost-start.exe")
         } else {
             self.executable.clone()
         };

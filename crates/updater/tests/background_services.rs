@@ -25,7 +25,7 @@ impl Fixture {
         for name in ["web-running", "host-running", "console-running"] {
             fs::write(root.join(name), "running").unwrap();
         }
-        let launcher = root.join(PACKAGE).join("bin/boft");
+        let launcher = root.join(PACKAGE).join("bin/codexhost");
         fs::write(
             &launcher,
             r#"#!/bin/sh
@@ -98,7 +98,7 @@ fn failed_pre_update_shutdown_does_not_install_and_preserves_the_gui_error() {
 
 fn assert_managed_update_failure(stop_fails: bool) {
     let mut fixture = Fixture::new(true);
-    let launcher = fixture.root.join(PACKAGE).join("bin/boft");
+    let launcher = fixture.root.join(PACKAGE).join("bin/codexhost");
     let script = fs::read_to_string(&launcher).unwrap().replace(
         "[ \"$3\" = /bin/sh ]",
         "[ \"$3\" = /bin/sh ]\n[ \"$4\" = --data ]\n[ \"$5\" = \"$HOME/data\" ]\n[ \"$CODEXHOST_DATA_DIR\" = \"$HOME/data\" ]",
@@ -135,7 +135,7 @@ fn assert_managed_update_failure(stop_fails: bool) {
     )
     .unwrap();
     fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
-    let mut updater = Command::new(env!("CARGO_BIN_EXE_boft-updater"))
+    let mut updater = Command::new(env!("CARGO_BIN_EXE_codexhost-updater"))
         .args(["apply", "--request"])
         .arg(path)
         .env_clear()
@@ -230,7 +230,7 @@ fn rejected_lock_handoff_does_not_stop_or_recover_services() {
         .unwrap(),
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_boft-updater"))
+    let output = Command::new(env!("CARGO_BIN_EXE_codexhost-updater"))
         .args(["apply", "--request"])
         .arg(path)
         .env_clear()
@@ -322,7 +322,7 @@ fn run_service_update_relaunch_scenario(fail_install: bool, restart_desktop_shel
     fs::create_dir_all(&data).unwrap();
     let status_path = fixture.root.join("update-fixture/status-v1.json");
     fs::create_dir_all(status_path.parent().unwrap()).unwrap();
-    let launcher = package_root.join("bin/boft");
+    let launcher = package_root.join("bin/codexhost");
     if restart_desktop_shell {
         fs::copy("/bin/sleep", package_root.join("bin/codexhost-shell")).unwrap();
     }
@@ -447,7 +447,7 @@ esac
     .unwrap();
     fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
 
-    let mut updater = Command::new(env!("CARGO_BIN_EXE_boft-updater"))
+    let mut updater = Command::new(env!("CARGO_BIN_EXE_codexhost-updater"))
         .args(["apply", "--request"])
         .arg(&path)
         .env_clear()
@@ -599,7 +599,7 @@ fn npm_post_install_restart_recovery_accepts_the_installed_version_without_waiti
     fs::create_dir_all(&data).unwrap();
     let status_path = fixture.root.join("update-fixture/status-v1.json");
     fs::create_dir_all(status_path.parent().unwrap()).unwrap();
-    let launcher = package_root.join("bin/boft");
+    let launcher = package_root.join("bin/codexhost");
 
     let host_ready = serde_json::to_string(&serde_json::json!({
         "pid": live.supervisor.id(),
@@ -681,7 +681,7 @@ esac
     .unwrap();
     fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
 
-    let mut updater = Command::new(env!("CARGO_BIN_EXE_boft-updater"))
+    let mut updater = Command::new(env!("CARGO_BIN_EXE_codexhost-updater"))
         .args(["apply", "--request"])
         .arg(&path)
         .env_clear()

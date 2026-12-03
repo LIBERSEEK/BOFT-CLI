@@ -15,7 +15,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "ai.liberseek.boft.android"
+        applicationId = "ai.bytepioneer.codexhost.android"
         minSdk = 26
         targetSdk = 35
         versionCode = (major * 1_000_000 + minor * 1_000 + patch).coerceAtLeast(1)

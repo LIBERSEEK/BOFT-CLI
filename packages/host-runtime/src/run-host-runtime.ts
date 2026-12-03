@@ -188,7 +188,7 @@ export function delegationCliEnvironment(
     const candidate = path.resolve(
       path.dirname(hostRuntimePath),
       "../bin",
-      process.platform === "win32" ? "boft.exe" : "boft",
+      process.platform === "win32" ? "codexhost.exe" : "codexhost",
     );
     try {
       if (statSync(candidate).isFile()) packagedCli = candidate;

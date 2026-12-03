@@ -212,8 +212,8 @@ export function developmentArtifacts(
 ) {
   const executableSuffix = platform === "win32" ? ".exe" : "";
   return {
-    launcher: path.join(root, "target", "debug", `boft${executableSuffix}`),
-    shim: path.join(root, "target", "debug", `boft-shim${executableSuffix}`),
+    launcher: path.join(root, "target", "debug", `codexhost${executableSuffix}`),
+    shim: path.join(root, "target", "debug", `codexhost-shim${executableSuffix}`),
     node: nodePath,
     hostRuntime: path.join(root, "packages", "host-runtime", "dist", "main.js"),
     desktopController: path.join(root, "packages", "desktop-control", "dist", "release-main.js"),

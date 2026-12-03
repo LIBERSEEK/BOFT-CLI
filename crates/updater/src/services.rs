@@ -46,7 +46,7 @@ mod tests {
     #[test]
     fn locates_the_old_launcher_and_node_from_each_existing_installation_request() {
         let root = std::env::temp_dir().join("codexhost-update-command");
-        let executable = format!("boft{}", env::consts::EXE_SUFFIX);
+        let executable = format!("codexhost{}", env::consts::EXE_SUFFIX);
         for (installation, launcher, node) in [
             (
                 json!({"kind":"npm", "node_path":root.join("npm-node"), "npm_cli_path":root.join("npm.js"), "npm_launcher_path":root.join("wrapper.js"), "npm_package_root":root.join("package")}),

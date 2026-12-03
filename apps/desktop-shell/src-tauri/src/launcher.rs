@@ -113,7 +113,7 @@ fn is_same_executable(candidate: &Path, shell: &Path) -> bool {
 }
 
 fn find_launcher(shell: &Path, override_path: Option<PathBuf>) -> Option<PathBuf> {
-    let name = if cfg!(windows) { "boft.exe" } else { "boft" };
+    let name = if cfg!(windows) { "codexhost.exe" } else { "codexhost" };
     let directory = shell.parent()?;
     std::iter::once(override_path)
         .flatten()
@@ -516,7 +516,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let root = tempfile::tempdir().unwrap();
-        let executable = root.path().join("boft");
+        let executable = root.path().join("codexhost");
         fs::write(
             &executable,
             r#"#!/bin/sh
@@ -550,7 +550,7 @@ esac
     #[test]
     fn finds_launcher_in_payload_and_mac_app_layouts() {
         let root = tempfile::tempdir().unwrap();
-        let name = if cfg!(windows) { "boft.exe" } else { "boft" };
+        let name = if cfg!(windows) { "codexhost.exe" } else { "codexhost" };
         for (shell, launcher) in [
             ("install/bin/codexhost-shell", "install/bin"),
             ("install/libexec/codexhost-shell", "install/bin"),
@@ -589,7 +589,7 @@ esac
         use std::os::unix::fs::PermissionsExt;
 
         let root = tempfile::tempdir().unwrap();
-        let executable = root.path().join("boft");
+        let executable = root.path().join("codexhost");
         fs::write(
             &executable,
             r#"#!/bin/sh

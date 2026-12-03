@@ -9,9 +9,9 @@ export const LINUX_GLIBC_BASELINE_IMAGE =
   "almalinux:8@sha256:8b469a3a78515e8a18ea8fc727e6a3679e1d0c5ba6f58d5b30be3d0d9b86cffe";
 
 export const LINUX_NATIVE_EXECUTABLES = Object.freeze([
-  "bin/boft",
-  "libexec/boft-shim",
-  "libexec/boft-updater",
+  "bin/codexhost",
+  "libexec/codexhost-shim",
+  "libexec/codexhost-updater",
 ]);
 
 function compareVersion(left, right) {

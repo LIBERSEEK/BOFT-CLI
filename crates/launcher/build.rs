@@ -25,8 +25,8 @@ fn main() {
     let launcher_resource = compile_bin_resource(
         &crate_root,
         &out_dir,
-        "boft",
-        "boft.exe",
+        "codexhost",
+        "codexhost.exe",
         "BOFT CLI",
         &icon,
         &manifest,
@@ -35,8 +35,8 @@ fn main() {
     compile_bin_resource(
         &crate_root,
         &out_dir,
-        "boft-start",
-        "boft-start.exe",
+        "codexhost-start",
+        "codexhost-start.exe",
         "BOFT CLI Start Menu Launcher",
         &icon,
         &manifest,
@@ -57,7 +57,7 @@ fn compile_bin_resource(
         .set_language(ENGLISH_US_LANG_ID)
         .set("CompanyName", COMPANY_NAME)
         .set("ProductName", "BOFT CLI")
-        .set("FileDescription", "BOFT CLI")
+        .set("FileDescription", file_description)
         .set("OriginalFilename", original_filename)
         .set("InternalName", bin_name)
         .set("LegalCopyright", LEGAL_COPYRIGHT)
@@ -67,9 +67,6 @@ fn compile_bin_resource(
                 .to_str()
                 .expect("manifest path must be valid UTF-8"),
         );
-    if file_description != "BOFT CLI" {
-        resource.set("FileDescription", file_description);
-    }
 
     let rc_path = out_dir.join(format!("{bin_name}.rc"));
     resource

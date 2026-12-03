@@ -13,7 +13,7 @@ export async function runRemoteSshSetup(
   environment: NodeJS.ProcessEnv,
   input: RemoteSshSetupParams,
 ): Promise<RemoteSshSetupResult> {
-  const binary = process.platform === "win32" ? "boft-updater.exe" : "boft-updater";
+  const binary = process.platform === "win32" ? "codexhost-updater.exe" : "codexhost-updater";
   const directory = path.dirname(runtimePath);
   const source =
     path.basename(directory) === "dist" &&
@@ -48,7 +48,7 @@ export async function runRemoteSshSetup(
         reject(
           new Error(
             // The helper prefixes its own name, which means nothing on the settings page.
-            diagnostic.trim().replace(/^boft updater:\s*/u, "") ||
+            diagnostic.trim().replace(/^codexhost updater:\s*/u, "") ||
               "SSH installation failed; check the remote computer and retry",
           ),
         );

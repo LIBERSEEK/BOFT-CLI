@@ -24,16 +24,16 @@ fn main() {
     compile_bin_resource(
         &crate_root,
         &out_dir,
-        "boft-shim",
-        "boft-shim.exe",
+        "codexhost-shim",
+        "codexhost-shim.exe",
         "BOFT CLI Proxy Shim",
         &manifest,
     );
     compile_bin_resource(
         &crate_root,
         &out_dir,
-        "boft-node-repl",
-        "boft-node-repl.exe",
+        "codexhost-node-repl",
+        "codexhost-node-repl.exe",
         "BOFT CLI Desktop Tool Proxy",
         &manifest,
     );

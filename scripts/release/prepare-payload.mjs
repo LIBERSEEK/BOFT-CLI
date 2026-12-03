@@ -308,17 +308,18 @@ export async function writeThirdPartyNotices(root, payloadRoot) {
 export function expectedPayloadPaths(target) {
   const paths = [
     ...expectedWebPaths(target),
+    `bin/codexhost${target.executableSuffix}`,
     `bin/boft${target.executableSuffix}`,
-    `libexec/boft-shim${target.executableSuffix}`,
+    `libexec/codexhost-shim${target.executableSuffix}`,
     ...(target.hostPlatform === "win32"
-      ? ["libexec/boft-node-repl.exe", "libexec/codexhost-screenshot.exe"]
+      ? ["libexec/codexhost-node-repl.exe", "libexec/codexhost-screenshot.exe"]
       : []),
     ...(target.hostPlatform === "darwin"
       ? MACOS_SHELL_BUNDLE_PATHS
       : target.hostPlatform === "linux"
         ? []
         : [`libexec/codexhost-shell${target.executableSuffix}`]),
-    `libexec/boft-updater${target.executableSuffix}`,
+    `libexec/codexhost-updater${target.executableSuffix}`,
     `runtime/node${target.executableSuffix}`,
     "app/codexhost-distribution.json",
     "app/console-server.mjs",
@@ -353,7 +354,7 @@ export function expectedPayloadPaths(target) {
     "THIRD_PARTY_NOTICES.txt",
   ];
   if (target.hostPlatform === "win32") {
-    paths.push(`bin/boft-start${target.executableSuffix}`);
+    paths.push(`bin/codexhost-start${target.executableSuffix}`);
   }
   return paths.sort();
 }
@@ -427,29 +428,35 @@ export async function prepareReleasePayload({ target, root = repositoryRoot }) {
 
   const rustOutput = path.join(root, "target", target.rustTarget, "release");
   await copyReleaseFile(
-    path.join(rustOutput, `boft${target.executableSuffix}`),
-    path.join(payloadRoot, "bin", `boft${target.executableSuffix}`),
+    path.join(rustOutput, `codexhost${target.executableSuffix}`),
+    path.join(payloadRoot, "bin", `codexhost${target.executableSuffix}`),
     "release Launcher",
+    true,
+  );
+  await copyReleaseFile(
+    path.join(rustOutput, `codexhost${target.executableSuffix}`),
+    path.join(payloadRoot, "bin", `boft${target.executableSuffix}`),
+    "BOFT CLI entry point",
     true,
   );
   if (target.hostPlatform === "win32") {
     await copyReleaseFile(
-      path.join(rustOutput, `boft-start${target.executableSuffix}`),
-      path.join(payloadRoot, "bin", `boft-start${target.executableSuffix}`),
+      path.join(rustOutput, `codexhost-start${target.executableSuffix}`),
+      path.join(payloadRoot, "bin", `codexhost-start${target.executableSuffix}`),
       "release Start Menu Launcher",
       true,
     );
   }
   await copyReleaseFile(
-    path.join(rustOutput, `boft-shim${target.executableSuffix}`),
-    path.join(payloadRoot, "libexec", `boft-shim${target.executableSuffix}`),
+    path.join(rustOutput, `codexhost-shim${target.executableSuffix}`),
+    path.join(payloadRoot, "libexec", `codexhost-shim${target.executableSuffix}`),
     "release Shim",
     true,
   );
   if (target.hostPlatform === "win32") {
     await copyReleaseFile(
-      path.join(rustOutput, "boft-node-repl.exe"),
-      path.join(payloadRoot, "libexec", "boft-node-repl.exe"),
+      path.join(rustOutput, "codexhost-node-repl.exe"),
+      path.join(payloadRoot, "libexec", "codexhost-node-repl.exe"),
       "release Desktop tool proxy",
       true,
     );
@@ -461,8 +468,8 @@ export async function prepareReleasePayload({ target, root = repositoryRoot }) {
     );
   }
   await copyReleaseFile(
-    path.join(rustOutput, `boft-updater${target.executableSuffix}`),
-    path.join(payloadRoot, "libexec", `boft-updater${target.executableSuffix}`),
+    path.join(rustOutput, `codexhost-updater${target.executableSuffix}`),
+    path.join(payloadRoot, "libexec", `codexhost-updater${target.executableSuffix}`),
     "release Updater",
     true,
   );
@@ -627,7 +634,7 @@ export async function packageReleaseTarget({ target, root = repositoryRoot }) {
         args: [
           path.join(root, "scripts", "release", "macos", "package.sh"),
           prepared.payloadRoot,
-          path.join(prepared.outputRoot, "codexhost.app"),
+          path.join(prepared.outputRoot, "BOFT.app"),
           artifactPath,
           prepared.installerVersion,
         ],

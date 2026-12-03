@@ -41,7 +41,7 @@ describe("platform packagers", () => {
     expect(source).toMatch(
       /<key>CFBundleIdentifier<\/key>\s*<string>com\.codexhost\.app<\/string>/,
     );
-    expect(source).toMatch(/<key>CFBundleExecutable<\/key>\s*<string>boft<\/string>/);
+    expect(source).toMatch(/<key>CFBundleExecutable<\/key>\s*<string>codexhost<\/string>/);
     expect(source).toContain("--icon-size 120");
     expect(source).toContain('--icon "$DMG_APP_NAME" 200 190');
     expect(source).toContain('--hide-extension "$DMG_APP_NAME"');
@@ -179,7 +179,7 @@ describe("platform packagers", () => {
       "utf8",
     );
     const helper =
-      'Source: "{#PayloadRoot}\\libexec\\boft-updater.exe"; DestName: "boft-install-helper.exe"; Flags: dontcopy';
+      'Source: "{#PayloadRoot}\\libexec\\codexhost-updater.exe"; DestName: "codexhost-install-helper.exe"; Flags: dontcopy';
     expect(installer).toContain(helper);
     expect(installer.indexOf(helper)).toBeLessThan(
       installer.indexOf('Source: "{#PayloadRoot}\\*"'),
@@ -187,8 +187,8 @@ describe("platform packagers", () => {
     const code = installer.split("[Code]")[1];
     expect(code).toContain("function PrepareToInstall(var NeedsRestart: Boolean): String;");
     expect(code).not.toMatch(/InitializeSetup|InitializeWizard|MsgBox|WizardForm/);
-    expect(code).toContain("ExtractTemporaryFile('boft-install-helper.exe')");
-    expect(code).toContain("ExpandConstant('{tmp}\\boft-install-helper.exe')");
+    expect(code).toContain("ExtractTemporaryFile('codexhost-install-helper.exe')");
+    expect(code).toContain("ExpandConstant('{tmp}\\codexhost-install-helper.exe')");
     expect(code).toContain(
       "'prepare-install --install-root ' + AddQuotes(AddBackslash(ExpandConstant('{app}')) + '.')",
     );
@@ -207,8 +207,8 @@ describe("platform packagers", () => {
     );
     const uninstall = installer.split(/\[UninstallRun\]\r?\n/u)[1].split(/\r?\n\[/u)[0];
     expect(uninstall.trim().split(/\r?\n/u)).toEqual([
-      'Filename: "{app}\\bin\\boft.exe"; Parameters: "stop"; Flags: runhidden; RunOnceId: "StopCodexhostServices"',
-      'Filename: "{app}\\bin\\boft.exe"; Parameters: "autostart off"; Flags: runhidden; RunOnceId: "DisableCodexhostAutostart"',
+      'Filename: "{app}\\bin\\codexhost.exe"; Parameters: "stop"; Flags: runhidden; RunOnceId: "StopCodexhostServices"',
+      'Filename: "{app}\\bin\\codexhost.exe"; Parameters: "autostart off"; Flags: runhidden; RunOnceId: "DisableCodexhostAutostart"',
     ]);
     expect(installer.split("[Code]")[1]).not.toMatch(/autostart|unins|Serve/u);
     expect(installer).not.toMatch(/\[Registry\]|RegDelete|taskkill|powershell/iu);
@@ -249,14 +249,14 @@ describe("platform packagers", () => {
       'Type: files; Name: "{userprograms}\\BOFT console.lnk"',
     ]);
     expect(resources).toContain('.set("ProductName", "BOFT CLI")');
-    expect(resources).toContain('.set("FileDescription", "BOFT CLI")');
-    expect(installer).toContain("DefaultDirName={localappdata}\\Programs\\boft");
-    expect(installer).toContain("UsePreviousAppDir=no");
-    expect(installer).toContain('Filename: "{app}\\bin\\boft-start.exe"');
+    expect(resources).toContain('.set("FileDescription", file_description)');
+    expect(installer).toContain("DefaultDirName={localappdata}\\Programs\\codexhost");
+    expect(installer).not.toContain("UsePreviousAppDir=no");
+    expect(installer).toContain('Filename: "{app}\\bin\\codexhost-start.exe"');
     expect(installer).toContain("PrivilegesRequired=lowest");
     expect(installer).toContain("DisableProgramGroupPage=yes");
     expect(installer.split(/\r?\n/)).toContain(
-      'Name: "{userdesktop}\\BOFT CLI"; Filename: "{app}\\bin\\boft-start.exe"; WorkingDir: "{app}"; AppUserModelID: "com.codexhost.shell"',
+      'Name: "{userdesktop}\\BOFT CLI"; Filename: "{app}\\bin\\codexhost-start.exe"; WorkingDir: "{app}"',
     );
     expect(installer).toContain("ArchitecturesAllowed=x64compatible");
     expect(installer).toContain("ArchitecturesAllowed=arm64");

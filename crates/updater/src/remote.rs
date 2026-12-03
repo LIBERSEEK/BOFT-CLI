@@ -427,8 +427,8 @@ exit 0
     #[test]
     fn unavailable_release_leaves_the_installation_and_service_untouched() {
         for missing in [
-            "@codexhost/cli@0.11.0",
-            "@codexhost/cli-darwin-arm64@0.11.0",
+            "@liberseek/boft-cli@0.11.0",
+            "@liberseek/boft-cli-darwin-arm64@0.11.0",
         ] {
             let mut f = fixture(FixtureOptions {
                 nested: true,
@@ -482,7 +482,7 @@ exit 0
         ] {
             let f = fixture(FixtureOptions {
                 nested: true,
-                cache_failure: Some(("@codexhost/cli-darwin-arm64@0.11.0", stderr)),
+                cache_failure: Some(("@liberseek/boft-cli-darwin-arm64@0.11.0", stderr)),
                 drop_distribution_on_install: false,
             });
             let error = apply_locked(&f.request).unwrap_err().to_string();
@@ -517,11 +517,11 @@ exit 0
         for (nested, expected_install) in [
             (
                 true,
-                "install --global --prefer-offline --include=optional --no-audit --no-fund @codexhost/cli@0.11.0",
+                "install --global --prefer-offline --include=optional --no-audit --no-fund @liberseek/boft-cli@0.11.0",
             ),
             (
                 false,
-                "install --global --prefer-offline --include=optional --no-audit --no-fund @codexhost/cli@0.11.0 @codexhost/cli-darwin-arm64@0.11.0",
+                "install --global --prefer-offline --include=optional --no-audit --no-fund @liberseek/boft-cli@0.11.0 @liberseek/boft-cli-darwin-arm64@0.11.0",
             ),
         ] {
             let f = fixture(FixtureOptions {
@@ -535,8 +535,8 @@ exit 0
                 calls.lines().collect::<Vec<_>>(),
                 [
                     "root --global",
-                    "cache add @codexhost/cli@0.11.0 --fetch-retries=0 --fetch-timeout=30000",
-                    "cache add @codexhost/cli-darwin-arm64@0.11.0 --fetch-retries=0 --fetch-timeout=30000",
+                    "cache add @liberseek/boft-cli@0.11.0 --fetch-retries=0 --fetch-timeout=30000",
+                    "cache add @liberseek/boft-cli-darwin-arm64@0.11.0 --fetch-retries=0 --fetch-timeout=30000",
                     expected_install,
                     "remote stop",
                     "remote install",

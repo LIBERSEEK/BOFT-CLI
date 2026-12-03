@@ -667,7 +667,7 @@ printf '{{"schemaVersion":1,"version":"%s","distribution":"npm","target":"fixtur
                 assert!(error.contains("does not match npm 1.1.0"), "{error}");
                 assert_eq!(
                     request.installation.launcher_path(),
-                    independent.canonicalize().unwrap().join("bin/boft")
+                    independent.canonicalize().unwrap().join("bin/codexhost")
                 );
                 continue;
             }

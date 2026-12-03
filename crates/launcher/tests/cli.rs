@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn launcher_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_boft"))
+    PathBuf::from(env!("CARGO_BIN_EXE_codexhost"))
 }
 
 /// Runs a binary this test just copied. On Linux a child forked by a parallel test can
@@ -103,7 +103,7 @@ fn production_launcher_resolves_resources_beside_its_installed_location() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("bundled Shim"), "{stderr}");
     assert!(stderr.contains("libexec"));
-    assert!(stderr.contains("boft-shim"));
+    assert!(stderr.contains("codexhost-shim"));
     assert!(!stderr.contains("--shim is required"));
 }
 
@@ -122,7 +122,7 @@ fn finder_launch_resolves_standard_app_resources_for_installed_codex_without_a_s
     ));
     let macos = root.join("BOFT.app/Contents/MacOS");
     fs::create_dir_all(&macos).expect("create app executable directory");
-    let installed = macos.join("boft");
+    let installed = macos.join("codexhost");
     fs::copy(launcher_path(), &installed).expect("copy app launcher");
     let codex = root.join("Codex.app");
     fs::create_dir_all(codex.join("Contents/MacOS")).unwrap();
@@ -152,7 +152,7 @@ fn finder_launch_resolves_standard_app_resources_for_installed_codex_without_a_s
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("bundled Shim"), "{stderr}");
-    assert!(stderr.contains("Contents/Resources/libexec/boft-shim"));
+    assert!(stderr.contains("Contents/Resources/libexec/codexhost-shim"));
     assert!(!stderr.contains("invalid launcher arguments"));
 }
 
@@ -169,7 +169,7 @@ fn npm_launch_starts_recovery_console_without_desktop_or_bundled_node() {
         std::env::temp_dir().join(format!("boft npm console {} {unique}", std::process::id()));
     let bin = root.join("bin");
     fs::create_dir_all(&bin).unwrap();
-    let installed = bin.join("boft");
+    let installed = bin.join("codexhost");
     fs::copy(launcher_path(), &installed).unwrap();
     let host_runtime = root.join("host-runtime.mjs");
     fs::write(&host_runtime, "fixture").unwrap();

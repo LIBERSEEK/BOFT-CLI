@@ -2920,7 +2920,7 @@ mod tests {
 
         let source_launcher = root
             .join("target/debug")
-            .join(format!("boft{}", std::env::consts::EXE_SUFFIX));
+            .join(format!("codexhost{}", std::env::consts::EXE_SUFFIX));
         let source_env = desktop_environment(
             &resolved_options(),
             &runtime_control(),
@@ -2941,7 +2941,7 @@ mod tests {
 
         let installed_launcher = root
             .join("bin")
-            .join(format!("boft{}", std::env::consts::EXE_SUFFIX));
+            .join(format!("codexhost{}", std::env::consts::EXE_SUFFIX));
         let installed_env = desktop_environment(
             &resolved_options(),
             &runtime_control(),
@@ -3034,7 +3034,7 @@ mod tests {
 
         let suffix = env::consts::EXE_SUFFIX;
         for relative in [
-            format!("target/debug/boft-shim{suffix}"),
+            format!("target/debug/codexhost-shim{suffix}"),
             "packages/host-runtime/dist/main.js".to_string(),
             "packages/desktop-control/dist/release-main.js".to_string(),
             "packages/renderer-extension/dist/production.js".to_string(),

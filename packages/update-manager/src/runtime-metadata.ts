@@ -24,7 +24,11 @@ export async function readRuntimeMetadata(
     const workspace = JSON.parse(
       await readFile(path.resolve(directory, "../../../package.json"), "utf8"),
     ) as { name?: unknown; version?: unknown };
-    if (workspace.name !== "codexhost" || typeof workspace.version !== "string") throw error;
+    if (
+      (workspace.name !== "codexhost" && workspace.name !== "@liberseek/boft-cli") ||
+      typeof workspace.version !== "string"
+    )
+      throw error;
     const workspaceVersion = requireSemanticVersion(workspace.version);
     const version =
       environment.CODEXHOST_DEV_VERSION === undefined

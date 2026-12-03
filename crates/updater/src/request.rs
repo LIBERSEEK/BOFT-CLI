@@ -91,7 +91,7 @@ impl Installation {
     }
 
     pub(crate) fn launcher_path(&self) -> PathBuf {
-        let name = format!("boft{}", std::env::consts::EXE_SUFFIX);
+        let name = format!("codexhost{}", std::env::consts::EXE_SUFFIX);
         match self {
             Self::MacosDmg(macos) => macos.app_path.join("Contents/MacOS").join(name),
             _ => self.resources_root().join("bin").join(name),

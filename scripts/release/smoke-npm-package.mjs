@@ -24,7 +24,7 @@ import {
 import { releaseTarget } from "./targets.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
-const executablePaths = ["bin/boft", "libexec/boft-shim", "libexec/boft-updater"];
+const executablePaths = ["bin/codexhost", "libexec/codexhost-shim", "libexec/codexhost-updater"];
 
 function requireArgument(arguments_, name) {
   const index = arguments_.indexOf(name);

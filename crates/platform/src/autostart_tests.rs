@@ -141,11 +141,11 @@ fn linux_oneshot_preserves_paths_without_shell_expansion() {
 fn windows_run_quotes_npm_paths_and_enforces_utf16_limit() {
     assert_eq!(
         windows_run_command(&[
-            r"C:\Program Files\codexhost\bin\boft-start.exe".into(),
+            r"C:\Program Files\codexhost\bin\codexhost-start.exe".into(),
             "--autostart".into()
         ])
         .unwrap(),
-        r#""C:\Program Files\codexhost\bin\boft-start.exe" --autostart"#
+        r#""C:\Program Files\codexhost\bin\codexhost-start.exe" --autostart"#
     );
     let arguments = vec![
         r"C:\Program Files\nodejs\node.exe".into(),
@@ -187,8 +187,8 @@ fn windows_run_quotes_npm_paths_and_enforces_utf16_limit() {
 #[test]
 fn windows_packaged_entrypoint_uses_the_gui_launcher_but_npm_keeps_node() {
     let root = crate::temporary_directory("autostart-windows-entrypoint");
-    let launcher = root.join("boft.exe");
-    let start = root.join("boft-start.exe");
+    let launcher = root.join("codexhost.exe");
+    let start = root.join("codexhost-start.exe");
     let wrapper = root.join("cli.js");
     std::fs::write(&launcher, "fixture").unwrap();
     std::fs::write(&wrapper, "fixture").unwrap();

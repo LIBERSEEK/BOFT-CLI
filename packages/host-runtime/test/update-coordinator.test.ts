@@ -102,7 +102,9 @@ async function npmFixture(platform: "darwin" | "win32" | "linux" = "darwin"): Pr
   };
   await Promise.all([
     file(hostRuntimePath),
-    file(path.join(packageRoot, "libexec", windows ? "boft-updater.exe" : "boft-updater")),
+    file(
+      path.join(packageRoot, "libexec", windows ? "codexhost-updater.exe" : "codexhost-updater"),
+    ),
     file(environment.CODEXHOST_LAUNCHER_EXECUTABLE),
     file(environment.CODEXHOST_NPM_NODE_PATH),
     file(environment.CODEXHOST_NPM_CLI_PATH),
@@ -144,7 +146,7 @@ async function macFixture(): Promise<{
   };
   await Promise.all([
     file(hostRuntimePath),
-    file(path.join(resources, "libexec", "boft-updater")),
+    file(path.join(resources, "libexec", "codexhost-updater")),
     file(environment.CODEXHOST_LAUNCHER_EXECUTABLE),
     file(
       path.join(resources, "app", "codexhost-distribution.json"),
@@ -402,7 +404,7 @@ describe("Host update coordinator", () => {
     await vi.waitFor(async () =>
       expect(await readFile(path.join(operation, "request-v1.json"), "utf8")).not.toEqual(""),
     );
-    await expect(readFile(path.join(operation, "boft-updater.exe"))).resolves.toBeDefined();
+    await expect(readFile(path.join(operation, "codexhost-updater.exe"))).resolves.toBeDefined();
     // Preparation finishes after start() resolves; let the background step settle.
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(spawnUpdater).not.toHaveBeenCalled();
@@ -701,14 +703,14 @@ describe("Host update coordinator", () => {
       fetchLatest: async () => ({
         version: "1.2.3",
         releaseNotes: "Release 1.2.3",
-        releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.3",
+        releaseNotesUrl: "https://github.com/LiberSeek/BOFT-CLI/releases/tag/v1.2.3",
         assets: [
           {
-            name: "codexhost-1.2.3-macos-arm64.dmg",
+            name: "boft-cli-1.2.3-macos-arm64.dmg",
             size: bytes.length,
             digest: `sha256:${digest(bytes)}`,
             downloadUrl:
-              "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.2.3/codexhost-1.2.3-macos-arm64.dmg",
+              "https://github.com/LiberSeek/BOFT-CLI/releases/download/v1.2.3/boft-cli-1.2.3-macos-arm64.dmg",
           },
         ],
       }),
@@ -793,14 +795,14 @@ describe("Host update coordinator", () => {
       fetchLatest: async () => ({
         version: "1.2.3",
         releaseNotes: "Release 1.2.3",
-        releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.3",
+        releaseNotesUrl: "https://github.com/LiberSeek/BOFT-CLI/releases/tag/v1.2.3",
         assets: [
           {
-            name: "codexhost-1.2.3-macos-arm64.dmg",
+            name: "boft-cli-1.2.3-macos-arm64.dmg",
             size: bytes.length,
             digest: `sha256:${digest(bytes)}`,
             downloadUrl:
-              "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.2.3/codexhost-1.2.3-macos-arm64.dmg",
+              "https://github.com/LiberSeek/BOFT-CLI/releases/download/v1.2.3/boft-cli-1.2.3-macos-arm64.dmg",
           },
         ],
       }),
@@ -846,14 +848,14 @@ describe("Host update coordinator", () => {
       fetchLatest: async () => ({
         version: "1.2.3",
         releaseNotes: "Release 1.2.3",
-        releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.3",
+        releaseNotesUrl: "https://github.com/LiberSeek/BOFT-CLI/releases/tag/v1.2.3",
         assets: [
           {
-            name: "codexhost-1.2.3-macos-arm64.dmg",
+            name: "boft-cli-1.2.3-macos-arm64.dmg",
             size: bytes.length,
             digest: `sha256:${digest(bytes)}`,
             downloadUrl:
-              "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.2.3/codexhost-1.2.3-macos-arm64.dmg",
+              "https://github.com/LiberSeek/BOFT-CLI/releases/download/v1.2.3/boft-cli-1.2.3-macos-arm64.dmg",
           },
         ],
       }),
@@ -925,14 +927,14 @@ describe("Host update coordinator", () => {
       fetchLatest: async () => ({
         version: "1.2.3",
         releaseNotes: "Release 1.2.3",
-        releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.3",
+        releaseNotesUrl: "https://github.com/LiberSeek/BOFT-CLI/releases/tag/v1.2.3",
         assets: [
           {
-            name: "codexhost-1.2.3-macos-arm64.dmg",
+            name: "boft-cli-1.2.3-macos-arm64.dmg",
             size: bytes.length,
             digest: `sha256:${digest(bytes)}`,
             downloadUrl:
-              "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.2.3/codexhost-1.2.3-macos-arm64.dmg",
+              "https://github.com/LiberSeek/BOFT-CLI/releases/download/v1.2.3/boft-cli-1.2.3-macos-arm64.dmg",
           },
         ],
       }),

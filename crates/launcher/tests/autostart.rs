@@ -17,8 +17,8 @@ fn cli_contract_and_status_are_read_only_in_isolated_home() {
             .as_nanos()
     ));
     fs::create_dir(&root).unwrap();
-    let source = std::path::Path::new(env!("CARGO_BIN_EXE_boft"));
-    let installed = root.join("bin/boft");
+    let source = std::path::Path::new(env!("CARGO_BIN_EXE_codexhost"));
+    let installed = root.join("bin/codexhost");
     fs::create_dir(installed.parent().unwrap()).unwrap();
     fs::copy(source, &installed).unwrap();
     let command_at = |executable: &std::path::Path, args: &[&str]| {

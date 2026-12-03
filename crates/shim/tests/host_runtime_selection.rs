@@ -45,7 +45,7 @@ impl Fixture {
     }
 
     fn command(&self, managed: bool) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_boft-shim"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_codexhost-shim"));
         command
             .args(["app-server", "--stdio"])
             .env(STOCK_CODEX_PATH_ENV, &self.node)

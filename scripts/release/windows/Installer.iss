@@ -3,10 +3,9 @@ AppId={{8A7B4E80-A650-4D47-9D05-8D4D7F13E67E}
 AppName=BOFT CLI
 AppVersion={#ProductVersion}
 AppPublisher=LiberSeek
-DefaultDirName={localappdata}\Programs\boft
+DefaultDirName={localappdata}\Programs\codexhost
 DefaultGroupName=BOFT CLI
 DisableProgramGroupPage=yes
-UsePreviousAppDir=no
 PrivilegesRequired=lowest
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
@@ -15,7 +14,7 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=BOFT CLI
 SetupIconFile=..\..\..\crates\launcher\assets\codexhost.ico
-UninstallDisplayIcon={app}\bin\boft-start.exe
+UninstallDisplayIcon={app}\bin\codexhost-start.exe
 
 #if Architecture == "x64"
 ArchitecturesAllowed=x64compatible
@@ -27,7 +26,7 @@ ArchitecturesInstallIn64BitMode=arm64
 
 [Files]
 ; Extract the new helper before touching an existing installation, including older versions.
-Source: "{#PayloadRoot}\libexec\boft-updater.exe"; DestName: "boft-install-helper.exe"; Flags: dontcopy
+Source: "{#PayloadRoot}\libexec\codexhost-updater.exe"; DestName: "codexhost-install-helper.exe"; Flags: dontcopy
 ; Includes libexec\codexhost-shell.exe when present in the payload.
 Source: "{#PayloadRoot}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
@@ -36,16 +35,16 @@ Type: files; Name: "{userprograms}\BOFT.lnk"
 Type: files; Name: "{userprograms}\BOFT console.lnk"
 
 [Icons]
-Name: "{userdesktop}\BOFT CLI"; Filename: "{app}\bin\boft-start.exe"; WorkingDir: "{app}"; AppUserModelID: "com.codexhost.shell"
-Name: "{userprograms}\BOFT CLI"; Filename: "{app}\bin\boft-start.exe"; WorkingDir: "{app}"; AppUserModelID: "com.codexhost.shell"
-Name: "{userprograms}\BOFT CLI console"; Filename: "{app}\bin\boft-start.exe"; Parameters: "--console"; WorkingDir: "{app}"; AppUserModelID: "com.codexhost.shell"
+Name: "{userdesktop}\BOFT CLI"; Filename: "{app}\bin\codexhost-start.exe"; WorkingDir: "{app}"
+Name: "{userprograms}\BOFT CLI"; Filename: "{app}\bin\codexhost-start.exe"; WorkingDir: "{app}"; AppUserModelID: "com.codexhost.shell"
+Name: "{userprograms}\BOFT CLI console"; Filename: "{app}\bin\codexhost-start.exe"; Parameters: "--console"; WorkingDir: "{app}"
 
 [Dirs]
 Name: "{app}"
 
 [UninstallRun]
-Filename: "{app}\bin\boft.exe"; Parameters: "stop"; Flags: runhidden; RunOnceId: "StopCodexhostServices"
-Filename: "{app}\bin\boft.exe"; Parameters: "autostart off"; Flags: runhidden; RunOnceId: "DisableCodexhostAutostart"
+Filename: "{app}\bin\codexhost.exe"; Parameters: "stop"; Flags: runhidden; RunOnceId: "StopCodexhostServices"
+Filename: "{app}\bin\codexhost.exe"; Parameters: "autostart off"; Flags: runhidden; RunOnceId: "DisableCodexhostAutostart"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
@@ -60,11 +59,11 @@ var
 begin
   Result := '';
   try
-    ExtractTemporaryFile('boft-install-helper.exe');
+    ExtractTemporaryFile('codexhost-install-helper.exe');
     { PrepareToInstall runs after Install is clicked, before the file-in-use check.
       Append a dot so even a drive-root destination has no trailing argument backslash. }
     if not ExecAndLogOutput(
-      ExpandConstant('{tmp}\boft-install-helper.exe'),
+      ExpandConstant('{tmp}\codexhost-install-helper.exe'),
       'prepare-install --install-root ' + AddQuotes(AddBackslash(ExpandConstant('{app}')) + '.'),
       ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) then
       Result := 'Could not start BOFT CLI installation preparation: ' + SysErrorMessage(ResultCode)

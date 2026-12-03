@@ -65,7 +65,7 @@ async function npmLayout(platform: NodeJS.Platform = process.platform) {
   const updater = path.join(
     packageRoot,
     "libexec",
-    platform === "win32" ? "boft-updater.exe" : "boft-updater",
+    platform === "win32" ? "codexhost-updater.exe" : "codexhost-updater",
   );
   await writeFile(updater, "updater");
   const npmCli = path.join(root, "npm-cli.js");
@@ -241,11 +241,11 @@ describe("console updates", () => {
   it("discovers npm runtime paths from a global installation when CODEXHOST_NPM_* env vars are absent", async () => {
     const prefix = path.join(root, "prefix");
     const modules = path.join(prefix, "lib", "node_modules");
-    const packageRoot = path.join(modules, "@codexhost", "cli-darwin-arm64");
+    const packageRoot = path.join(modules, "@liberseek", "boft-cli-darwin-arm64");
     const appDirectory = path.join(packageRoot, "app");
     const nodePath = path.join(prefix, "bin", "node");
     const npmCliPath = path.join(modules, "npm", "bin", "npm-cli.js");
-    const launcherPath = path.join(modules, "@codexhost", "cli", "bin", "codexhost.js");
+    const launcherPath = path.join(modules, "@liberseek", "boft-cli", "bin", "codexhost.js");
     await Promise.all([
       mkdir(appDirectory, { recursive: true }),
       mkdir(path.join(packageRoot, "libexec"), { recursive: true }),

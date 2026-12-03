@@ -12,8 +12,8 @@ DMG_PATH="$3"
 BUNDLE_VERSION="$4"
 
 case "$APP_PATH" in
-  */codexhost.app) ;;
-  *) echo "error: app output must end with /codexhost.app" >&2; exit 2 ;;
+  */BOFT.app) ;;
+  *) echo "error: app output must end with /BOFT.app" >&2; exit 2 ;;
 esac
 case "$DMG_PATH" in
   *.dmg) ;;
@@ -21,9 +21,9 @@ case "$DMG_PATH" in
 esac
 
 for relative in \
-  bin/boft \
-  libexec/boft-shim \
-  libexec/boft-updater \
+  bin/codexhost \
+  libexec/codexhost-shim \
+  libexec/codexhost-updater \
   runtime/node \
   app/codexhost-distribution.json \
   app/console-server.mjs \
@@ -67,16 +67,17 @@ rm -rf "$APP_PATH" "$DMG_STAGE"
 rm -f "$DMG_PATH"
 mkdir -p "$CONTENTS/MacOS" "$RESOURCES" "$OUTPUT_DIRECTORY"
 
-cp "$PAYLOAD_ROOT/bin/boft" "$CONTENTS/MacOS/boft"
+cp "$PAYLOAD_ROOT/bin/codexhost" "$CONTENTS/MacOS/codexhost"
+ln -s codexhost "$CONTENTS/MacOS/boft"
 cp -R "$PAYLOAD_ROOT/libexec" "$RESOURCES/libexec"
 cp -R "$PAYLOAD_ROOT/runtime" "$RESOURCES/runtime"
 cp -R "$PAYLOAD_ROOT/app" "$RESOURCES/app"
 cp -R "$PAYLOAD_ROOT/licenses" "$RESOURCES/licenses"
 cp "$PAYLOAD_ROOT/THIRD_PARTY_NOTICES.txt" "$RESOURCES/THIRD_PARTY_NOTICES.txt"
 chmod 755 \
-  "$CONTENTS/MacOS/boft" \
-  "$RESOURCES/libexec/boft-shim" \
-  "$RESOURCES/libexec/boft-updater" \
+  "$CONTENTS/MacOS/codexhost" \
+  "$RESOURCES/libexec/codexhost-shim" \
+  "$RESOURCES/libexec/codexhost-updater" \
   "$RESOURCES/runtime/node"
 
 # Move the embedded desktop shell bundle into Contents/Helpers so strict
@@ -112,7 +113,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key>
   <string>BOFT CLI</string>
   <key>CFBundleExecutable</key>
-  <string>boft</string>
+  <string>codexhost</string>
   <key>CFBundleIconFile</key>
   <string>codexhost.icns</string>
   <key>CFBundleIdentifier</key>
@@ -143,15 +144,15 @@ PLIST
 SIGN_IDENTITY="${CODEXHOST_MACOS_SIGN_IDENTITY:--}"
 
 /usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$RESOURCES/runtime/node"
-/usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$RESOURCES/libexec/boft-shim"
-/usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$RESOURCES/libexec/boft-updater"
+/usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$RESOURCES/libexec/codexhost-shim"
+/usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$RESOURCES/libexec/codexhost-updater"
 if [[ -d "$CONTENTS/Helpers/CodexHost.app" ]]; then
   /usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$CONTENTS/Helpers/CodexHost.app/Contents/MacOS/CodexHost"
   /usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$CONTENTS/Helpers/CodexHost.app"
 elif [[ -f "$RESOURCES/libexec/codexhost-shell" ]]; then
   /usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$RESOURCES/libexec/codexhost-shell"
 fi
-/usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$CONTENTS/MacOS/boft"
+/usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$CONTENTS/MacOS/codexhost"
 /usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$APP_PATH"
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 "$RESOURCES/runtime/node" -e 'if (process.version !== "v24.22.1") process.exit(1)'

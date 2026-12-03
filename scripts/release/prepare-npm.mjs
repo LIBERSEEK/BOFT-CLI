@@ -288,17 +288,17 @@ export function expectedNpmPackagePaths(target) {
     ...expectedWebPaths(target),
     "package.json",
     "README.md",
-    `bin/boft${target.executableSuffix}`,
-    `libexec/boft-shim${target.executableSuffix}`,
+    `bin/codexhost${target.executableSuffix}`,
+    `libexec/codexhost-shim${target.executableSuffix}`,
     ...(target.hostPlatform === "win32"
-      ? ["libexec/boft-node-repl.exe", "libexec/codexhost-screenshot.exe"]
+      ? ["libexec/codexhost-node-repl.exe", "libexec/codexhost-screenshot.exe"]
       : []),
     ...(target.hostPlatform === "darwin"
       ? MACOS_SHELL_BUNDLE_PATHS
       : target.hostPlatform !== "linux"
         ? [`libexec/codexhost-shell${target.executableSuffix}`]
         : []),
-    `libexec/boft-updater${target.executableSuffix}`,
+    `libexec/codexhost-updater${target.executableSuffix}`,
     "app/codexhost-distribution.json",
     "app/console-server.mjs",
     "app/console-web.js",
@@ -477,8 +477,8 @@ if (platformVersion !== version) {
 }
 startupTrace("platform package resolved");
 const executableSuffix = process.platform === "win32" ? ".exe" : "";
-const launcher = path.join(packageRoot, "bin", \`boft\${executableSuffix}\`);
-const shim = path.join(packageRoot, "libexec", \`boft-shim\${executableSuffix}\`);
+const launcher = path.join(packageRoot, "bin", \`codexhost\${executableSuffix}\`);
+const shim = path.join(packageRoot, "libexec", \`codexhost-shim\${executableSuffix}\`);
 const hostRuntime = path.join(packageRoot, "app", "host-runtime.mjs");
 const desktopController = path.join(packageRoot, "app", "desktop-controller.mjs");
 const rendererExtension = path.join(packageRoot, "app", "renderer-extension.js");
@@ -1241,21 +1241,21 @@ export async function prepareNpmPackage({
 
   const rustOutput = path.join(root, "target", target.rustTarget, "release");
   await copyReleaseFile(
-    path.join(rustOutput, `boft${target.executableSuffix}`),
-    path.join(packageRoot, "bin", `boft${target.executableSuffix}`),
+    path.join(rustOutput, `codexhost${target.executableSuffix}`),
+    path.join(packageRoot, "bin", `codexhost${target.executableSuffix}`),
     "npm Launcher",
     true,
   );
   await copyReleaseFile(
-    path.join(rustOutput, `boft-shim${target.executableSuffix}`),
-    path.join(packageRoot, "libexec", `boft-shim${target.executableSuffix}`),
+    path.join(rustOutput, `codexhost-shim${target.executableSuffix}`),
+    path.join(packageRoot, "libexec", `codexhost-shim${target.executableSuffix}`),
     "npm Shim",
     true,
   );
   if (target.hostPlatform === "win32") {
     await copyReleaseFile(
-      path.join(rustOutput, "boft-node-repl.exe"),
-      path.join(packageRoot, "libexec", "boft-node-repl.exe"),
+      path.join(rustOutput, "codexhost-node-repl.exe"),
+      path.join(packageRoot, "libexec", "codexhost-node-repl.exe"),
       "npm Desktop tool proxy",
       true,
     );
@@ -1267,8 +1267,8 @@ export async function prepareNpmPackage({
     );
   }
   await copyReleaseFile(
-    path.join(rustOutput, `boft-updater${target.executableSuffix}`),
-    path.join(packageRoot, "libexec", `boft-updater${target.executableSuffix}`),
+    path.join(rustOutput, `codexhost-updater${target.executableSuffix}`),
+    path.join(packageRoot, "libexec", `codexhost-updater${target.executableSuffix}`),
     "npm Updater",
     true,
   );

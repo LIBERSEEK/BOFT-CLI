@@ -19,17 +19,12 @@ fn detect_default_macos_app_bundle() -> Option<PathBuf> {
     {
         return Some(app_bundle.to_path_buf());
     }
-    let system_app = PathBuf::from("/Applications/codexhost.app");
-    if system_app.join("Contents/MacOS/codexhost").is_file() {
-        return Some(system_app);
-    }
-    if let Some(home) = env::var_os("HOME") {
-        let user_app = PathBuf::from(home).join("Applications/codexhost.app");
-        if user_app.join("Contents/MacOS/codexhost").is_file() {
-            return Some(user_app);
-        }
-    }
-    None
+    let user_applications =
+        env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications"));
+    std::iter::once(PathBuf::from("/Applications"))
+        .chain(user_applications)
+        .flat_map(|directory| [directory.join("BOFT.app"), directory.join("codexhost.app")])
+        .find(|app| app.join("Contents/MacOS/codexhost").is_file())
 }
 
 fn parse_optional_app_flag(
@@ -47,7 +42,7 @@ fn parse_optional_app_flag(
             "--app" => {
                 let value = arguments
                     .get(index + 1)
-                    .ok_or("--app requires an absolute path to codexhost.app")?;
+                    .ok_or("--app requires an absolute path to the app bundle")?;
                 let candidate = PathBuf::from(value);
                 if !candidate.is_absolute() {
                     return Err("--app path must be absolute".into());
@@ -92,9 +87,7 @@ fn format_status_human(status: &codexhost_platform::MacOsLocalSigningStatus) -> 
 
 pub fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     let Some((action, rest)) = arguments.split_first() else {
-        return Err(
-            "usage: codexhost macos-signing status|setup|remove [--app <path>] [--json]".into(),
-        );
+        return Err("usage: boft macos-signing status|setup|remove [--app <path>] [--json]".into());
     };
     let (explicit_app, json) = parse_optional_app_flag(rest)?;
     let data_dir = startup_record::data_directory().ok_or("User data directory is unavailable")?;
@@ -103,14 +96,14 @@ pub fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     let status = match action.as_str() {
         "status" => inspect_macos_local_signing(&data_dir, app_path.as_deref())?,
         "setup" => {
-            let target = app_path
-                .ok_or("could not locate codexhost.app; pass --app /Applications/codexhost.app")?;
+            let target =
+                app_path.ok_or("could not locate BOFT.app; pass --app /Applications/BOFT.app")?;
             setup_macos_local_signing(&data_dir, Path::new(&target))?
         }
         "remove" => remove_macos_local_signing(&data_dir, app_path.as_deref())?,
         _ => {
             return Err(
-                "usage: codexhost macos-signing status|setup|remove [--app <path>] [--json]".into(),
+                "usage: boft macos-signing status|setup|remove [--app <path>] [--json]".into(),
             );
         }
     };

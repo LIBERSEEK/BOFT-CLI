@@ -209,14 +209,14 @@ server.listen(0, '127.0.0.1', () => console.log(server.address().port));
     }
 
     fn public_command(&self, action: &str) -> Command {
-        self.public_command_at(Path::new(env!("CARGO_BIN_EXE_boft")), action)
+        self.public_command_at(Path::new(env!("CARGO_BIN_EXE_codexhost")), action)
     }
 
     #[cfg(unix)]
     fn installed_launcher(&self) -> PathBuf {
-        let launcher = self.root.join("bin/boft");
+        let launcher = self.root.join("bin/codexhost");
         fs::create_dir_all(launcher.parent().unwrap()).unwrap();
-        fs::copy(env!("CARGO_BIN_EXE_boft"), &launcher).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_codexhost"), &launcher).unwrap();
         launcher
     }
 
@@ -258,7 +258,7 @@ server.listen(0, '127.0.0.1', () => console.log(server.address().port));
     }
 
     fn pair_command(&self, action: &str) -> Command {
-        let mut command = self.launcher_command(Path::new(env!("CARGO_BIN_EXE_boft")));
+        let mut command = self.launcher_command(Path::new(env!("CARGO_BIN_EXE_codexhost")));
         command
             .args(["web", action, "--json", "--relay", "relay.example.test"])
             .arg("--node")
@@ -321,8 +321,8 @@ fn ssh_default_and_start_menu_launch_web_without_reading_desktop_preferences() {
     let app = fixture.root.join("app");
     fs::create_dir(&bin).unwrap();
     fs::create_dir(&app).unwrap();
-    let launcher = bin.join("boft");
-    fs::copy(env!("CARGO_BIN_EXE_boft"), &launcher).unwrap();
+    let launcher = bin.join("codexhost");
+    fs::copy(env!("CARGO_BIN_EXE_codexhost"), &launcher).unwrap();
     fs::copy(
         fixture.root.join("host-runtime.mjs"),
         app.join("host-runtime.mjs"),
@@ -667,7 +667,7 @@ fn web_pair_and_alias_reuse_background_services_and_keep_clean_json_output() {
 
     // Forward --lan, --public-url, --trusted-proxy, --lang, and validate flag conflicts.
     let lan = fixture
-        .launcher_command(Path::new(env!("CARGO_BIN_EXE_boft")))
+        .launcher_command(Path::new(env!("CARGO_BIN_EXE_codexhost")))
         .args(["web", "pair", "--lan", "--json", "--yes"])
         .arg("--node")
         .arg(&fixture.node)
@@ -686,7 +686,7 @@ fn web_pair_and_alias_reuse_background_services_and_keep_clean_json_output() {
     );
 
     let public = fixture
-        .launcher_command(Path::new(env!("CARGO_BIN_EXE_boft")))
+        .launcher_command(Path::new(env!("CARGO_BIN_EXE_codexhost")))
         .args([
             "web",
             "pair",
@@ -721,7 +721,7 @@ fn web_pair_and_alias_reuse_background_services_and_keep_clean_json_output() {
     );
 
     let conflict = fixture
-        .launcher_command(Path::new(env!("CARGO_BIN_EXE_boft")))
+        .launcher_command(Path::new(env!("CARGO_BIN_EXE_codexhost")))
         .args(["web", "pair", "--lan", "--relay", "relay.example.test"])
         .output()
         .unwrap();
@@ -729,7 +729,7 @@ fn web_pair_and_alias_reuse_background_services_and_keep_clean_json_output() {
     assert!(String::from_utf8_lossy(&conflict.stderr).contains("cannot be combined"));
 
     let proxy_only = fixture
-        .launcher_command(Path::new(env!("CARGO_BIN_EXE_boft")))
+        .launcher_command(Path::new(env!("CARGO_BIN_EXE_codexhost")))
         .args(["web", "pair", "--trusted-proxy", "127.0.0.1"])
         .output()
         .unwrap();
@@ -1024,9 +1024,9 @@ fn missing_host_entry_reports_failure_but_still_stops_web_and_console() {
     let launcher = fixture
         .root
         .join("bin")
-        .join(format!("boft{}", std::env::consts::EXE_SUFFIX));
+        .join(format!("codexhost{}", std::env::consts::EXE_SUFFIX));
     fs::create_dir_all(launcher.parent().unwrap()).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_boft"), &launcher).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_codexhost"), &launcher).unwrap();
     fs::create_dir_all(fixture.root.join("app")).unwrap();
     fs::copy(
         fixture.root.join("console-server.mjs"),
@@ -1351,7 +1351,7 @@ fn service_supervisor_hands_off_once_and_can_retry_without_desktop() {
         fs::create_dir_all(&operation).unwrap();
         let status = operation.join("status-v1.json");
         let request = operation.join("request-v1.json");
-        let helper = operation.join("boft-updater");
+        let helper = operation.join("codexhost-updater");
         let _helper_cleanup = FinishHelper(operation.join("finish"));
         let helper_source = format!(
             r##"#!{}

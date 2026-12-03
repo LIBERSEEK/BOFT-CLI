@@ -547,7 +547,7 @@ describe("development Desktop start", () => {
     const nodePath = path.join(root, "runtime", "node.exe");
     const artifacts = materializeArtifacts(root, "win32", nodePath);
 
-    expect(artifacts.launcher).toBe(path.join(root, "target", "debug", "boft.exe"));
+    expect(artifacts.launcher).toBe(path.join(root, "target", "debug", "codexhost.exe"));
     expect(artifacts.hostRuntime).toBe(
       path.join(root, "packages", "host-runtime", "dist", "main.js"),
     );
@@ -710,7 +710,7 @@ describe("development Desktop start", () => {
       arguments: [path.join(root, "npm-cli.js"), "run", "build"],
     });
     expect(invocations[2].arguments.slice(0, 2)).toEqual(["host", "restart"]);
-    expect(invocations[3].command).toBe(path.join(root, "target", "debug", "boft.exe"));
+    expect(invocations[3].command).toBe(path.join(root, "target", "debug", "codexhost.exe"));
     expect(invocations[3].arguments).toContain(piPath);
     expect(invocations[3].options).toMatchObject({
       cwd: root,
@@ -936,7 +936,7 @@ describe("development Desktop start", () => {
     const nodePath = path.join(root, "node.exe");
     materializeArtifacts(root, "win32", nodePath);
     const spawnImplementation = vi.fn((command, args) => {
-      if (command === path.join(root, "target", "debug", "boft.exe") && args[0] === "launch") {
+      if (command === path.join(root, "target", "debug", "codexhost.exe") && args[0] === "launch") {
         return exitingChild(9);
       }
       return exitingChild();

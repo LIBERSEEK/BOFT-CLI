@@ -122,10 +122,10 @@ describe("release Payload", () => {
       const paths = await validatePayload({ payloadRoot: root, target, root: "/repo/source" });
       expect(paths).toEqual(expectedPayloadPaths(target));
       expect(paths).toHaveLength(
-        39 + preinstalledHarnessPluginPaths().length + expectedWebPaths(target).length,
+        40 + preinstalledHarnessPluginPaths().length + expectedWebPaths(target).length,
       );
       expect(expectedPayloadPaths(releaseTarget("windows-x64"))).toHaveLength(
-        38 +
+        39 +
           preinstalledHarnessPluginPaths().length +
           expectedWebPaths(releaseTarget("windows-x64")).length,
       );
@@ -138,14 +138,19 @@ describe("release Payload", () => {
       expect(paths).toContain("app/plugins/codex-usage/plugin.mjs");
       expect(paths).toContain("app/plugins/codex-usage/manifest.json");
       expect(expectedPayloadPaths(releaseTarget("windows-x64"))).toContain(
-        "libexec/boft-node-repl.exe",
+        "libexec/codexhost-node-repl.exe",
       );
       expect(expectedPayloadPaths(releaseTarget("windows-x64"))).toContain(
         "libexec/codexhost-screenshot.exe",
       );
       expect(paths).not.toContain("libexec/codexhost-screenshot");
-      expect(paths).not.toContain("libexec/boft-node-repl");
-      expect(expectedPayloadPaths(releaseTarget("windows-x64"))).toContain("bin/boft-start.exe");
+      expect(paths).not.toContain("libexec/codexhost-node-repl");
+      expect(expectedPayloadPaths(releaseTarget("windows-x64"))).toContain(
+        "bin/codexhost-start.exe",
+      );
+      expect(paths).toContain("bin/codexhost");
+      expect(paths).toContain("bin/boft");
+      expect(expectedPayloadPaths(releaseTarget("windows-x64"))).toContain("bin/boft.exe");
       expect(paths).toContain("libexec/CodexHost.app/Contents/Info.plist");
       expect(paths).toContain("libexec/CodexHost.app/Contents/MacOS/CodexHost");
       expect(paths).toContain("libexec/CodexHost.app/Contents/Resources/AppIcon.icns");
@@ -156,7 +161,7 @@ describe("release Payload", () => {
       );
       const linuxPaths = expectedPayloadPaths(releaseTarget("linux-arm64"));
       expect(linuxPaths).toHaveLength(
-        34 +
+        35 +
           preinstalledHarnessPluginPaths().length +
           expectedWebPaths(releaseTarget("linux-arm64")).length,
       );
@@ -165,7 +170,7 @@ describe("release Payload", () => {
         "app/web-modules/node_modules/node-pty/prebuilds/linux-arm64/pty.node",
       );
       expect(linuxPaths.filter((relative) => relative.includes("codexhost-shell"))).toEqual([]);
-      expect(paths).toContain("libexec/boft-updater");
+      expect(paths).toContain("libexec/codexhost-updater");
       expect(paths).toContain("app/codexhost-distribution.json");
       expect(paths).not.toContain("release-manifest.json");
       expect(paths).not.toContain("SHA256SUMS.txt");
