@@ -4258,10 +4258,11 @@ describe("Renderer Updates page", () => {
       rel: "noopener noreferrer",
     });
     expect(aboutPage.children.at(-1)).toBe(brand);
-    const brandImage = descendants(brand as FakeElement).find(
-      ({ tagName }) => tagName === "img",
-    ) as (FakeElement & { src?: string }) | undefined;
-    expect(brandImage?.src).toContain("codexhost-brand-icon.png");
+    const brandVideo = descendants(brand as FakeElement).find(
+      ({ tagName }) => tagName === "video",
+    ) as (FakeElement & { src?: string; loop?: boolean; muted?: boolean }) | undefined;
+    expect(brandVideo).toMatchObject({ loop: true, muted: true });
+    expect(brandVideo?.src).toContain("logo-animated.mp4");
     expect(text.indexOf("请给我们一个 Star")).toBeLessThan(text.indexOf("LIBERSEEK"));
 
     cleanup?.();

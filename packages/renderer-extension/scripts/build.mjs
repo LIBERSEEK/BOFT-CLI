@@ -29,7 +29,7 @@ for (const { entry, format, outfile, minify } of entries) {
     format,
     target: "es2024",
     minify,
-    loader: { ".png": "dataurl", ".svg": "dataurl", ".css": "text" },
+    loader: { ".png": "dataurl", ".svg": "dataurl", ".mp4": "dataurl", ".css": "text" },
     plugins: [tailwindEsbuildPlugin()],
     outfile,
   });

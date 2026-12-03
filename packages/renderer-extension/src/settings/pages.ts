@@ -69,7 +69,7 @@ import {
   RendererUpdateRequestTimeoutError,
   runBoundedRendererUpdateRequest,
 } from "./update-request.js";
-import brandLogoUrl from "../assets/codexhost-brand-icon.png";
+import liberseekLogoVideoUrl from "../assets/logo-animated.mp4";
 import { createRendererColoredBrandMark } from "../renderer-brand-mark.js";
 import { createRendererUpdateStatusPoll } from "./update-status-poll.js";
 import { confirmUpdateWithRunningTasks } from "./update-confirmation.js";
@@ -82,6 +82,8 @@ export const CODEXHOST_RELEASES_LATEST_URL = `${CODEXHOST_RELEASES_URL}/latest`;
 export const CODEXHOST_ISSUES_URL = `${CODEXHOST_GITHUB_REPOSITORY_URL}/issues`;
 export const CODEXHOST_NPM_MANUAL_UPDATE_COMMAND = "npm install -g @liberseek/boft-cli@latest";
 export const LIBERSEEK_WEBSITE_URL = "https://liberseek.ai";
+// Codex Desktop CSP allows media-src data: but not arbitrary https hosts.
+export const LIBERSEEK_LOGO_VIDEO_URL = liberseekLogoVideoUrl;
 
 interface RendererUserAgentData {
   readonly platform?: string;
@@ -447,10 +449,15 @@ function aboutPage(
       liberseek.target = "_blank";
       liberseek.rel = "noopener noreferrer";
       liberseek.setAttribute("aria-label", messages.aboutBrand);
-      const liberseekLogo = document.createElement("img");
+      const liberseekLogo = document.createElement("video");
       liberseekLogo.className = "settings-about-liberseek__logo";
-      liberseekLogo.src = brandLogoUrl;
-      liberseekLogo.alt = "";
+      liberseekLogo.src = LIBERSEEK_LOGO_VIDEO_URL;
+      liberseekLogo.autoplay = true;
+      liberseekLogo.loop = true;
+      liberseekLogo.muted = true;
+      liberseekLogo.playsInline = true;
+      liberseekLogo.preload = "metadata";
+      liberseekLogo.setAttribute("aria-hidden", "true");
       const liberseekCopy = document.createElement("div");
       liberseekCopy.className = "settings-about-liberseek__copy";
       const liberseekName = document.createElement("span");
