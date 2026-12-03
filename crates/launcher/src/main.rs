@@ -64,13 +64,13 @@ use codexhost_platform::{
     prompt_running_desktop, show_error_dialog, terminate_process_by_id,
 };
 use compatibility::{MAX_CONTROLLER_READINESS_LINE_BYTES, parse_controller_readiness_line};
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use desktop_attachment::wait_for_host_chain;
 #[cfg(target_os = "windows")]
 use desktop_attachment::{
     HostChainWaitOutcome, endpoint_ready, publish_runtime_descriptor, stop_stale_launcher,
     wait_for_host_chain_outcome,
 };
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use desktop_attachment::{HostChainWaitOutcome, wait_for_host_chain_outcome};
 use desktop_attachment::{
     LauncherOwnership, RuntimeControl, acquire_launcher_ownership, allocate_runtime_control,
 };
@@ -199,6 +199,7 @@ const USAGE: &str = "usage:
   boft launch-prefs get --json
   boft launch-prefs set --surface <native-shell|codex-desktop> [--onboarding-completed true|false]
   boft web [--background] [--connect-devices] [--host <address>] [--port <port>] [--public-url <url>] [--trusted-proxy <addresses>] [--relay <control-host>]
+  boft web pair [--lang <zh|en>] [--relay <control-host> | --lan | --public-url <url> [--trusted-proxy <addresses>]] [--json] [--yes] [--non-interactive]
   boft stop
   boft status
   boft autostart on|off|status
@@ -1022,19 +1023,24 @@ fn supervise_desktop(
     startup_trace("Desktop Controller ready");
     let desktop_pid = desktop.root_snapshot().id;
     startup_trace("waiting for Host chain");
-    let host_ready = wait_for_host_chain(
+    let host_outcome = wait_for_host_chain_outcome(
         desktop.root_snapshot(),
         options,
+        None,
         Duration::from_secs(60),
         stopping,
     );
     if stopping()? {
         return stop_managed_desktop_for_update(&mut desktop, &mut controller);
     }
-    if !host_ready? {
+    let host_outcome = host_outcome?;
+    if let Some(error) = host_chain_failure_message(host_outcome) {
         let _ = stop_desktop_controller(&mut controller);
         let _ = desktop.shutdown(Duration::from_secs(2));
-        return Err("Codex Desktop did not start the codexhost Host chain before timeout".into());
+        return Err(error.into());
+    }
+    if host_outcome == HostChainWaitOutcome::Stopped {
+        return stop_managed_desktop_for_update(&mut desktop, &mut controller);
     }
     startup_trace("Host chain ready");
     runtime_instance::write_descriptor(descriptor_path, &descriptor)?;
@@ -1081,6 +1087,22 @@ fn supervise_desktop(
             return Ok(());
         }
         thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn host_chain_failure_message(outcome: HostChainWaitOutcome) -> Option<&'static str> {
+    match outcome {
+        HostChainWaitOutcome::DesktopExited => {
+            Some("Codex Desktop exited before starting the codexhost Host chain")
+        }
+        HostChainWaitOutcome::TimedOut => {
+            Some("Codex Desktop did not start the codexhost Host chain before timeout")
+        }
+        HostChainWaitOutcome::DirectStockCliWithoutShim => {
+            Some("Codex Desktop started the official Codex CLI without the codexhost Shim")
+        }
+        HostChainWaitOutcome::Ready | HostChainWaitOutcome::Stopped => None,
     }
 }
 
@@ -2223,7 +2245,25 @@ mod tests {
         validate_external_http_url, validate_loopback_root_url,
     };
     #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn confirmed_desktop_exit_has_a_distinct_message_from_host_chain_timeout() {
+        assert_eq!(
+            host_chain_failure_message(HostChainWaitOutcome::DesktopExited),
+            Some("Codex Desktop exited before starting the codexhost Host chain")
+        );
+        assert_eq!(
+            host_chain_failure_message(HostChainWaitOutcome::TimedOut),
+            Some("Codex Desktop did not start the codexhost Host chain before timeout")
+        );
+        assert_eq!(
+            host_chain_failure_message(HostChainWaitOutcome::Ready),
+            None
+        );
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     use super::{DESKTOP_TREE_REFRESH_INTERVAL, desktop_tree_refresh_due};
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    use super::{HostChainWaitOutcome, host_chain_failure_message};
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn throttles_full_desktop_tree_refreshes() {
