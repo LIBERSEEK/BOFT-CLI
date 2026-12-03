@@ -442,6 +442,7 @@ export interface ClaudeAdapterDependencies {
   }): Promise<{ sessionId: string }>;
   getSessionInfo(input: { sessionId: string }): Promise<ClaudeSessionMetadata | undefined>;
   listSessions(): Promise<readonly ClaudeSessionMetadata[]>;
+  inspectCustomProviderAccounts?(signal?: AbortSignal): Promise<readonly HarnessAccountSnapshot[]>;
   inspectInstallation(): void;
   /** Null means the native transcript is absent, not a successfully read empty history. */
   readSessionMessages(input: { cwd: string; sessionId: string }): Promise<unknown[] | null>;

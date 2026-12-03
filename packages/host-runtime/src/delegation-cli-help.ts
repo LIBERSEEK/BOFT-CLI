@@ -6,6 +6,11 @@ The response includes totalTurns (before message filtering), from, to and turns.
 Text messages output starts with totalTurns/from/to, then Thread metadata and ---; each Turn has a #<turnNumber> <status> section with verbatim user and final reply text. Compact result output keeps the latest nonempty progress while running, omitted once stopped.`;
 
 const COMMAND_HELP = {
+  "group read": `usage: boft group read <roomId> [--from <seq>] [--to <seq>] [--limit <n>] [--format text|json|compact]
+Read public messages in ascending sequence order. Ranges are inclusive. With no range or limit, reads the latest 50 messages.`,
+  "group post": `usage: boft group post <roomId> [--to @handle]... (--message <text> | --message-file <path|->) [--format text|json|compact]
+Post a public message as the calling member Thread, or as a human from the local CLI. Use --message-file - for stdin.`,
+
   "host list": `boft host list [--format json|compact|text]
 List paired remote Peer Hosts (remote-peer:<id>) with online status, delegation support, and known workspace paths. Peer tokens and raw URLs are never exposed.`,
   "host info": `boft host info [--refresh true|false] [--format json|compact|text]
@@ -36,14 +41,14 @@ List Harnesses available in the active Runtime, or on a paired remote-peer:<id> 
 Read available Models, native defaults, Thinking options, and configuration capabilities.
 Use the returned Model and Thinking IDs for explicit selections.
 Copy the displayed ID into --model. Advertised tiers use ~fast for Fast or ~ultrafast for Ultrafast. In JSON, a Fast variant is listed under fastModel.id.`,
-  "delegate start": `boft delegate start --harness <id> (--task <text> | --task-file <path|->) [--host <hostId>] [--task-name <name>] [--cwd <path>] [--worktree <branch>] [--base <ref>] [--model <id>] [--thinking <option-id>] [--parent-thread <thread>] [--request-id <id>] [--ref <uri>]... [--watch true|false] [--watch-timeout-ms <n>] [--format json|compact|text]
+  "delegate start": `boft delegate start (--harness <id> | --role <slug> | --role <slug> --harness <id>) (--task <text> | --task-file <path|->) [--host <hostId>] [--task-name <name>] [--cwd <path>] [--worktree <branch>] [--base <ref>] [--model <id>] [--thinking <option-id>] [--parent-thread <thread>] [--request-id <id>] [--ref <uri>]... [--watch true|false] [--watch-timeout-ms <n>] [--format json|compact|text]
 Create an independent child Thread, submit the task, and return immediately.
 --host targets a paired remote-peer:<id> Host (requires explicit --cwd on the remote Host; --worktree/--base run on the remote Host; --watch is unsupported across hosts).
 --task and --task-file are mutually exclusive. --task-file reads UTF-8 from a file, or stdin for -; maximum 262144 bytes (256 KiB) before removing one final LF or CRLF. Other whitespace and special characters are preserved; empty/whitespace-only input is rejected. Terminal stdin is rejected: use a quoted heredoc (<<'EOF') or a pipe. --task is unchanged.
 --task-name supplies a short subtask name (1-120 characters); otherwise the first task line is used.
 The child title is the subtask name only, fixed at creation; parent titles are not appended. Existing Threads are not renamed.
 Use a Model ID from harness inspect. Suffixes such as gpt-6.2-sol~fast and gpt-6.2-sol~ultrafast select advertised tiers; otherwise the suffix is literal.
-Omit --model and --thinking to use the configured delegation defaults, or the Harness native defaults when unset.
+Configuration precedence is explicit CLI flags > Role config (when using the Role's Harness) > configured delegation defaults > Harness native defaults. Passing --harness with a different Harness overrides the Role's Harness and drops the Role's Model and Thinking defaults while still injecting the Role's Markdown instructions on Turn 1 of the child Thread.
 --cwd overrides the child workspace; a relative path resolves against the caller process cwd. Otherwise use the resolved parent Thread workspace, then the Host Runtime process cwd.
 --worktree creates a new branch and workspace at <main-repository>.worktrees/<sanitized-branch>, then uses it as the child cwd. The source is --cwd, or the caller process cwd when omitted (not the parent Thread workspace).
 --base requires --worktree and defaults to that source checkout's HEAD commit, including detached HEAD. JSON and compact responses add worktree {path, branch, base}, where base is the resolved commit SHA. Existing branches/directories, merges, rebases, unmerged indexes, non-Git cwd and unresolved bases are rejected. Uncommitted source changes are not copied.
@@ -54,13 +59,14 @@ Reuse --request-id for an idempotent retry. Identical recent parent/target/task/
 --ref records where the work came from, such as an issue URL; repeat it for several. Absolute URIs only, at most 16 per Thread; credentials in a URI are removed. A child inherits its parent Thread's references.
 An external client that omits --parent-thread starts the work as itself (parent client:<name>) and must pass --cwd.
 The response confirms cwd and parent. Use its Thread reference with thread read, wait, send, cancel, or watch.`,
-  "thread send": `boft thread send <thread> (--message <text> | --message-file <path|->) [--host <hostId>] [--interrupt] [--steer true|false] [--watch true|false] [--watch-timeout-ms <n>] [--format json|compact|text]
+  "thread send": `boft thread send <thread> (--message <text> | --message-file <path|->) [--host <hostId>] [--interrupt] [--steer true|false] [--mailbox true|false] [--watch true|false] [--watch-timeout-ms <n>] [--format json|compact|text]
 Start a new Turn in a writable Thread and return after submission. Accepts thread://<id>?hostId=<encoded-host-id> or --host <remote-peer:id> for paired Peers.
 A Desktop SSH link also works from a Codex or external Harness Thread when the Runtime confirms that the caller is running on the same SSH Host. Use a local Thread ID for --watch on that Host.
 --message and --message-file are mutually exclusive. --message-file reads UTF-8 from a file, or stdin for -; maximum 262144 bytes (256 KiB) before removing one final LF or CRLF. Other whitespace and special characters are preserved; empty/whitespace-only input is rejected. Terminal stdin is rejected: use a quoted heredoc (<<'EOF') or a pipe. --message is unchanged.
-Without --interrupt or --steer true, THREAD_BUSY means the current Turn is still active. Messages are not queued.
+Without --interrupt, --steer true or --mailbox true, THREAD_BUSY means the current Turn is still active, or queued Desktop/Web follow-ups go first; the message is not kept.
+--mailbox true sends at once when the Thread is free and nothing else waits for it. Otherwise the message waits in the Thread's mailbox (kept across Host restarts, up to 6 hours; at most 50 pending messages and 256 KiB total UTF-8 text per recipient, returning MAILBOX_FULL when exceeded) and everything waiting, watch notifications included, is delivered as one Turn when the Thread is free and its queued follow-ups have run; the delivered Turn names each sender. The response has delivery=started or delivery=mailbox. With --watch true, a kept message reports watch state afterDelivery and is watched from its delivery, so a delivered Turn that ends at once is still notified. Not available with --host. thread watches lists waiting messages.
 --interrupt cancels an active Turn and confirms it stopped before sending (30 s stop timeout); an idle Thread is sent normally. Cancellation failure/timeout sends nothing. It preserves existing watches, suppressing the temporary stop notification; it never retries or queues a failed send.
---steer true and --interrupt true are mutually exclusive; asking for both is rejected before any request.
+--steer true and --interrupt true are mutually exclusive, and --mailbox true cannot be combined with either; such requests are rejected before sending. --steer true and --interrupt may start ahead of queued follow-ups.
 --steer true uses the same adjustment operation as Desktop: native steering where supported, otherwise stop and resend. An idle Thread starts a new Turn. Omitted or false keeps the busy rejection above.
 Success confirms acceptance, not execution in the current Turn or task completion. Use read/wait to observe the result.
 --watch true registers a watch only after sending succeeds, notifying the resolved caller (CODEXHOST_THREAD_ID, then CODEX_THREAD_ID; otherwise the external client itself). The response's watch field has the same shape as delegate start: watching/alreadyTerminal, or notRegistered with a reason, including a missing caller. --watch-timeout-ms requires --watch true and defaults to 1740000 (29 min). Cross-host watches are unsupported.`,
@@ -125,8 +131,8 @@ export const DELEGATION_HELP = `usage:
   boft thread file <thread> --path <file>
   boft harness list
   boft harness inspect <harness>
-  boft delegate start --harness <id> (--task <text> | --task-file <path|->)
-  boft thread send <thread> (--message <text> | --message-file <path|->) [--interrupt] [--steer true|false] [--watch true]
+  boft delegate start (--harness <id> | --role <slug>) (--task <text> | --task-file <path|->)
+  boft thread send <thread> (--message <text> | --message-file <path|->) [--interrupt] [--steer true|false] [--mailbox true] [--watch true]
   boft thread cancel <thread>
   boft thread read <thread>
   boft thread export <thread> (rarely needed)
@@ -135,6 +141,8 @@ export const DELEGATION_HELP = `usage:
   boft thread watch <thread>
   boft thread watches
   boft thread list
+  boft group read <roomId>
+  boft group post <roomId> (--message <text> | --message-file <path|->)
   boft client add|list|set|remove
   boft events
 
@@ -164,6 +172,7 @@ export function delegationCliHelp(arguments_: readonly string[]): string | undef
       group === "project" ||
       group === "harness" ||
       group === "thread" ||
+      group === "group" ||
       group === "client"
     ) {
       const usages = Object.entries(COMMAND_HELP)

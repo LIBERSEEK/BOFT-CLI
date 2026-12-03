@@ -530,7 +530,8 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.slot:has([data-harness-id]) {
+.slot:has([data-harness-id]),
+.slot:has([data-role-avatar]) {
   width: 14px;
   color: inherit;
 }
@@ -540,18 +541,37 @@
   margin-left: 8px;
 }
 
+.sessionRow:has([data-role-avatar]) .title,
+.searchResultHeading:has([data-role-avatar]) .searchResultTitle {
+  margin-left: 10px;
+}
+
+.sessionRow:has([data-role-badge]) .title {
+  margin-left: 5px;
+}
+
+.sessionRow:has([data-group-prefix]) .title {
+  margin-left: 4px;
+}
+
 .statusOverlay {
   display: contents;
 }
 
 /* Only an idle ambient decoration may overlay identity; activity lives at the right. */
-.slot:has([data-harness-id]) .statusOverlay {
+.slot:has([data-harness-id]) .statusOverlay,
+.slot:has([data-role-avatar]) .statusOverlay {
   display: inline-flex;
   position: absolute;
   right: -3px;
   bottom: -3px;
   transform: scale(0.65);
   transform-origin: bottom right;
+}
+
+.slot:has([data-role-avatar]) .statusOverlay {
+  right: -5px;
+  bottom: -3px;
 }
 
 .visuallyHidden {

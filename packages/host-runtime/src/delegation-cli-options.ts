@@ -1,3 +1,4 @@
+import { roleSlugSchema } from "@codexhost/shared-contracts";
 import { DelegationControlError } from "./delegation-types.js";
 
 /** Options whose value is user text: the next argument is taken verbatim, even empty or dash-leading. */
@@ -24,6 +25,13 @@ export function consumesNextArgument(argument: string, next: string | undefined)
   return next !== undefined && !next.startsWith("--");
 }
 
+export function parseDelegationRoleSlug(value: string | undefined): string | undefined {
+  const slug = roleSlugSchema.optional().safeParse(value);
+  if (!slug.success)
+    throw new DelegationControlError("INVALID_ARGUMENT", "--role requires a valid Role slug");
+  return slug.data;
+}
+
 export function parseDelegationTurnRange(options: ReadonlyMap<string, string>): {
   from?: number;
   to?: number;
@@ -44,7 +52,11 @@ export function parseDelegationTurnRange(options: ReadonlyMap<string, string>): 
   return range;
 }
 
-export function parseDelegationArguments(arguments_: readonly string[]): DelegationCliArguments {
+export function parseDelegationArguments(
+  arguments_: readonly string[],
+  additionalRepeatable: readonly string[] = [],
+): DelegationCliArguments {
+  const repeatable = new Set([...REPEATABLE_OPTIONS, ...additionalRepeatable]);
   const positionals: string[] = [];
   const parsed = new Map<string, string>();
   const repeated = new Map<string, string[]>();
@@ -57,7 +69,7 @@ export function parseDelegationArguments(arguments_: readonly string[]): Delegat
     }
     const separator = argument.indexOf("=");
     const name = separator === -1 ? argument : argument.slice(0, separator);
-    if (parsed.has(name) && !REPEATABLE_OPTIONS.has(name))
+    if (parsed.has(name) && !repeatable.has(name))
       throw new DelegationControlError("INVALID_ARGUMENT", `${name} may only be provided once`);
     let optionValue: string | undefined;
     if (separator !== -1) {
@@ -71,8 +83,7 @@ export function parseDelegationArguments(arguments_: readonly string[]): Delegat
     if (optionValue === undefined || (optionValue === "" && !FREE_TEXT_OPTIONS.has(name)))
       throw new DelegationControlError("INVALID_ARGUMENT", `${name} requires a value`);
     parsed.set(name, optionValue);
-    if (REPEATABLE_OPTIONS.has(name))
-      repeated.set(name, [...(repeated.get(name) ?? []), optionValue]);
+    if (repeatable.has(name)) repeated.set(name, [...(repeated.get(name) ?? []), optionValue]);
   }
   return { positionals, options: parsed, repeated };
 }

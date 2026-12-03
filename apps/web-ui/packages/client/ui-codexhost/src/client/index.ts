@@ -12,11 +12,32 @@ import type {} from "@deepseek-ai/dsh-client-ui-sidebar/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-workspace/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type {} from "@deepseek-ai/dsh-client-ui-settings/client";
+import { GROUPS_CHANGED_EVENT, type AgentRole } from "@codexhost/shared-contracts";
 import { registerHarnessDiscovery } from "./harness-discovery.tsx";
 import { registerSkillLibrary } from "./skill-library.tsx";
 import { registerThreadReferenceDiscovery } from "./thread-reference-discovery.ts";
 import { registerThreadReferenceAction } from "./thread-reference-action.ts";
+import { RolesAction, type RolesActionFace } from "./roles/RolesIcon.tsx";
+import { RolesPage, type RolesPageFace } from "./roles/RolesPage.tsx";
+import { registerRoleMentionDiscovery } from "./roles/role-mention-discovery.tsx";
+import { en as rolesEn, zh as rolesZh, type RolesLocaleKey } from "./roles/locales.ts";
+import { GroupStore } from "./groups/store.ts";
+import { GroupChatPage, type GroupChatPageFace } from "./groups/GroupChatPage.tsx";
+import { GroupSidebarSection } from "./groups/GroupSidebarSection.tsx";
+import { GroupSidebarRowSlot, type GroupSidebarRowFace } from "./groups/GroupSidebarRow.tsx";
+import {
+  GroupChatsVisibilityRow,
+  type GroupChatsVisibilityFace,
+} from "./groups/GroupChatsVisibilityRow.tsx";
+import { SessionGroupPrefix } from "./groups/SessionGroupPrefix.tsx";
+import {
+  ReturnToGroupBanner,
+  type ReturnToGroupBannerFace,
+} from "./groups/ReturnToGroupBanner.tsx";
+import { GroupOverlays, type GroupOverlaysFace } from "./groups/GroupOverlays.tsx";
+import { en as groupsEn, zh as groupsZh, type GroupsLocaleKey } from "./groups/locales.ts";
 import {
   desktopScreenshotApi,
   handoffApi,
@@ -43,11 +64,11 @@ import {
   type VoiceInputFace,
 } from "./VoiceInput.tsx";
 import { ImportIcon } from "./ImportIcon.tsx";
-import { registerVideoPreview } from "./VideoPreview.tsx";
+import { registerMediaPreview } from "./MediaPreview.tsx";
 import { DocumentDownload, DocumentDownloadAction } from "./DocumentDownload.tsx";
 import { RemoteAccessAction, type RemoteAccessActionFace } from "./RemoteAccessAction.tsx";
 import type {} from "@deepseek-ai/dsh-api-session-controller/client";
-import { SessionHarnessIcon } from "./SessionHarnessIcon.tsx";
+import { SessionHarnessIcon, SessionRoleBadge } from "./SessionHarnessIcon.tsx";
 import { NativeGoalBar } from "./NativeGoalBar.tsx";
 import { HostConnectionStatus } from "./HostConnectionStatus.tsx";
 import { SessionOpeningNotice } from "./SessionOpeningNotice.tsx";
@@ -110,7 +131,11 @@ import { ImportPage, type ImportPageFace } from "./ImportPage.tsx";
 import { HostSettingsSection, type HostSettingsSectionFace } from "./HostSettingsSection.tsx";
 import { SettingsLauncher, type SettingsLauncherFace } from "./SettingsLauncher.tsx";
 import { AndroidHostSwitcherAction } from "./AndroidHostSwitcherAction.tsx";
-import { CodexDesktopAction } from "./CodexDesktopAction.tsx";
+import {
+  CodexDesktopRow,
+  getCodexDesktopBridge,
+  type CodexDesktopRowFace,
+} from "./CodexDesktopRow.tsx";
 import type {} from "@deepseek-ai/dsh-client-ui-theme/client";
 import type {} from "@deepseek-ai/dsh-client-shortcuts/client";
 import { en, zh, type ImportLocaleKey } from "./locales.ts";
@@ -119,14 +144,30 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface LocaleNamespaceMap {
     /** CodexHost import panel copy. */
     codexhostImport: ImportLocaleKey;
+    /** CodexHost Custom Agent Roles copy. */
+    codexhostRoles: RolesLocaleKey;
+    /** CodexHost Multi-Harness Group Chat copy. */
+    codexhostGroups: GroupsLocaleKey;
   }
 }
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = "codexhostImport";
 
+/** Dictionary namespace for Custom Agent Roles surfaces. */
+export const ROLES_NS = "codexhostRoles";
+
+/** Dictionary namespace for Multi-Harness Group Chat surfaces. */
+export const GROUPS_NS = "codexhostGroups";
+
 /** The id shared by the sidebar entry and the main panel it opens. */
 export const PANEL_ID = "codexhost-import" as MainPanelId;
+
+/** The id shared by the Roles sidebar entry and its badge gallery panel. */
+export const ROLES_PANEL_ID = "codexhost-roles" as MainPanelId;
+
+/** The main panel id for Multi-Harness Group Chat rooms. */
+export const GROUP_CHAT_PANEL_ID = "codexhost-group-chat" as MainPanelId;
 
 /** Services used by the panel. */
 export const inject = [
@@ -161,8 +202,16 @@ const HOST_SETTINGS_PAGES = [
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), "ui-codexhost: dictionaries");
+  ctx.effect(
+    () => ctx.locale.register(ROLES_NS, { zh: rolesZh, en: rolesEn }),
+    "ui-codexhost: roles dictionaries",
+  );
+  ctx.effect(
+    () => ctx.locale.register(GROUPS_NS, { zh: groupsZh, en: groupsEn }),
+    "ui-codexhost: groups dictionaries",
+  );
   const t = ctx.locale.bind(NS);
-  registerVideoPreview(ctx);
+  registerMediaPreview(ctx);
   ctx.slots.inject("sidebar.right.tab.document.actions", () =>
     ctx.slots.register(
       {
@@ -369,8 +418,262 @@ export function apply(ctx: ClientContext): void {
     }, "ui-codexhost: voice shortcuts");
   });
   ctx.inject(["connection", "modelDirectories", "commandUi"], (scope) => {
+    registerRoleMentionDiscovery(scope);
     registerHarnessDiscovery(scope);
     registerSkillLibrary(scope);
+  });
+  ctx.inject(["modelDirectories"], (scope) => {
+    const { roles, harnessCatalog } = scope.modelDirectories;
+    void roles.load().catch(() => {
+      /* surfaced on the Roles page / Harness picker */
+    });
+    const startChatWithRole = async (role: AgentRole): Promise<void> => {
+      // Verify the Role's Harness has an available model before creating a blank draft.
+      await scope.modelDirectories.resolveRoleSelection(role);
+      const workspaces = scope.workspaces.list.getSnapshot();
+      const sessions = scope.sessions.list.getSnapshot();
+      let workspaceId: WorkspaceId | undefined;
+      if (!workspaces.canStartProjectless) {
+        const localWorkspaces = workspaces.items.filter(
+          (item) => !String(item.workspaceId).startsWith("web-remote:"),
+        );
+        const activeSessionId = Object.values(sessions.byId).find(
+          (item) => (item.retainedBy.mainView ?? 0) > 0,
+        )?.id;
+        workspaceId =
+          (activeSessionId === undefined
+            ? undefined
+            : localWorkspaces.find((item) => item.sessionIds.includes(activeSessionId))
+                ?.workspaceId) ?? localWorkspaces[0]?.workspaceId;
+      }
+      const sessionId = await scope.sessions.create(
+        workspaceId === undefined ? undefined : { workspaceId },
+      );
+      await scope.modelDirectories.startWithRole(sessionId, role);
+      scope.layout.selectPanel(null);
+      scope.uiWorkspace.openSession(sessionId);
+    };
+    scope.slots.inject("main", () =>
+      scope.slots.register(
+        {
+          name: "main",
+          key: ROLES_PANEL_ID,
+          locale: ROLES_NS,
+          inject: (): RolesPageFace => ({
+            rolesStore: roles.store,
+            loadRoles: () => roles.load(),
+            refreshRoles: () => roles.refresh(),
+            loadRoleCatalog: (refresh) => roles.loadCatalog(refresh),
+            likeRoleCatalog: (slug) => roles.likeCatalogRole(slug),
+            saveRole: (input) => roles.save(input),
+            deleteRole: (slug) => roles.remove(slug),
+            harnessCatalog,
+            locale: {
+              get: () => ctx.locale.getLocale().active,
+              subscribe: (listener) => ctx.locale.subscribe(listener),
+            },
+            startChatWithRole,
+          }),
+        },
+        RolesPage,
+      ),
+    );
+    scope.slots.inject("sidebar.primary.action", () =>
+      scope.slots.register(
+        {
+          name: "sidebar.primary.action",
+          id: ROLES_PANEL_ID,
+          order: 30,
+          locale: ROLES_NS,
+          inject: (): RolesActionFace => ({
+            openRoles: () => ctx.layout.selectPanel(ROLES_PANEL_ID),
+          }),
+        },
+        RolesAction,
+      ),
+    );
+  });
+  ctx.inject(["uiSession", "modelDirectories"], (scope) => {
+    const { roles, harnessCatalog } = scope.modelDirectories;
+    const groupStore = new GroupStore({
+      selectGroupPanel: () => {
+        scope.layout.selectPanel(GROUP_CHAT_PANEL_ID);
+      },
+      closeGroupPanelIfActive: () => {
+        scope.layout.selectPanel(null);
+      },
+      openNativeThread: (threadId) => {
+        scope.layout.selectPanel(null);
+        scope.uiWorkspace.openSession(threadId as SessionId);
+      },
+      isGroupPanelActive: () =>
+        scope.layout.panelInfo.getSnapshot().activePanelId === GROUP_CHAT_PANEL_ID,
+      markMemberSessionsRead: (threadIds) => {
+        scope.uiSession.markCompletionsRead(threadIds as readonly SessionId[]);
+      },
+    });
+    void groupStore.loadRooms().catch(() => {
+      /* surfaced on the Group Chat page when opened */
+    });
+    scope.effect(
+      () =>
+        scope.layout.panelInfo.subscribe(() => {
+          groupStore.handleGroupPanelActive(
+            scope.layout.panelInfo.getSnapshot().activePanelId === GROUP_CHAT_PANEL_ID,
+          );
+        }),
+      "ui-codexhost: sync group read cursor on panel switch",
+    );
+    scope.effect(
+      () =>
+        scope.uiSession.sessionStatus.subscribe(() => {
+          groupStore.reconcileSessionStatuses(scope.uiSession.sessionStatus.getSnapshot());
+        }),
+      "ui-codexhost: suppress group-triggered member completion unread",
+    );
+    scope.effect(
+      () =>
+        scope.remote.$on(GROUPS_CHANGED_EVENT, (payload) => {
+          const roomId = typeof payload === "string" ? payload : payload?.roomId;
+          groupStore.handleGroupsChanged(roomId);
+        }),
+      "ui-codexhost: groups changed event",
+    );
+    scope.effect(
+      () =>
+        scope.on("connection/reset", () => {
+          void groupStore.refreshRooms().catch(() => undefined);
+        }),
+      "ui-codexhost: refresh groups on reconnect",
+    );
+    scope.effect(
+      () => scope.uiWorkspace.setGroupSidebarSource(groupStore.sidebarRooms),
+      "ui-codexhost: bind group sidebar source",
+    );
+    scope.effect(
+      () =>
+        scope.sessions.list.subscribe(() => {
+          const activeSessionId = Object.values(scope.sessions.list.getSnapshot().byId).find(
+            (item) => (item.retainedBy.mainView ?? 0) > 0,
+          )?.id;
+          groupStore.reconcileActiveSession(activeSessionId);
+        }),
+      "ui-codexhost: reconcile group return banner",
+    );
+    const sidebarFace: GroupSidebarRowFace = {
+      groupStore,
+      sessionsList: scope.sessions.list,
+      sessionStatus: scope.uiSession.sessionStatus,
+      groupPanelId: GROUP_CHAT_PANEL_ID,
+    };
+    scope.slots.inject("settings.general.item", () =>
+      scope.slots.register(
+        {
+          name: "settings.general.item",
+          id: "codexhost.group-chats-visibility",
+          order: 26,
+          locale: GROUPS_NS,
+          inject: (): GroupChatsVisibilityFace => ({ groupStore }),
+        },
+        GroupChatsVisibilityRow,
+      ),
+    );
+    scope.slots.inject("sidebar.session.row.titlePrefix", () =>
+      scope.slots.register(
+        {
+          name: "sidebar.session.row.titlePrefix",
+          id: "codexhost.groupPrefix",
+          order: 10,
+          inject: () => ({ groupStore }),
+        },
+        SessionGroupPrefix,
+      ),
+    );
+    scope.slots.inject("sidebar.workspaces.groups.section", () =>
+      scope.slots.register(
+        {
+          name: "sidebar.workspaces.groups.section",
+          locale: GROUPS_NS,
+          inject: (): GroupSidebarRowFace => sidebarFace,
+        },
+        GroupSidebarSection,
+      ),
+    );
+    scope.slots.inject("sidebar.workspaces.groups.row", () =>
+      scope.slots.register(
+        {
+          name: "sidebar.workspaces.groups.row",
+          locale: GROUPS_NS,
+          inject: (): GroupSidebarRowFace => sidebarFace,
+        },
+        GroupSidebarRowSlot,
+      ),
+    );
+    const searchLocalSessions = async (
+      query: string,
+      signal: AbortSignal,
+    ): Promise<readonly { readonly sessionId: SessionId; readonly snippet: string }[]> => {
+      const result = await scope.sessions.search(query, signal);
+      return result.ok ? result.value.items : [];
+    };
+    const loadSessionSummary = (sessionId: SessionId): Promise<void> =>
+      scope.sessions.loadSummary(sessionId);
+    const loadMoreSessions = (): Promise<void> => scope.sessions.loadMore();
+
+    scope.slots.inject("main", () =>
+      scope.slots.register(
+        {
+          name: "main",
+          key: GROUP_CHAT_PANEL_ID,
+          locale: GROUPS_NS,
+          inject: (): GroupChatPageFace => ({
+            groupStore,
+            sessionsList: scope.sessions.list,
+            sessionStatus: scope.uiSession.sessionStatus,
+            workspacesList: scope.workspaces.list,
+            rolesStore: roles.store,
+            loadRoles: () => roles.load(),
+            harnessCatalog,
+            searchSessions: searchLocalSessions,
+            loadSessionSummary,
+            loadMoreSessions,
+          }),
+        },
+        GroupChatPage,
+      ),
+    );
+    scope.slots.inject("conversation.header.notice", () =>
+      scope.slots.register(
+        {
+          name: "conversation.header.notice",
+          id: "codexhost.group-return",
+          locale: GROUPS_NS,
+          inject: (): ReturnToGroupBannerFace => ({ groupStore }),
+        },
+        ReturnToGroupBanner,
+      ),
+    );
+    scope.slots.inject("shell.overlay", () =>
+      scope.slots.register(
+        {
+          name: "shell.overlay",
+          id: "codexhost.group-overlays",
+          locale: GROUPS_NS,
+          inject: (): GroupOverlaysFace => ({
+            groupStore,
+            rolesStore: roles.store,
+            loadRoles: () => roles.load(),
+            harnessCatalog,
+            workspacesList: scope.workspaces.list,
+            sessionsList: scope.sessions.list,
+            searchSessions: searchLocalSessions,
+            loadSessionSummary,
+            loadMoreSessions,
+          }),
+        },
+        GroupOverlays,
+      ),
+    );
   });
   const hostIdOfSession = (sessionId: SessionId): string => {
     const row = ctx.sessions.list.getSnapshot().byId[sessionId];
@@ -602,6 +905,35 @@ export function apply(ctx: ClientContext): void {
       NotificationsRow,
     ),
   );
+  const codexDesktopBridge = getCodexDesktopBridge();
+  if (codexDesktopBridge !== undefined) {
+    ctx.effect(() => {
+      let active = true;
+      let dispose: (() => void) | undefined;
+      void codexDesktopBridge.isInstalled().then(
+        (installed) => {
+          if (!active || !installed) return;
+          dispose = ctx.slots.inject("settings.general.item", () =>
+            ctx.slots.register(
+              {
+                name: "settings.general.item",
+                id: "codexhost.codex-desktop",
+                order: 95,
+                locale: NS,
+                inject: (): CodexDesktopRowFace => ({ bridge: codexDesktopBridge }),
+              },
+              CodexDesktopRow,
+            ),
+          );
+        },
+        () => {},
+      );
+      return () => {
+        active = false;
+        dispose?.();
+      };
+    }, "ui-codexhost: codex desktop setting");
+  }
   ctx.slots.inject("sidebar.footer.action", () =>
     ctx.slots.register(
       {
@@ -611,17 +943,6 @@ export function apply(ctx: ClientContext): void {
         locale: NS,
       },
       AndroidHostSwitcherAction,
-    ),
-  );
-  ctx.slots.inject("sidebar.footer.action", () =>
-    ctx.slots.register(
-      {
-        name: "sidebar.footer.action",
-        id: "codexhost-codex-desktop",
-        order: 20,
-        locale: NS,
-      },
-      CodexDesktopAction,
     ),
   );
 
@@ -677,21 +998,33 @@ export function apply(ctx: ClientContext): void {
     );
   });
 
-  for (const name of [
-    "sidebar.session.row.identity",
-    "workspace.recent.shortcut.identity",
+  for (const [name, roleSize] of [
+    ["sidebar.session.row.identity", 22],
+    ["workspace.recent.shortcut.identity", 22],
   ] as const) {
     ctx.slots.inject(name, () =>
       ctx.slots.register(
         {
           name,
           id: "codexhost.harness",
-          inject: () => ({ list: ctx.sessions.list }),
+          inject: () => ({ list: ctx.sessions.list, roleSize }),
         },
         SessionHarnessIcon,
       ),
     );
   }
+
+  ctx.slots.inject("sidebar.session.row.titlePrefix", () =>
+    ctx.slots.register(
+      {
+        name: "sidebar.session.row.titlePrefix",
+        id: "codexhost.roleBadge",
+        order: 20,
+        inject: () => ({ list: ctx.sessions.list }),
+      },
+      SessionRoleBadge,
+    ),
+  );
 
   ctx.slots.inject("conversation.header.notice", () =>
     ctx.slots.register(

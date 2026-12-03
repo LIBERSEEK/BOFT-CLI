@@ -6,6 +6,27 @@ import {
   HOST_EXTENSION_MANAGEMENT_METHODS,
   hostExtensionRevisionSchema,
 } from "./host-extension-management.js";
+import {
+  ROLES_CATALOG_METHOD,
+  ROLES_DELETE_METHOD,
+  ROLES_GET_METHOD,
+  ROLES_LIKE_METHOD,
+  ROLES_LIST_METHOD,
+  ROLES_SAVE_METHOD,
+  threadRoleSnapshotSchema,
+} from "./agent-role.js";
+import {
+  GROUPS_ADD_MEMBER_METHOD,
+  GROUPS_CREATE_METHOD,
+  GROUPS_DELETE_METHOD,
+  GROUPS_GET_METHOD,
+  GROUPS_LIST_METHOD,
+  GROUPS_POST_MESSAGE_METHOD,
+  GROUPS_READ_MESSAGES_METHOD,
+  GROUPS_REMOVE_MEMBER_METHOD,
+  GROUPS_UPDATE_MEMBER_METHOD,
+  GROUPS_UPDATE_METHOD,
+} from "./group-chat.js";
 import { THREAD_ARCHIVE_CONFIRM_METHOD } from "./thread-archive-confirm.js";
 import { THREAD_HANDOFF_METHOD, threadHandoffMetadataSchema } from "./thread-handoff.js";
 import {
@@ -24,6 +45,7 @@ export const CLIENT_REQUEST_LIMIT_BYTES = 128 * 1024 * 1024;
 /** Permit an external Host to start an input admitted to its empty, idle queue. */
 export const THREAD_QUEUE_START_IF_EMPTY_PARAM = "codexhostQueueStartIfEmpty";
 export const THREAD_SECTION_CAPABILITY = "threadSectionsV1";
+export const GROUP_ROOMS_CAPABILITY = "groupRoomsV1";
 const threadSectionName = z.string().trim().min(1);
 const threadSectionId = z.string().min(1);
 const threadSectionAppearance = z.object({
@@ -73,6 +95,22 @@ export type ClientThreadSectionMutationResult = z.infer<
 
 export const CLIENT_CHANNEL_METHODS = [
   "codexhost/skills/list",
+  ROLES_LIST_METHOD,
+  ROLES_GET_METHOD,
+  ROLES_SAVE_METHOD,
+  ROLES_DELETE_METHOD,
+  ROLES_CATALOG_METHOD,
+  ROLES_LIKE_METHOD,
+  GROUPS_LIST_METHOD,
+  GROUPS_GET_METHOD,
+  GROUPS_CREATE_METHOD,
+  GROUPS_UPDATE_METHOD,
+  GROUPS_DELETE_METHOD,
+  GROUPS_ADD_MEMBER_METHOD,
+  GROUPS_UPDATE_MEMBER_METHOD,
+  GROUPS_REMOVE_MEMBER_METHOD,
+  GROUPS_POST_MESSAGE_METHOD,
+  GROUPS_READ_MESSAGES_METHOD,
   "codexhost/voice/status",
   "codexhost/voice/transcribe",
   "codexhost/harness/display-settings/get",
@@ -259,6 +297,11 @@ export const clientChannelEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("display-settings-changed"), cursor: clientChannelCursorSchema }),
   z.object({ type: z.literal("sections-changed"), cursor: clientChannelCursorSchema }),
   z.object({
+    type: z.literal("groups-changed"),
+    cursor: clientChannelCursorSchema,
+    roomId: z.string().optional(),
+  }),
+  z.object({
     type: z.literal("preferences-changed"),
     cursor: clientChannelCursorSchema,
     revision: z.number().int().nonnegative(),
@@ -420,6 +463,7 @@ export const clientThreadSnapshotSchema = z.object({
       status: z.object({ type: z.string() }).passthrough(),
       name: z.string().nullable().optional(),
       preview: z.string().optional(),
+      roleSnapshot: threadRoleSnapshotSchema.optional(),
       codexhostImportSource: clientThreadImportSourceSchema.optional(),
       turns: z.array(clientTurnSchema).length(0),
     })

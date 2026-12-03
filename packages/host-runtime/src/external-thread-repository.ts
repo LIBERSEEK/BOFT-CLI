@@ -37,6 +37,7 @@ import {
   type HarnessId,
   type HostThreadId,
   type HostTurnId,
+  type ThreadRoleSnapshot,
   type NativeCheckpointRef,
   type NativeSessionRef,
   type NativeTurnRef,
@@ -47,10 +48,11 @@ import {
   projectExternalSnapshot,
 } from "./external-subagent-threads.js";
 import { ownTurns } from "./external-thread-side-chat.js";
+import type { GroupRoomStore } from "./group-room-host.js";
 
 export type FailedTurn = NonNullable<StoredThreadRecordV1["failedTurns"]>[number];
 
-export interface ExternalThreadStore {
+export interface ExternalThreadStore extends GroupRoomStore {
   initialize(): Promise<void>;
   getThread(hostThreadId: HostThreadId): Promise<StoredThreadRecordV1 | null>;
   listThreads(): Promise<StoredThreadRecordV1[]>;
@@ -130,6 +132,10 @@ export interface ExternalThreadStore {
   replaceSectionPlacements(
     placements: readonly StoredSectionPlacementV1[],
   ): Promise<StoredSectionPlacementV1[]>;
+  getOfficialRoleSnapshot?: MappingStore["getOfficialRoleSnapshot"];
+  saveOfficialRoleSnapshot?: MappingStore["saveOfficialRoleSnapshot"];
+  removeOfficialRoleSnapshot?: MappingStore["removeOfficialRoleSnapshot"];
+  listOfficialRoleSnapshots?: MappingStore["listOfficialRoleSnapshots"];
   listThreadHandoffs?(): Promise<StoredThreadHandoffV1[]>;
   getThreadHandoff?(targetThreadId: HostThreadId): Promise<ThreadHandoffMetadata | null>;
   saveThreadHandoff?(
@@ -241,8 +247,12 @@ export function defaultMappingStoreDirectory(environment: NodeJS.ProcessEnv): st
 
 export function createProductionExternalThreadStore(
   environment: NodeJS.ProcessEnv,
+  options: { diagnose?: (message: string) => void } = {},
 ): ExternalThreadStore {
-  return new MappingStore({ directory: defaultMappingStoreDirectory(environment) });
+  return new MappingStore({
+    directory: defaultMappingStoreDirectory(environment),
+    ...(options.diagnose ? { diagnose: options.diagnose } : {}),
+  });
 }
 
 export class ExternalThreadRepository {
@@ -257,6 +267,33 @@ export class ExternalThreadRepository {
 
   close(): Promise<void> {
     return this.store.close();
+  }
+
+  listGroupRooms: GroupRoomStore["listGroupRooms"] = () => this.store.listGroupRooms();
+  getGroupRoom: GroupRoomStore["getGroupRoom"] = (id) => this.store.getGroupRoom(id);
+  saveGroupRoom: GroupRoomStore["saveGroupRoom"] = (room) => this.store.saveGroupRoom(room);
+  deleteGroupRoom: GroupRoomStore["deleteGroupRoom"] = (id) => this.store.deleteGroupRoom(id);
+  appendGroupMessage: GroupRoomStore["appendGroupMessage"] = (message) =>
+    this.store.appendGroupMessage(message);
+  readGroupMessages: GroupRoomStore["readGroupMessages"] = (id, options) =>
+    this.store.readGroupMessages(id, options);
+
+  async getOfficialRoleSnapshot(threadId: string): Promise<ThreadRoleSnapshot | null> {
+    return (await this.store.getOfficialRoleSnapshot?.(threadId)) ?? null;
+  }
+
+  saveOfficialRoleSnapshot(threadId: string, snapshot: ThreadRoleSnapshot): Promise<void> {
+    if (!this.store.saveOfficialRoleSnapshot)
+      throw new Error("Thread Store cannot persist an official Role snapshot");
+    return this.store.saveOfficialRoleSnapshot(threadId, snapshot);
+  }
+
+  async removeOfficialRoleSnapshot(threadId: string): Promise<void> {
+    await this.store.removeOfficialRoleSnapshot?.(threadId);
+  }
+
+  async listOfficialRoleSnapshots(): Promise<Map<string, ThreadRoleSnapshot>> {
+    return (await this.store.listOfficialRoleSnapshots?.()) ?? new Map();
   }
 
   /** Native Sessions a Thread of this Harness left behind when a message was edited or rolled back. */
@@ -819,6 +856,8 @@ export function createExternalThreadRecordInput(input: {
   inheritedTurnCount?: CreateProvisionalThreadInput["inheritedTurnCount"];
   importSourceRef?: CreateProvisionalThreadInput["importSourceRef"];
   subagent?: CreateProvisionalThreadInput["subagent"];
+  roleSnapshot?: CreateProvisionalThreadInput["roleSnapshot"];
+  pendingInjectedText?: CreateProvisionalThreadInput["pendingInjectedText"];
 }): CreateProvisionalThreadInput {
   return {
     hostThreadId: input.hostThreadId ?? hostThreadIdSchema.parse(randomUUID()),
@@ -838,6 +877,8 @@ export function createExternalThreadRecordInput(input: {
       : {}),
     ...(input.importSourceRef ? { importSourceRef: input.importSourceRef } : {}),
     ...(input.subagent ? { subagent: input.subagent } : {}),
+    ...(input.roleSnapshot ? { roleSnapshot: input.roleSnapshot } : {}),
+    ...(input.pendingInjectedText ? { pendingInjectedText: input.pendingInjectedText } : {}),
   };
 }
 
@@ -946,6 +987,7 @@ export function externalThreadValue(input: {
     ephemeral: record.ephemeral,
     canAcceptDirectInput: record.subagent ? false : input.loaded === false ? null : true,
     historyMode: record.historyMode,
+    ...(record.roleSnapshot ? { roleSnapshot: record.roleSnapshot } : {}),
     isPinned: record.isPinned,
     projectId: record.projectId ?? null,
     ...(record.projectlessWorkspace && !record.projectId

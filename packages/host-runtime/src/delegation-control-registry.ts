@@ -32,6 +32,7 @@ import {
   type ThreadListInput,
   type ThreadReadInput,
   type ThreadSendInput,
+  type ThreadMailInput,
   type ThreadSendResult,
   type ThreadWaitInput,
   type ThreadWatchInput,
@@ -337,6 +338,8 @@ export class DelegationControlRegistry implements DelegationControlApi, Delegati
   /** Handle an authenticated inbound Peer delegation request arriving over the local Client Channel. */
   async handlePeerDelegationChannelRequest(params: unknown): Promise<{ result: JsonValue }> {
     const result = await dispatchPeerDelegationRequest(this, params, {
+      roleHarness: async (slug, input) =>
+        (await this.#registrationForStart(input)).roleHarness?.(slug),
       onRemoteThreadStarted: (threadId, hopCount) => {
         this.markRemoteOriginThread(threadId, hopCount);
       },
@@ -441,6 +444,13 @@ export class DelegationControlRegistry implements DelegationControlApi, Delegati
   ): Promise<T> {
     await this.#verifyRemoteCaller(authContext, callerThreadId, hostId);
     return this.#callRemotePeerVerified<T>(hostId, operation, input, callOptions);
+  }
+
+  get groups() {
+    return (
+      this.#harnessCatalog?.groups ??
+      [...this.#registrations].find((registration) => registration.groups)?.groups
+    );
   }
 
   get size(): number {
@@ -853,6 +863,19 @@ export class DelegationControlRegistry implements DelegationControlApi, Delegati
 
   async watches() {
     return this.#watchService.watches();
+  }
+
+  async mail(input: ThreadMailInput) {
+    const authContext = getCallerAuthContext(input);
+    const { callerThreadId, ...local } = input;
+    // The sender is only a label in the delivered Turn; Host-verified identity comes first.
+    const from =
+      authContext?.kind === "external-client"
+        ? clientOrigin(authContext.client)
+        : authContext?.kind === "agent" && authContext.boundThreadId
+          ? authContext.boundThreadId
+          : callerThreadId;
+    return this.#watchService.mail({ ...local, ...(from ? { from } : {}) });
   }
 
   /** Stops watching in this process; stored watches resume in the next Runtime. */

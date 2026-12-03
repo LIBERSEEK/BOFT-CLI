@@ -1,6 +1,8 @@
 import {
   usageMeasurementsSchema,
   mergeUsageOutputTimings,
+  threadRoleSnapshotSchema,
+  type ThreadRoleSnapshot,
   type UsageMeasurementsSnapshot,
 } from "@codexhost/shared-contracts";
 import { randomUUID } from "node:crypto";
@@ -20,6 +22,8 @@ import path from "node:path";
 
 import {
   hostTurnIdSchema,
+  type GroupMessage,
+  type GroupRoom,
   type HarnessId,
   type HostThreadId,
   type HostTurnId,
@@ -32,6 +36,7 @@ import {
   planAntigravityTurnRepair,
   type SnapshotTurnIdentity,
 } from "./antigravity-turn-repair.js";
+import { GroupRooms, type ReadGroupMessagesOptions } from "./group-rooms.js";
 import {
   MAX_PENDING_INJECTED_TEXTS,
   THREAD_METADATA_FIELDS,
@@ -109,6 +114,7 @@ export interface MappingStoreOptions {
   instanceId?: string;
   now?: () => Date;
   beforeReplace?: (record: StoredThreadRecordV1) => Promise<void> | void;
+  diagnose?: (message: string) => void;
 }
 
 const MAX_CACHED_TURN_MAPPING_THREADS = 128;
@@ -324,9 +330,11 @@ async function exists(file: string): Promise<boolean> {
 export class MappingStore {
   readonly #backupsDirectory: string;
   readonly #delegationsDirectory: string;
+  readonly #groupRooms: GroupRooms;
   readonly #handoffsDirectory: string;
   readonly #beforeReplace: MappingStoreOptions["beforeReplace"];
   readonly #directory: string;
+  readonly #diagnose: ((message: string) => void) | undefined;
   readonly #instanceId: string;
   readonly #lockPath: string;
   readonly #metadataDirectory: string;
@@ -356,6 +364,7 @@ export class MappingStore {
     this.#directory = path.resolve(options.directory);
     this.#threadsDirectory = path.join(this.#directory, "threads");
     this.#delegationsDirectory = path.join(this.#directory, "delegations");
+    this.#groupRooms = new GroupRooms(path.join(this.#directory, "groups"), options.diagnose);
     this.#handoffsDirectory = path.join(this.#directory, "handoffs");
     this.#backupsDirectory = path.join(this.#directory, "backups");
     this.#quarantineDirectory = path.join(this.#directory, "quarantine");
@@ -365,6 +374,7 @@ export class MappingStore {
     this.#instanceId = options.instanceId ?? randomUUID();
     this.#now = options.now ?? (() => new Date());
     this.#beforeReplace = options.beforeReplace;
+    this.#diagnose = options.diagnose;
   }
 
   async initialize(): Promise<void> {
@@ -381,6 +391,7 @@ export class MappingStore {
     await this.#acquireLock();
     try {
       await this.#cleanupResidue();
+      await this.#groupRooms.initialize();
       const names = (await readdir(this.#threadsDirectory)).filter((name) =>
         name.endsWith(".json"),
       );
@@ -759,6 +770,8 @@ export class MappingStore {
           ? { inheritedTurnCount: input.inheritedTurnCount }
           : {}),
         ...(input.subagent ? { subagent: input.subagent } : {}),
+        ...(input.roleSnapshot ? { roleSnapshot: input.roleSnapshot } : {}),
+        ...(input.pendingInjectedText ? { pendingInjectedText: input.pendingInjectedText } : {}),
         turnMappings: [],
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -1299,6 +1312,110 @@ export class MappingStore {
       result = this.#sectionPlacements.map((placement) => cloneRecord(placement));
     });
     return result;
+  }
+
+  // Official Codex owns its Thread records, so only their Role identity lives here.
+  #officialRoleSnapshotPath(threadId: string): string {
+    return path.join(
+      this.#directory,
+      "official-role-snapshots",
+      `${encodeURIComponent(threadId)}.json`,
+    );
+  }
+
+  async getOfficialRoleSnapshot(threadId: string): Promise<ThreadRoleSnapshot | null> {
+    this.#requireInitialized();
+    const file = this.#officialRoleSnapshotPath(threadId);
+    const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (text === null) return null;
+    try {
+      return threadRoleSnapshotSchema.parse(JSON.parse(text));
+    } catch (error) {
+      this.#diagnose?.(`${file}: ${String(error)}`);
+      return null;
+    }
+  }
+
+  async saveOfficialRoleSnapshot(threadId: string, snapshot: ThreadRoleSnapshot): Promise<void> {
+    this.#requireInitialized();
+    const file = this.#officialRoleSnapshotPath(threadId);
+    await mkdir(path.dirname(file), { recursive: true });
+    // Publish exclusively, with no replace path for an existing snapshot.
+    await createLockFile(file, `${JSON.stringify(threadRoleSnapshotSchema.parse(snapshot))}\n`);
+  }
+
+  async removeOfficialRoleSnapshot(threadId: string): Promise<void> {
+    this.#requireInitialized();
+    await rm(this.#officialRoleSnapshotPath(threadId), { force: true });
+  }
+
+  async listOfficialRoleSnapshots(): Promise<Map<string, ThreadRoleSnapshot>> {
+    this.#requireInitialized();
+    const directory = path.join(this.#directory, "official-role-snapshots");
+    const entries = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [] as string[];
+      throw error;
+    });
+    const snapshots = new Map<string, ThreadRoleSnapshot>();
+    await Promise.all(
+      entries
+        .filter((entry) => entry.endsWith(".json"))
+        .map(async (entry) => {
+          let threadId: string;
+          try {
+            threadId = decodeURIComponent(entry.slice(0, -".json".length));
+          } catch {
+            return;
+          }
+          const file = path.join(directory, entry);
+          const text = await readFile(file, "utf8").catch(() => null);
+          if (text === null) return;
+          try {
+            snapshots.set(threadId, threadRoleSnapshotSchema.parse(JSON.parse(text)));
+          } catch (error) {
+            this.#diagnose?.(`${file}: ${String(error)}`);
+          }
+        }),
+    );
+    return snapshots;
+  }
+
+  async listGroupRooms(): Promise<GroupRoom[]> {
+    this.#requireInitialized();
+    return this.#groupRooms.list();
+  }
+
+  async getGroupRoom(roomId: string): Promise<GroupRoom | null> {
+    this.#requireInitialized();
+    return this.#groupRooms.get(roomId);
+  }
+
+  async saveGroupRoom(room: GroupRoom): Promise<GroupRoom> {
+    this.#requireInitialized();
+    return this.#enqueue(() => this.#groupRooms.save(room));
+  }
+
+  async deleteGroupRoom(roomId: string): Promise<boolean> {
+    this.#requireInitialized();
+    return this.#enqueue(() => this.#groupRooms.delete(roomId));
+  }
+
+  /** Appends a caller-assigned sequence. Room metadata is written separately via saveGroupRoom. */
+  async appendGroupMessage(message: GroupMessage): Promise<GroupMessage> {
+    this.#requireInitialized();
+    return this.#enqueue(() => this.#groupRooms.appendMessage(message));
+  }
+
+  /** Returns the latest matching page in ascending sequence order. */
+  async readGroupMessages(
+    roomId: string,
+    options?: ReadGroupMessagesOptions,
+  ): Promise<{ messages: GroupMessage[]; hasMore: boolean }> {
+    this.#requireInitialized();
+    return this.#groupRooms.readMessages(roomId, options);
   }
 
   /** Lists all persisted handoff relationships (official Codex and External Harness Targets). */
@@ -2002,10 +2119,13 @@ export class MappingStore {
     }
   }
 
-  async #enqueue(operation: () => Promise<void>): Promise<void> {
+  #enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const next = this.#writeTail.then(operation);
-    this.#writeTail = next.catch(() => undefined);
-    await next;
+    this.#writeTail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 
   #recordPath(hostThreadId: HostThreadId): string {

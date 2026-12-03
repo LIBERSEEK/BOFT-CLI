@@ -129,6 +129,10 @@
   min-width: 0;
 }
 
+.crumbRoleAvatar {
+  margin-left: 2px;
+}
+
 .crumbSep {
   /* figma: "/" separators are 14px caption gray (75:7903), one tint lighter than crumb text. */
   color: var(--dsw-alias-label-caption);
@@ -825,6 +829,13 @@ button.crumb:hover {
      gutter moves the input card sideways by the bar's width whenever the two
      differ ([decision](../../../../../../.agents/notes/archived/bug-fix/2026-08-04-composer-tab-gutter-reservation.md)). */
   scrollbar-gutter: stable;
+}
+
+/* Desktop shell: WKWebView rubber-bands this scroller at its ends, and the
+   sticky composer seat (with the to-bottom pill, Turn navigator and code block
+   banners) rides the bounce instead of staying pinned to the window. */
+:global(html[data-tauri-shell]) .scrollBody {
+  overscroll-behavior-y: none;
 }
 
 /* The bar also stops 2px short of the scroller's ends, matching its 2px edge

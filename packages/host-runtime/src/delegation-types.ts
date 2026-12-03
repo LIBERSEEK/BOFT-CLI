@@ -1,5 +1,6 @@
 import type { ThreadExportInput, ThreadExportResult } from "./delegation-thread-export.js";
 import type { DelegationWorktree } from "./delegation-worktree.js";
+import type { GroupCliApi } from "./group-cli.js";
 import type { JsonObject, JsonValue, RoutedHarnessId } from "@codexhost/protocol-core";
 import type { PeerDelegationHostsResult } from "@codexhost/shared-contracts";
 import type {
@@ -141,7 +142,8 @@ export interface DelegationStartInput {
   hostId?: string;
   /** SSH execution Host assigned by the Registry for a local Delegation. */
   sourceHostId?: string;
-  harnessId: RoutedHarnessId;
+  harnessId?: RoutedHarnessId;
+  roleSlug?: string;
   task: string;
   /** Short display name; the full task remains the initial message. */
   taskName?: string;
@@ -233,14 +235,45 @@ export interface ThreadSendInput {
   steer?: boolean;
 }
 
+/** The message started a Turn, or steered into the running one. */
 export interface ThreadSendResult {
   hostId?: string;
   threadId: string;
   turnId: string;
   harnessId: RoutedHarnessId;
   status: "running";
+  /** Present only for mailbox sends. */
+  delivery?: "started";
   /** Present only when send also requested a watch, in the same shape as delegate start. */
   watch?: DelegationStartResult["watch"];
+  next: { read: string; wait: string };
+}
+
+/**
+ * `thread send --mailbox`: a busy Thread keeps the message instead of returning THREAD_BUSY, and
+ * everything waiting for it is delivered as one Turn once it is free. Local only, like watches.
+ */
+export interface ThreadMailInput {
+  /** Sender named by the CLI; Host-verified caller identity takes precedence. */
+  callerThreadId?: string;
+  threadId: string;
+  message: string;
+  /** Watch the Turn that delivers this message, notifying this Thread or client. */
+  watch?: { notifyThreadId: string; timeoutMs: number };
+}
+
+/** A mailbox send to a busy Thread: the message waits and is delivered when the Thread is free. */
+export interface ThreadSendMailboxResult {
+  hostId?: string;
+  threadId: string;
+  harnessId: RoutedHarnessId;
+  /** The recipient's status when the message was kept. */
+  status: DelegationThreadStatus;
+  delivery: "mailbox";
+  /** Present when a watch was requested; it is registered once the message is delivered. */
+  watch?:
+    | { state: "afterDelivery"; notifyThreadId: string; timeoutMs: number }
+    | { state: "notRegistered"; reason: string };
   next: { read: string; wait: string };
 }
 
@@ -388,6 +421,13 @@ export interface ThreadWatchEntry {
   threadStatus?: DelegationThreadStatus;
   /** Elapsed time since registration, including Host downtime. */
   watchedForMs?: number;
+  /**
+   * Present for a mailbox message instead of a watch: `threadId` and `notifyThreadId` are both
+   * the recipient, and the entry is `pendingDelivery` or `undeliverable` from the start.
+   */
+  message?: string;
+  /** Mailbox message sender: a Thread ID or `client:<name>`; absent when unidentified. */
+  from?: string;
 }
 
 export interface ThreadWatchListResult {
@@ -402,9 +442,11 @@ export interface ThreadWatchListResult {
 export interface DelegationWatchApi {
   watch(input: ThreadWatchInput): Promise<ThreadWatchResult>;
   watches(): Promise<ThreadWatchListResult>;
+  mail(input: ThreadMailInput): Promise<ThreadSendResult | ThreadSendMailboxResult>;
 }
 
 export interface DelegationControlApi {
+  groups?: GroupCliApi | undefined;
   listHosts?(): Promise<PeerDelegationHostsResult>;
   listHarnesses(input?: HarnessListInput): Promise<HarnessListResult>;
   inspect(input: HarnessInspectInput): Promise<HarnessInspectResult>;
@@ -420,6 +462,7 @@ export interface DelegationControlApi {
 }
 
 export interface DelegationControlRegistration extends DelegationControlApi {
+  roleHarness?(slug: string): Promise<RoutedHarnessId | undefined>;
   executionHostId?(threadId: string): string | undefined;
   nativeExecutionHostId?(threadId: string): string | undefined;
   delegationParent?(threadId: string): Promise<string | undefined>;
@@ -434,6 +477,7 @@ export interface DelegationControlRegistration extends DelegationControlApi {
 export type DelegationControlErrorCode =
   | "INVALID_ARGUMENT"
   | "HARNESS_NOT_FOUND"
+  | "ROLE_NOT_FOUND"
   | "THREAD_NOT_FOUND"
   | "THREAD_BUSY"
   | "PARENT_THREAD_AMBIGUOUS"
@@ -450,6 +494,8 @@ export type DelegationControlErrorCode =
   | "CURSOR_EXPIRED"
   /** The Question request is unknown, already answered, or no longer pending. */
   | "QUESTION_NOT_PENDING"
+  /** The recipient Thread's pending mailbox reached its message or size limit. */
+  | "MAILBOX_FULL"
   | "INTERNAL_ERROR";
 
 export class DelegationControlError extends Error {

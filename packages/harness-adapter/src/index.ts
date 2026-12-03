@@ -102,6 +102,7 @@ export type {
   ItemCompletedEvent,
   ItemDetachedEvent,
   ItemStartedEvent,
+  InspectHarnessAccountInput,
   InspectHarnessInput,
   ItemUpdatedEvent,
   ModelSelectCommand,
