@@ -1401,124 +1401,6 @@ describe("Grok Adapter ACP projection", () => {
     await adapter.close();
   });
 
-  it("projects native ask_user_question as a Host Question and returns accepted answers", async () => {
-    const transport = new FakeGrokTransport();
-    const { adapter, session } = await openedSession(transport);
-    const iterator = session.outputs[Symbol.asyncIterator]();
-    const turnId = hostTurnIdSchema.parse("turn-grok-question");
-    await session.execute({
-      type: "turn.start",
-      turnId,
-      input: [{ type: "text", text: "ask" }],
-    });
-    expect((await nextEvent(iterator)).type).toBe("turn.started");
-
-    const native = transport.extension("_x.ai/ask_user_question", {
-      sessionId: transport.sessionId,
-      questions: [
-        {
-          question: "Which path?",
-          options: [
-            { label: "Alpha", description: "First" },
-            { label: "Beta", description: "Second" },
-          ],
-        },
-      ],
-    });
-    const output = await nextOutput(iterator);
-    if (output.kind !== "interaction" || output.interaction.type !== "question") {
-      throw new Error("Expected Grok Question");
-    }
-    expect(output.interaction).toMatchObject({
-      type: "question",
-      title: "Which path?",
-      questions: [
-        {
-          id: "question-1",
-          type: "choice",
-          prompt: "Which path?",
-          multiple: false,
-          allowOther: true,
-          options: [
-            { value: "Alpha", label: "Alpha" },
-            { value: "Beta", label: "Beta" },
-          ],
-        },
-      ],
-    });
-    await expect(
-      session.execute({
-        type: "interaction.respond",
-        interactionId: output.interaction.interactionId,
-        response: { type: "approval", actionId: "allow-once" },
-      }),
-    ).resolves.toMatchObject({ ok: false, error: { code: "invalidRequest" } });
-    await expect(
-      session.execute({
-        type: "interaction.respond",
-        interactionId: output.interaction.interactionId,
-        response: { type: "question", answers: { "question-1": ["Alpha"] } },
-      }),
-    ).resolves.toEqual({ ok: true, value: { accepted: true } });
-    await expect(native).resolves.toEqual({
-      outcome: "accepted",
-      answers: { "Which path?": "Alpha" },
-      annotations: {},
-    });
-    expect(await nextEvent(iterator)).toMatchObject({
-      type: "interaction.closed",
-      interactionId: output.interaction.interactionId,
-      reason: "responded",
-    });
-    await expect(
-      session.execute({
-        type: "interaction.respond",
-        interactionId: output.interaction.interactionId,
-        response: { type: "question", answers: { "question-1": ["Beta"] } },
-      }),
-    ).resolves.toMatchObject({ ok: false, error: { code: "invalidState" } });
-    transport.finish();
-    for (;;) {
-      if ((await nextEvent(iterator)).type === "turn.completed") break;
-    }
-    await adapter.close();
-  });
-
-  it("skips a pending Grok Question when the user cancels it", async () => {
-    const transport = new FakeGrokTransport();
-    const { adapter, session } = await openedSession(transport);
-    const iterator = session.outputs[Symbol.asyncIterator]();
-    const turnId = hostTurnIdSchema.parse("turn-grok-question-cancel");
-    await session.execute({
-      type: "turn.start",
-      turnId,
-      input: [{ type: "text", text: "ask" }],
-    });
-    expect((await nextEvent(iterator)).type).toBe("turn.started");
-    const native = transport.extension("x.ai/ask_user_question", {
-      questions: [{ question: "Continue?", options: [{ label: "Yes" }, { label: "No" }] }],
-    });
-    const output = await nextOutput(iterator);
-    if (output.kind !== "interaction") throw new Error("Expected Grok Question");
-    await expect(
-      session.execute({
-        type: "interaction.respond",
-        interactionId: output.interaction.interactionId,
-        response: { type: "question", answers: {}, cancelled: true },
-      }),
-    ).resolves.toEqual({ ok: true, value: { accepted: true } });
-    await expect(native).resolves.toEqual({ outcome: "skip_interview" });
-    expect(await nextEvent(iterator)).toMatchObject({
-      type: "interaction.closed",
-      reason: "cancelled",
-    });
-    transport.finish();
-    for (;;) {
-      if ((await nextEvent(iterator)).type === "turn.completed") break;
-    }
-    await adapter.close();
-  });
-
   it("presents exit_plan_mode as an explicit plan review", async () => {
     const transport = new FakeGrokTransport();
     const { adapter, session } = await openedSession(transport);
@@ -1919,7 +1801,7 @@ describe("Grok Adapter ACP projection", () => {
       usage: {
         contextUsedTokens: 7734,
         contextWindowTokens: 500000,
-        inputTokens: 34107,
+        inputTokens: 330555,
         outputTokens: 3737,
         totalTokens: 334292,
         cachedInputTokens: 296448,
@@ -2338,7 +2220,7 @@ describe("Grok Adapter ACP projection", () => {
         expect(event.type).not.toBe("turn.completed");
         if (event.type === "session.usage.changed") {
           expect(event.usage).toMatchObject({
-            inputTokens: 16000,
+            inputTokens: 26000,
             outputTokens: 202,
             outputTokensPerSecond: 202,
             cacheHitRatePercent: (10000 / 26000) * 100,
@@ -2520,7 +2402,7 @@ describe("Grok Adapter ACP projection", () => {
       expect.objectContaining({
         type: "session.usage.changed",
         usage: {
-          inputTokens: 20,
+          inputTokens: 100,
           cachedInputTokens: 80,
           cacheWriteInputTokens: 0,
           outputTokens: 10,
@@ -2561,7 +2443,7 @@ describe("Grok Adapter ACP projection", () => {
     };
     const { adapter, session } = await openedSession(transport, "resume");
     expect(session.initialUsage).toEqual({
-      inputTokens: 20,
+      inputTokens: 100,
       outputTokens: 10,
       totalTokens: 110,
       cachedInputTokens: 80,
@@ -2636,7 +2518,7 @@ describe("Grok Adapter ACP projection", () => {
       expect.objectContaining({
         type: "session.usage.changed",
         usage: {
-          inputTokens: 23,
+          inputTokens: 150,
           cachedInputTokens: 125,
           cacheWriteInputTokens: 2,
           outputTokens: 15,
@@ -2693,7 +2575,7 @@ describe("Grok Adapter ACP projection", () => {
     };
     const { adapter, session } = await openedSession(transport, "resume");
     expect(session.initialUsage).toEqual({
-      inputTokens: 23,
+      inputTokens: 150,
       outputTokens: 15,
       totalTokens: 165,
       cachedInputTokens: 125,
@@ -2871,31 +2753,6 @@ describe("Grok Adapter ACP projection", () => {
     await adapter.close();
   });
 
-  it("keeps a succeeded Turn when the settle history re-read fails", async () => {
-    const transport = new FakeGrokTransport();
-    const { adapter, session } = await openedSession(transport);
-    const iterator = session.outputs[Symbol.asyncIterator]();
-    const turnId = hostTurnIdSchema.parse("turn-history-reread-fails");
-    await expect(
-      session.execute({ type: "turn.start", turnId, input: [{ type: "text", text: "hello" }] }),
-    ).resolves.toEqual({ ok: true, value: { turnId } });
-    expect((await nextEvent(iterator)).type).toBe("turn.started");
-    // Fail the settle-time history re-read; the succeeded native outcome must survive.
-    transport.failHistory = true;
-    transport.finish(
-      { stopReason: "end_turn" },
-      { inputTokens: 10, outputTokens: 2, totalTokens: 12, costUsdTicks: 1000 },
-    );
-    for (;;) {
-      const event = await nextEvent(iterator);
-      if (event.type === "turn.completed") {
-        expect(event).toMatchObject({ turnId, outcome: { status: "succeeded" } });
-        break;
-      }
-    }
-    await adapter.close();
-  });
-
   it("closes pending approvals immediately when the Turn is cancelled", async () => {
     const transport = new FakeGrokTransport();
     const { adapter, session } = await openedSession(transport);
@@ -2924,41 +2781,6 @@ describe("Grok Adapter ACP projection", () => {
     });
     await expect(permission).resolves.toEqual({ outcome: { outcome: "cancelled" } });
 
-    transport.finish({ stopReason: "cancelled" });
-    for (;;) {
-      const event = await nextEvent(iterator);
-      if (event.type === "turn.completed") {
-        expect(event).toMatchObject({ turnId, outcome: { status: "cancelled" } });
-        break;
-      }
-    }
-    await adapter.close();
-  });
-
-  it("closes pending Grok Questions immediately when the Turn is cancelled", async () => {
-    const transport = new FakeGrokTransport();
-    const { adapter, session } = await openedSession(transport);
-    const iterator = session.outputs[Symbol.asyncIterator]();
-    const turnId = hostTurnIdSchema.parse("turn-cancel-question");
-    await expect(
-      session.execute({ type: "turn.start", turnId, input: [{ type: "text", text: "ask" }] }),
-    ).resolves.toEqual({ ok: true, value: { turnId } });
-    expect((await nextEvent(iterator)).type).toBe("turn.started");
-    const native = transport.extension("_x.ai/ask_user_question", {
-      questions: [{ question: "Continue?", options: [{ label: "Yes" }, { label: "No" }] }],
-    });
-    const interactionOutput = await nextOutput(iterator);
-    if (interactionOutput.kind !== "interaction") throw new Error("Expected Grok Question");
-    await expect(session.execute({ type: "turn.cancel", turnId })).resolves.toEqual({
-      ok: true,
-      value: { cancellationRequested: true },
-    });
-    expect(await nextEvent(iterator)).toMatchObject({
-      type: "interaction.closed",
-      interactionId: interactionOutput.interaction.interactionId,
-      reason: "cancelled",
-    });
-    await expect(native).resolves.toEqual({ outcome: "skip_interview" });
     transport.finish({ stopReason: "cancelled" });
     for (;;) {
       const event = await nextEvent(iterator);

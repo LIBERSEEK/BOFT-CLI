@@ -23,7 +23,7 @@ describe("Grok live response usage", () => {
     usage.observe({ type: "agent.thought", text: "thinking" });
     clock.mockReturnValue(2000);
     expect(usage.observe(response(20, "one", 5))).toMatchObject({
-      inputTokens: 70,
+      inputTokens: 100,
       outputTokens: 20,
       reasoningOutputTokens: 5,
       cacheHitRatePercent: 20,
@@ -36,7 +36,7 @@ describe("Grok live response usage", () => {
     usage.observe({ type: "agent.text", text: "answer" });
     clock.mockReturnValue(13000);
     expect(usage.observe(response(100, "two"))).toMatchObject({
-      inputTokens: 140,
+      inputTokens: 200,
       outputTokens: 120,
       outputTokensPerSecond: 30,
       sessionCacheUsage: { inputTokens: 200, cachedInputTokens: 40 },
@@ -62,7 +62,7 @@ describe("Grok live response usage", () => {
     clock.mockReturnValue(31000);
     const snapshot = usage.observe(response(1200, "hidden", 800));
     expect(snapshot).toMatchObject({
-      inputTokens: 70,
+      inputTokens: 100,
       outputTokens: 1200,
       reasoningOutputTokens: 800,
       totalTokens: 1300,
@@ -337,7 +337,7 @@ describe("Grok live response usage", () => {
     expect(usage.observe(response())).toBeNull();
     clock.mockReturnValue(4000);
     expect(usage.observe(response(100, "two"))).toMatchObject({
-      inputTokens: 140,
+      inputTokens: 200,
       outputTokens: 120,
       outputTokensPerSecond: 60,
     });
@@ -345,19 +345,19 @@ describe("Grok live response usage", () => {
 
   it("adds live usage to complete history, not to previous live snapshots", () => {
     const usage = new GrokTurnUsage({
-      inputTokens: 100,
+      inputTokens: 300,
       cachedInputTokens: 200,
       outputTokens: 50,
       sessionCacheUsage: { inputTokens: 300, cachedInputTokens: 200 },
     });
     expect(usage.observe(response())).toMatchObject({
-      inputTokens: 170,
+      inputTokens: 400,
       cachedInputTokens: 220,
       outputTokens: 70,
       cacheHitRatePercent: 20,
       sessionCacheUsage: { inputTokens: 400, cachedInputTokens: 220 },
     });
-    expect(usage.observe(response(20, "two"))?.inputTokens).toBe(240);
+    expect(usage.observe(response(20, "two"))?.inputTokens).toBe(500);
   });
 
   it("does not promote incomplete history or missing cache buckets to complete totals", () => {

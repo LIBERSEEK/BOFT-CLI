@@ -30,7 +30,7 @@ import { ClaudeTaskTracker, isClaudeTaskTool } from "./task-tracker.js";
 interface ClaudeHistoryRecord {
   uuid: string;
   message: Record<string, unknown>;
-  timestampMs: number | undefined;
+  timestampMs?: number;
   failed: boolean;
   /** A Subagent transcript record; live, its tools never reach the Tool lifecycle. */
   nested: boolean;
@@ -83,35 +83,15 @@ function parseTimestampMs(value: unknown): number | undefined {
   if (typeof value === "number") {
     return Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
   }
-  if (typeof value !== "string" || value.length === 0) return undefined;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) && ms >= 0 ? Math.floor(ms) : undefined;
-}
-
-/** Elapsed milliseconds between two timestamps, when both parse and are ordered. */
-function elapsedMs(fromMs: number | undefined, toMs: number | undefined): number | undefined {
-  if (fromMs === undefined || toMs === undefined) return undefined;
-  const durationMs = toMs - fromMs;
-  return durationMs >= 0 ? durationMs : undefined;
-}
-
-/**
- * Maps each record's uuid to the span between its own timestamp and the next
- * record's timestamp, used to duration reasoning/agentMessage Items whose native
- * elapsed time is the gap until the following transcript record.
- */
-function recordDurationsMs(messages: ClaudeHistoryMessage[]): Map<string, number> {
-  const durations = new Map<string, number>();
-  for (const [index, current] of messages.entries()) {
-    const next = messages[index + 1];
-    const durationMs = elapsedMs(current.timestampMs, next?.timestampMs);
-    if (durationMs !== undefined) durations.set(current.uuid, durationMs);
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : undefined;
   }
-  return durations;
+  return undefined;
 }
 
 function turnTimestampRange(
-  messages: readonly { timestampMs: number | undefined }[],
+  messages: readonly { timestampMs?: number }[],
 ): { startedAtMs: number; completedAtMs: number } | undefined {
   let startedAtMs: number | undefined;
   let completedAtMs: number | undefined;
@@ -249,11 +229,12 @@ function conversationMessages(values: unknown[], sessionId: string): ClaudeHisto
       if (!queued) continue;
       if (ids.has(queued.uuid)) throw new Error("Claude history contains duplicate message IDs");
       ids.add(queued.uuid);
+      const timestampMs = parseTimestampMs(value.timestamp);
       messages.push({
         type: "steering",
         uuid: queued.uuid,
         sourceUuid: queued.sourceUuid,
-        timestampMs: parseTimestampMs(value.timestamp),
+        ...(timestampMs === undefined ? {} : { timestampMs }),
         message: { role: "user", content: queued.prompt },
         failed: false,
         nested: false,
@@ -284,7 +265,7 @@ function conversationMessages(values: unknown[], sessionId: string): ClaudeHisto
       type: value.type,
       uuid: value.uuid,
       message: value.message,
-      timestampMs,
+      ...(timestampMs !== undefined ? { timestampMs } : {}),
       // Failure metadata belongs to the outer SDK/transcript record, not its Message.
       failed:
         value.type === "assistant" &&
@@ -473,7 +454,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
   tasks = new ClaudeTaskTracker(),
 ): { snapshot: HostThreadSnapshot; turnCheckpointIds: string[][] } {
   const messages = conversationMessages(values, sessionId);
-  const durationsMs = recordDurationsMs(messages);
   const turns: HostThreadSnapshot["turns"] = [];
   const turnCheckpointIds: string[][] = [];
   for (let index = 0; index < messages.length;) {
@@ -488,7 +468,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
     while (end < messages.length && !messages[end]?.startsTurn) end += 1;
     const turnMessages = messages.slice(index, end);
     const outcome = turnOutcome(turnMessages);
-    const timing = turnTimestampRange(turnMessages);
     const results = toolResultBlocks(turnMessages);
     const structuredResults = new Map(
       turnMessages.flatMap(({ structuredResults }) => [...(structuredResults ?? [])]),
@@ -506,6 +485,7 @@ export function mapClaudeSnapshotWithCheckpointIds(
     turnCheckpointIds.push(
       turnMessages.filter(isCheckpointCandidate).map((message) => message.uuid),
     );
+    const timing = turnTimestampRange(turnMessages);
     turns.push({
       nativeTurnRef: nativeTurnRefSchema.parse({
         harnessId: claudeCodeHarnessId,
@@ -541,7 +521,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
             },
           ];
         }
-        const recordDurationMs = durationsMs.get(message.uuid);
         if (message.type === "user") {
           const recapOutput = visibleUserTextParts(user).some((text) =>
             isNamedCommandEnvelope(text, recapCommandNamePattern),
@@ -561,7 +540,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
                   (agentMessageOrdinal += 1),
                 ),
                 text: recapOutput,
-                ...(recordDurationMs !== undefined ? { durationMs: recordDurationMs } : {}),
               },
               outcome: itemOutcome(outcome),
             },
@@ -586,7 +564,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
                       (agentMessageOrdinal += 1),
                     ),
                     text,
-                    ...(recordDurationMs !== undefined ? { durationMs: recordDurationMs } : {}),
                   },
                   outcome: assistantOutcome,
                 },
@@ -613,7 +590,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
                   ),
                   text: block.thinking,
                   phase: "commentary",
-                  ...(recordDurationMs !== undefined ? { durationMs: recordDurationMs } : {}),
                 },
                 outcome: assistantOutcome,
               });
@@ -623,7 +599,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
                   type: "reasoning" as const,
                   itemId: claudeTranscriptItemId(user.uuid, "reasoning", reasoningOrdinal),
                   text: block.thinking,
-                  ...(recordDurationMs !== undefined ? { durationMs: recordDurationMs } : {}),
                 },
                 outcome: assistantOutcome,
               });
@@ -640,7 +615,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
                   (agentMessageOrdinal += 1),
                 ),
                 text,
-                ...(recordDurationMs !== undefined ? { durationMs: recordDurationMs } : {}),
               },
               outcome: assistantOutcome,
             });
@@ -660,11 +634,10 @@ export function mapClaudeSnapshotWithCheckpointIds(
               : null;
           const result = results.get(block.id);
           if (!result) continue;
-          const output = toolResultOutput(result.block);
+          const output = toolResultOutput(result);
           const failed =
-            result.block.is_error === true ||
+            result.is_error === true ||
             (block.name === "SendMessage" && claudeSendMessageFailed(undefined, output));
-          const toolDurationMs = elapsedMs(message.timestampMs, result.timestampMs);
           const toolOutcome: HostItemOutcome = failed
             ? {
                 status: "failed",
@@ -690,7 +663,6 @@ export function mapClaudeSnapshotWithCheckpointIds(
                 itemId,
                 command: block.input.command,
                 ...(output ? { output } : {}),
-                ...(toolDurationMs !== undefined ? { durationMs: toolDurationMs } : {}),
               },
               outcome: toolOutcome,
             });
@@ -718,14 +690,7 @@ export function mapClaudeSnapshotWithCheckpointIds(
             continue;
           }
           items.push({
-            item: historyToolItem(
-              itemId,
-              block.name,
-              block.input,
-              output,
-              mcpServers,
-              toolDurationMs,
-            ),
+            item: historyToolItem(itemId, block.name, block.input, output, mcpServers),
             outcome: toolOutcome,
           });
         }
@@ -744,26 +709,19 @@ function historyToolItem(
   input: unknown,
   output: string | undefined,
   mcpServers?: readonly string[],
-  durationMs?: number,
 ): ClaudeToolItem {
   const argumentsResult = jsonValueSchema.safeParse(input);
-  let item = claudeToolItem(
+  const item = claudeToolItem(
     itemId,
     toolName,
     argumentsResult.success ? argumentsResult.data : null,
     mcpServers,
   );
-  if (item.type !== "webSearch" && durationMs !== undefined) item = { ...item, durationMs };
   return output ? { ...item, output: { content: [{ type: "text", text: output }] } } : item;
 }
 
-function toolResultBlocks(
-  messages: ClaudeHistoryMessage[],
-): Map<string, { block: Record<string, unknown>; timestampMs: number | undefined }> {
-  const results = new Map<
-    string,
-    { block: Record<string, unknown>; timestampMs: number | undefined }
-  >();
+function toolResultBlocks(messages: ClaudeHistoryMessage[]): Map<string, Record<string, unknown>> {
+  const results = new Map<string, Record<string, unknown>>();
   for (const message of messages) {
     if (message.type !== "user" || !Array.isArray(message.message.content)) continue;
     for (const block of message.message.content) {
@@ -772,7 +730,7 @@ function toolResultBlocks(
         block.type === "tool_result" &&
         typeof block.tool_use_id === "string"
       ) {
-        results.set(block.tool_use_id, { block, timestampMs: message.timestampMs });
+        results.set(block.tool_use_id, block);
       }
     }
   }
@@ -836,7 +794,6 @@ export function mapClaudeSubagentSnapshot(
     values.map((value) => (isRecord(value) ? { ...value, session_id: parentSessionId } : value)),
     parentSessionId,
   );
-  const durationsMs = recordDurationsMs(messages);
   const turns: HostThreadSnapshot["turns"] = [];
   for (let index = 0; index < messages.length;) {
     const first = messages[index];
@@ -861,7 +818,6 @@ export function mapClaudeSubagentSnapshot(
     const items: HostThreadSnapshot["turns"][number]["items"] = [];
     for (const message of turnMessages) {
       if (message.type !== "assistant") continue;
-      const recordDurationMs = durationsMs.get(message.uuid);
       const content = Array.isArray(message.message.content)
         ? message.message.content
         : [{ type: "text", text: message.message.content }];
@@ -874,14 +830,9 @@ export function mapClaudeSubagentSnapshot(
         if (block.type === "thinking" && typeof block.thinking === "string") {
           if (block.thinking.length > 0) {
             items.push({
-              item: {
-                ...(isClaudeNarrationSignature(block.signature)
-                  ? { type: "agentMessage" as const, phase: "commentary" as const }
-                  : { type: "reasoning" as const }),
-                itemId,
-                text: block.thinking,
-                ...(recordDurationMs !== undefined ? { durationMs: recordDurationMs } : {}),
-              },
+              item: isClaudeNarrationSignature(block.signature)
+                ? { type: "agentMessage", itemId, text: block.thinking, phase: "commentary" }
+                : { type: "reasoning", itemId, text: block.thinking },
               outcome: itemOutcome(outcome),
             });
           }
@@ -890,12 +841,7 @@ export function mapClaudeSubagentSnapshot(
         if (block.type === "text" && typeof block.text === "string") {
           if (block.text.length > 0) {
             items.push({
-              item: {
-                type: "agentMessage",
-                itemId,
-                text: block.text,
-                ...(recordDurationMs !== undefined ? { durationMs: recordDurationMs } : {}),
-              },
+              item: { type: "agentMessage", itemId, text: block.text },
               outcome: itemOutcome(outcome),
             });
           }
@@ -910,9 +856,8 @@ export function mapClaudeSubagentSnapshot(
         }
         const result = results.get(block.id);
         if (!result) continue;
-        const output = toolResultOutput(result.block);
-        const failed = result.block.is_error === true;
-        const toolDurationMs = elapsedMs(message.timestampMs, result.timestampMs);
+        const output = toolResultOutput(result);
+        const failed = result.is_error === true;
         const toolOutcome: HostItemOutcome = failed
           ? {
               status: "failed",
@@ -934,15 +879,14 @@ export function mapClaudeSubagentSnapshot(
               itemId,
               command: block.input.command,
               ...(output ? { output } : {}),
-              ...(toolDurationMs !== undefined ? { durationMs: toolDurationMs } : {}),
-              exitCode: failed ? 1 : 0,
+              exitCode: result ? (failed ? 1 : 0) : null,
             },
             outcome: toolOutcome,
           });
           continue;
         }
         items.push({
-          item: historyToolItem(itemId, block.name, block.input, output, undefined, toolDurationMs),
+          item: historyToolItem(itemId, block.name, block.input, output),
           outcome: toolOutcome,
         });
       }

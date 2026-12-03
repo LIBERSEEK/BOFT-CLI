@@ -14,7 +14,6 @@ import type {
   HarnessSessionState,
   HostCommand,
   HostEvent,
-  HostTextInput,
   HostThreadSnapshot,
   HostUsage,
   InteractionRespondAccepted,
@@ -699,7 +698,6 @@ export class CodeBuddySession implements HarnessSession {
     const invocation =
       command.type === "turn.start"
         ? command.input
-            .filter((item): item is HostTextInput => item.type === "text")
             .map((item) => item.text)
             .join("\n")
             .trim()
@@ -779,7 +777,6 @@ export class CodeBuddySession implements HarnessSession {
             (!command.input.length ||
               command.input.some((item) => item.type !== "text") ||
               !command.input
-                .filter((item): item is HostTextInput => item.type === "text")
                 .map((item) => item.text)
                 .join("")
                 .trim()))
@@ -879,13 +876,7 @@ export class CodeBuddySession implements HarnessSession {
     try {
       if (!this.#ref) throw new CodeBuddyError("invalidState", "Session is not open");
       const response = await this.#client
-        .prompt(
-          this.#ref.nativeSessionId,
-          active.command.input
-            .filter((item): item is HostTextInput => item.type === "text")
-            .map((item) => item.text)
-            .join("\n"),
-        )
+        .prompt(this.#ref.nativeSessionId, active.command.input.map((item) => item.text).join("\n"))
         .finally(() => {
           // Once the native run has returned, later Interactions belong to the next run.
           active.promptSettled = true;
@@ -968,7 +959,6 @@ export class CodeBuddySession implements HarnessSession {
         active.nativeCommand &&
         /^\/compact(?:\s|$)/u.test(
           active.command.input
-            .filter((item): item is HostTextInput => item.type === "text")
             .map((item) => item.text)
             .join("\n")
             .trim(),

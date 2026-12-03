@@ -23,7 +23,6 @@
     { "path": "./packages/adapters/omp/tsconfig.json" },
     { "path": "./packages/adapters/qwen-code/tsconfig.json" },
     { "path": "./packages/adapters/antigravity/tsconfig.json" },
-    { "path": "./packages/adapters/hermes/tsconfig.json" },
     { "path": "./packages/adapters/muse/tsconfig.json" },
     { "path": "./packages/adapters/kiro-cli/tsconfig.json" },
     { "path": "./packages/adapters/codebuddy/tsconfig.json" },

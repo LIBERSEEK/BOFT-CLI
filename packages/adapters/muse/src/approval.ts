@@ -67,13 +67,10 @@ export function mapMuseApprovalActions(choices: unknown): HostApprovalAction[] {
 }
 
 export function museApprovalProjectionReady(actions: HostApprovalAction[]): boolean {
-  const allows = actions.some(
-    (action) =>
-      action.effect === "allowOnce" ||
-      action.effect === "allowForSession" ||
-      action.effect === "allowAlways",
+  return (
+    actions.some((action) => action.effect === "allowOnce") &&
+    actions.some((action) => action.effect === "deny")
   );
-  return allows && actions.some((action) => action.effect === "deny");
 }
 
 export function museApprovalTitle(params: Record<string, unknown>): string {

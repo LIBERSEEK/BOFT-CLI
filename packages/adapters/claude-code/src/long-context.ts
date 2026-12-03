@@ -21,7 +21,6 @@ export function claudeLongContextFile(environment: NodeJS.ProcessEnv): string {
   return path.join(root, "claude-code-long-context.json");
 }
 
-/** Missing or unreadable settings stay enabled. The switch is the way to turn this off. */
 export async function readClaudeLongContext(environment: NodeJS.ProcessEnv): Promise<boolean> {
   try {
     const parsed: unknown = JSON.parse(await readFile(claudeLongContextFile(environment), "utf8"));
@@ -34,9 +33,9 @@ export async function readClaudeLongContext(environment: NodeJS.ProcessEnv): Pro
       return parsed.enabled;
     }
   } catch {
-    // A missing file is the default-on state. A corrupt file must not silently drop to 200k.
+    return false;
   }
-  return true;
+  return false;
 }
 
 export async function writeClaudeLongContext(
@@ -65,6 +64,6 @@ export function claudeSessionModel(
 ): string | undefined {
   if (!model) return undefined;
   const bare = model.replace(MILLION_CONTEXT_SUFFIX, "");
-  if (!enabled || !MILLION_CONTEXT_MODEL_IDS.has(bare)) return bare;
-  return `${bare}[1m]`;
+  if (!MILLION_CONTEXT_MODEL_IDS.has(bare)) return model;
+  return enabled ? `${bare}[1m]` : bare;
 }

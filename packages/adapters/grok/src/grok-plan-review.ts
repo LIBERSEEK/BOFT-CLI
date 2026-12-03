@@ -1,5 +1,14 @@
 import type { HostQuestionInteraction, HostQuestionResponse } from "@codexhost/harness-adapter";
 
+export const GROK_EXIT_PLAN_MODE_METHODS = ["_x.ai/exit_plan_mode", "x.ai/exit_plan_mode"] as const;
+export const GROK_ACP_CLIENT_CAPABILITIES = {
+  _meta: { "x.ai/ask_user_question": true, "x.ai/exit_plan_mode": true },
+} as const;
+
+export function isGrokExitPlanModeMethod(method: string): boolean {
+  return (GROK_EXIT_PLAN_MODE_METHODS as readonly string[]).includes(method);
+}
+
 export const GROK_PLAN_DECISION_ID = "plan-decision";
 export const GROK_PLAN_APPROVE_VALUE = "approve";
 export const GROK_PLAN_APPROVE_LABEL = "Approve plan and exit plan mode";

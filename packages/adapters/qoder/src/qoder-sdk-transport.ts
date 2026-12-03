@@ -14,7 +14,6 @@ import type {
   HostItemOutcome,
   HostQuestion,
   HostQuestionInteraction,
-  HostTextInput,
   HostThreadSnapshot,
   HostUsage,
   InteractionRespondAccepted,
@@ -1347,10 +1346,7 @@ export class QoderSession implements HarnessSession {
           turnId: command.turnId,
         });
 
-        const textContent = command.input
-          .filter((item): item is HostTextInput => item.type === "text")
-          .map((item) => item.text)
-          .join("\n");
+        const textContent = command.input.map((item) => item.text).join("\n");
         const sdkMessage: SDKUserMessage = {
           type: "user",
           uuid: userMessageUuid,

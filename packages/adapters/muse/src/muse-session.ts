@@ -853,7 +853,22 @@ export class MuseHarnessSession implements HarnessSession {
       "";
     const requirementId = parseMuseRequirementRef(params.currentRequirementId);
     const actions = mapMuseApprovalActions(params.availableChoices);
-    if (!approvalId || !requirementId || !museApprovalProjectionReady(actions)) return;
+    if (!approvalId || !requirementId) return;
+    if (!museApprovalProjectionReady(actions)) {
+      const deny = actions.find(({ effect }) => effect === "deny");
+      if (deny) {
+        void this.#rpc
+          .request("approval/decide", {
+            commandId: uuidv7(),
+            sessionId: this.#native.sessionId,
+            approvalId,
+            choiceId: deny.id,
+            requirementId,
+          })
+          .catch(() => undefined);
+      }
+      return;
+    }
     const description = museApprovalDescription(params);
     const interaction: HostApprovalInteraction = {
       type: "approval",

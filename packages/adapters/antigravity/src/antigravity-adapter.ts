@@ -1282,7 +1282,7 @@ export class AntigravitySession implements HarnessSession {
     if (
       !command.turnId ||
       !command.input.length ||
-      !command.input.some((part) => part.type === "text" && part.text.trim())
+      !command.input.some((part) => typeof part.text === "string" && part.text.trim())
     )
       return err("invalidRequest", "Prompt and Turn ID must not be empty");
     try {
@@ -2147,22 +2147,18 @@ export class AntigravitySession implements HarnessSession {
 /** Host text input can carry inline image data URIs without changing the public text contract. */
 function promptParts(command: Pick<TurnStartCommand, "input">): AntigravityPromptInputPart[] {
   return command.input.flatMap((part): AntigravityPromptInputPart[] => {
-    if (part.type === "image") {
-      return [{ type: "image", mimeType: part.mimeType, data: part.base64Data }];
-    }
     const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([a-zA-Z0-9+/=\r\n]+)$/u.exec(
       part.text.trim(),
     );
-    if (match) {
-      return [
-        {
-          type: "image",
-          mimeType: match[1] ?? "image/png",
-          data: (match[2] ?? "").replace(/\s/gu, ""),
-        },
-      ];
-    }
-    return [{ type: "text", text: part.text }];
+    return match
+      ? [
+          {
+            type: "image",
+            mimeType: match[1] ?? "image/png",
+            data: (match[2] ?? "").replace(/\s/gu, ""),
+          },
+        ]
+      : [{ type: "text", text: part.text }];
   });
 }
 

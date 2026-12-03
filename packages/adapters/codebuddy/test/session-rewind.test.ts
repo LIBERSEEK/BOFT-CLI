@@ -171,9 +171,7 @@ function collect(session: HarnessSession) {
 async function inputs(session: HarnessSession) {
   const snapshot = await session.readSnapshot();
   if (!snapshot.ok) throw Error(snapshot.error.message);
-  return snapshot.value.turns.map((t) =>
-    t.input.flatMap((i) => (i.type === "text" ? [i.text] : [])).join(""),
-  );
+  return snapshot.value.turns.map((t) => t.input.map((i) => i.text).join(""));
 }
 
 describe("pending native rewind", () => {

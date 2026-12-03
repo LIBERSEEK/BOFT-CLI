@@ -110,10 +110,7 @@ function reportAccount(value: unknown): HarnessAccountSnapshot | null {
   const primary = windows.find((window) => window.periodType === "five_hour") ?? windows[0];
   if (!primary) return null;
   const productUsage = windows
-    .filter(
-      (window): window is Window & { usedPercent: number } =>
-        window !== primary && window.usedPercent !== undefined,
-    )
+    .filter((window) => window !== primary)
     .map((window) => {
       const { label, usedPercent, ...rest } = window;
       return { ...rest, product: label ?? "Quota", usagePercent: usedPercent };

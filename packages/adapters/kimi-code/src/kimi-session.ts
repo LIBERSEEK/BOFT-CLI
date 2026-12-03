@@ -26,8 +26,6 @@ import {
   type HostCommand,
   type HostItemOutcome,
   type HostItemSnapshot,
-  type HostTextInput,
-  type HostTurnInput,
   type HostQuestionInteraction,
   type HostReasoningItem,
   type HostThreadSnapshot,
@@ -130,13 +128,6 @@ function ok<T>(value: T): HarnessResult<T> {
 
 function err<T>(code: HarnessError["code"], message: string, retryable = false): HarnessResult<T> {
   return { ok: false, error: { code, message, retryable } };
-}
-
-function turnText(input: readonly HostTurnInput[]): string {
-  return input
-    .filter((part): part is HostTextInput => part.type === "text")
-    .map((part) => part.text)
-    .join("\n");
 }
 
 interface ActiveInteraction {
@@ -475,7 +466,7 @@ export class KimiSession implements HarnessSession {
     if (this.#activeTurn) {
       return err("sessionBusy", "Another turn is already in progress");
     }
-    if (!turnText(command.input).trim()) {
+    if (!command.input.some((input) => input.text.trim())) {
       return err("invalidRequest", "Kimi prompt cannot be empty");
     }
 
@@ -522,7 +513,7 @@ export class KimiSession implements HarnessSession {
     const startedAtMs = Date.now();
     this.#channel.emit({ kind: "event", event: { type: "turn.started", turnId } });
 
-    const inputText = turnText(command.input);
+    const inputText = command.input.map((i) => i.text).join("\n");
     const isCommandTurn = inputText.trim().startsWith("/");
     let commandOutput = "";
     const completedItems: HostItemSnapshot[] = [];
@@ -927,7 +918,10 @@ export class KimiSession implements HarnessSession {
           const quickTurns = (await this.#readNativeTurns()).filter(
             (turn) =>
               !previousNativeTurnKeys.has(turn.nativeTurnRef.nativeTurnKey) &&
-              turnText(turn.input).trim() === inputText.trim(),
+              turn.input
+                .map((input) => input.text)
+                .join("\n")
+                .trim() === inputText.trim(),
           );
           currentNativeTurn = quickTurns.length === 1 ? (quickTurns[0] ?? null) : null;
         }
@@ -1046,7 +1040,13 @@ export class KimiSession implements HarnessSession {
         const added = (await this.#readNativeTurns()).filter(
           (turn) => !previousKeys.has(turn.nativeTurnRef.nativeTurnKey),
         );
-        const matching = added.filter((turn) => turnText(turn.input).trim() === normalizedInput);
+        const matching = added.filter(
+          (turn) =>
+            turn.input
+              .map((input) => input.text)
+              .join("\n")
+              .trim() === normalizedInput,
+        );
         if (matching.length > 1) {
           return {
             turn: null,

@@ -391,10 +391,7 @@ class QwenCodeHarnessSession implements HarnessSession {
         },
       };
     }
-    const text = command.input
-      .filter((part): part is { type: "text"; text: string } => part.type === "text")
-      .map(({ text }) => text)
-      .join("\n");
+    const text = command.input.map(({ text }) => text).join("\n");
     if (text.length === 0) {
       return {
         ok: false,

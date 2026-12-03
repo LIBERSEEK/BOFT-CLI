@@ -132,7 +132,7 @@ describe("sessionUsageFromHistory", () => {
         },
       ]),
     ).toEqual({
-      inputTokens: 23,
+      inputTokens: 150,
       outputTokens: 15,
       totalTokens: 165,
       cachedInputTokens: 125,

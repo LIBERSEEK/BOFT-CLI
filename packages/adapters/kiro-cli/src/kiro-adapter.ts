@@ -32,7 +32,6 @@ import type {
   HostContextCompactionItem,
   HostQuestionResponse,
   HostQuestionInteraction,
-  HostTextInput,
   HostThreadSnapshot,
   HostUsage,
   InspectHarnessInput,
@@ -994,10 +993,7 @@ export class KiroSession implements HarnessSession {
       event: { type: "turn.started", turnId },
     });
 
-    const userText = command.input
-      .filter((part): part is HostTextInput => part.type === "text")
-      .map((part) => part.text)
-      .join("\n");
+    const userText = command.input.map((i) => i.text).join("\n");
     const output = new KiroTurnOutput(turnId, this.#cwd, (output) =>
       this.#channel.emit(
         output.kind === "event"

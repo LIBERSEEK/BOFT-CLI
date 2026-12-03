@@ -57,7 +57,6 @@ import {
   type ClaudeTransportContextUsage,
   type ClaudeTransportTurnResult,
   type ClaudeTurnEvent,
-  type ClaudeTurnInput,
   type ClaudeTurnTransport,
   type ClaudeUserContent,
 } from "./transport.js";
@@ -202,34 +201,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function safeNonNegativeInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-/**
- * Builds the Claude Agent SDK user-message content. Plain text stays a bare
- * string; a Turn carrying images becomes a content-block array so the SDK
- * receives `{type:"image",source:{type:"base64",media_type,data}}` blocks after
- * the text block. `mimeType` is Host-provided, so the array is asserted into
- * the SDK's narrower `media_type` literal union.
- */
-function userMessageContent(input: ClaudeTurnInput): SDKUserMessage["message"]["content"] {
-  if (typeof input === "string") return input;
-  const blocks = input.map((part) =>
-    part.type !== "image" || "source" in part
-      ? part
-      : {
-          type: "image" as const,
-          source: {
-            type: "base64" as const,
-            media_type: part.mimeType,
-            data: part.base64Data,
-          },
-        },
-  );
-  return blocks as SDKUserMessage["message"]["content"];
-}
-
 function permissionModeFromMessage(value: unknown): ClaudePermissionMode | undefined {
   if (
     !isRecord(value) ||
@@ -241,25 +212,6 @@ function permissionModeFromMessage(value: unknown): ClaudePermissionMode | undef
     return undefined;
   }
   return isClaudePermissionMode(value.permissionMode) ? value.permissionMode : undefined;
-}
-
-function parseContextApiUsage(value: unknown): ClaudeTransportContextUsage["apiUsage"] | undefined {
-  // The SDK reports apiUsage as nullable; a missing or malformed observation
-  // simply leaves the cumulative cache projection unavailable.
-  if (!isRecord(value)) return undefined;
-  const inputTokens = value.input_tokens;
-  const outputTokens = value.output_tokens;
-  const cacheCreationInputTokens = value.cache_creation_input_tokens;
-  const cacheReadInputTokens = value.cache_read_input_tokens;
-  if (
-    !safeNonNegativeInteger(inputTokens) ||
-    !safeNonNegativeInteger(outputTokens) ||
-    !safeNonNegativeInteger(cacheCreationInputTokens) ||
-    !safeNonNegativeInteger(cacheReadInputTokens)
-  ) {
-    return undefined;
-  }
-  return { inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens };
 }
 
 function parseContextUsage(value: unknown): ClaudeTransportContextUsage {
@@ -280,8 +232,7 @@ function parseContextUsage(value: unknown): ClaudeTransportContextUsage {
   ) {
     throw new Error("Claude SDK context Usage contains invalid values");
   }
-  const apiUsage = parseContextApiUsage(value.apiUsage);
-  return { usedTokens, maxTokens, model, ...(apiUsage ? { apiUsage } : {}) };
+  return { usedTokens, maxTokens, model };
 }
 
 function parseQuestions(input: Record<string, unknown>): ClaudeQuestion[] | null {
@@ -926,7 +877,7 @@ export class ClaudeSdkTransport implements ClaudeTurnTransport {
   }
 
   runTurn(
-    input: ClaudeTurnInput,
+    content: ClaudeUserContent,
     userMessageId: string,
     onEvent: (event: ClaudeTurnEvent) => void,
   ): Promise<ClaudeTransportTurnResult> {
@@ -953,7 +904,7 @@ export class ClaudeSdkTransport implements ClaudeTurnTransport {
     for (const event of unclaimed) onEvent(event);
     this.#input.push({
       type: "user",
-      message: { role: "user", content: userMessageContent(input) },
+      message: { role: "user", content },
       parent_tool_use_id: null,
       session_id: this.sessionId,
       uuid: userMessageId as `${string}-${string}-${string}-${string}-${string}`,

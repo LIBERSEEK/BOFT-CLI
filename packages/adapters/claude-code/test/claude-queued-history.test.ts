@@ -64,7 +64,6 @@ describe("Claude queued human history", () => {
     expect(turn?.items[0]?.item).toMatchObject({
       type: "agentMessage",
       text: "done",
-      durationMs: 2_000,
     });
     expect(turn?.items[1]?.item).toMatchObject({
       type: "userMessage",

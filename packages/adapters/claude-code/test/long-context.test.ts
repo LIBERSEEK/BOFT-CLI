@@ -38,15 +38,15 @@ describe("Claude 1M session model", () => {
     expect(claudeSessionModel(undefined, true)).toBeUndefined();
   });
 
-  it("stays enabled when the preference file is missing or unreadable", async () => {
+  it("stays disabled when the preference file is missing or unreadable", async () => {
     const environment = await dataDir();
-    await expect(readClaudeLongContext(environment)).resolves.toBe(true);
-    await writeFile(claudeLongContextFile(environment), "{", "utf8");
-    await expect(readClaudeLongContext(environment)).resolves.toBe(true);
-    await expect(writeClaudeLongContext(environment, false)).resolves.toBe(false);
     await expect(readClaudeLongContext(environment)).resolves.toBe(false);
+    await writeFile(claudeLongContextFile(environment), "{", "utf8");
+    await expect(readClaudeLongContext(environment)).resolves.toBe(false);
+    await expect(writeClaudeLongContext(environment, true)).resolves.toBe(true);
+    await expect(readClaudeLongContext(environment)).resolves.toBe(true);
     expect(JSON.parse(await readFile(claudeLongContextFile(environment), "utf8"))).toEqual({
-      enabled: false,
+      enabled: true,
     });
   });
 });

@@ -19,7 +19,6 @@ import {
   type HarnessSession,
   type HarnessSessionState,
   type HostCommand,
-  type HostTextInput,
   type HostThreadSnapshot,
   type InspectHarnessInput,
   type OpenSessionInput,
@@ -682,14 +681,10 @@ export class CursorSession implements HarnessSession {
     if (command.type === "turn.start") {
       if (this.#submitted.has(command.turnId))
         return rejected("invalidState", "Cursor turn was already submitted");
-      const prompt = command.input
-        .filter((part): part is HostTextInput => part.type === "text")
-        .map((part) => part.text)
-        .join("\n");
       if (
         !command.input.length ||
         command.input.some((part) => part.type !== "text") ||
-        !prompt.trim()
+        !command.input.some((part) => part.text.trim())
       )
         return rejected("invalidRequest", "Cursor requires nonempty text input");
       let before: CursorNativeTurn[];
@@ -793,10 +788,7 @@ export class CursorSession implements HarnessSession {
     let nativeTurnRef: ReturnType<typeof nativeTurnRefSchema.parse> | undefined;
     try {
       const result = await this.transport.prompt(
-        command.input
-          .filter((part): part is HostTextInput => part.type === "text")
-          .map((part) => part.text)
-          .join("\n"),
+        command.input.map((part) => part.text).join("\n"),
         {
           update: (event) => output.update(event),
           permission: (request) => this.#interactions.permission(command.turnId, request),
@@ -856,11 +848,12 @@ export class CursorSession implements HarnessSession {
     try {
       const after = this.#native(this.#fresh);
       const added = after.filter((turn) => !before.some((old) => old.id === turn.id));
-      const promptText = command.input
-        .filter((part): part is HostTextInput => part.type === "text")
-        .map((part) => part.text)
-        .join("\n");
-      const administrative = promptText.trim().toLowerCase() === "/copy-request-id";
+      const administrative =
+        command.input
+          .map((part) => part.text)
+          .join("\n")
+          .trim()
+          .toLowerCase() === "/copy-request-id";
       if (administrative && JSON.stringify(before) === JSON.stringify(after)) {
         // This native command returns a local message without persisting a user Turn.
       } else {
@@ -873,7 +866,7 @@ export class CursorSession implements HarnessSession {
           prompted.length !== 1 ||
           after.length !== before.length + added.length ||
           before.some((turn, index) => after[index]?.id !== turn.id) ||
-          own.text !== promptText
+          own.text !== command.input.map((part) => part.text).join("\n")
         )
           throw new Error("Cursor terminal has no unique, verified native turn identity");
         nativeTurnRef = nativeTurnRefSchema.parse({

@@ -1,25 +1,54 @@
+import { createReadStream, type Stats } from "node:fs";
 import { opendir, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createInterface } from "node:readline";
 
 import type { HarnessSessionImportSource } from "@codexhost/harness-adapter";
-import { isMissingFileError } from "@codexhost/harness-adapter/session-import";
 import {
-  HARNESS_SESSION_IMPORT_TITLE_MAX_LENGTH,
-  harnessSessionImportCandidateSchema,
-  nativeSessionRefSchema,
-} from "@codexhost/shared-contracts";
+  SessionImportChangedError,
+  isMissingFileError,
+  sameFileFingerprint,
+  sessionImportCandidate,
+  sessionImportTitle,
+} from "@codexhost/harness-adapter/session-import";
+import { nativeSessionRefSchema } from "@codexhost/shared-contracts";
+import { z } from "zod";
 
-import type { ClaudeSessionMetadata } from "./transport.js";
+const CLAUDE_SESSION_IMPORT_TITLE_MAX_LENGTH = 120;
+const CLAUDE_INTERNAL_USER_TEXT = /^<(?:local-command-|command-)/u;
 
-export interface ClaudeSessionImportDependencies {
-  getSessionInfo(input: { sessionId: string }): Promise<ClaudeSessionMetadata | undefined>;
-  isRunning(nativeSessionId: string): boolean;
-  listSessions(): Promise<readonly ClaudeSessionMetadata[]>;
-  readSessionMessages(input: { cwd: string; sessionId: string }): Promise<unknown[] | null>;
+const CLAUDE_SESSION_CHANGED = "Claude Code Session changed during discovery; refresh and retry";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function claudeProjectsDirectory(environment: NodeJS.ProcessEnv): string {
+function cleanText(value: unknown): string | null {
+  return sessionImportTitle(value, CLAUDE_SESSION_IMPORT_TITLE_MAX_LENGTH);
+}
+
+function userText(message: unknown): string | null {
+  if (!isRecord(message) || message.role !== "user") return null;
+  const { content } = message;
+  const text =
+    typeof content === "string"
+      ? cleanText(content)
+      : Array.isArray(content)
+        ? cleanText(
+            content
+              .filter(
+                (block) =>
+                  isRecord(block) && block.type === "text" && typeof block.text === "string",
+              )
+              .map((block) => String(block.text))
+              .join(" "),
+          )
+        : null;
+  return text && !CLAUDE_INTERNAL_USER_TEXT.test(text) ? text : null;
+}
+
+export function claudeProjectsDirectory(environment: NodeJS.ProcessEnv): string {
   const home =
     (process.platform === "win32" ? environment.USERPROFILE : environment.HOME) || os.homedir();
   return path.join(
@@ -28,112 +57,107 @@ function claudeProjectsDirectory(environment: NodeJS.ProcessEnv): string {
   );
 }
 
-async function openDirectory(directory: string) {
-  return opendir(directory).catch((error: unknown) => {
+async function sessionFiles(directory: string, signal: AbortSignal): Promise<string[]> {
+  signal.throwIfAborted();
+  const projects = await opendir(directory).catch((error: unknown) => {
     if (isMissingFileError(error)) return null;
     throw error;
   });
-}
-
-async function* sessionFileIds(directory: string, signal: AbortSignal): AsyncGenerator<string> {
-  signal.throwIfAborted();
-  const projects = await openDirectory(directory);
-  if (!projects) return;
+  if (!projects) return [];
+  const files: string[] = [];
   for await (const project of projects) {
     signal.throwIfAborted();
+    // Claude stores main transcripts exactly one directory below projects. Do not follow links
+    // or descend into per-Session subagent storage.
     if (!project.isDirectory()) continue;
-    const entries = await openDirectory(path.join(directory, project.name));
+    const entries = await opendir(path.join(directory, project.name)).catch((error: unknown) => {
+      if (isMissingFileError(error)) return null;
+      throw error;
+    });
     if (!entries) continue;
     for await (const entry of entries) {
       signal.throwIfAborted();
       if (entry.isFile() && entry.name.endsWith(".jsonl")) {
-        yield path.basename(entry.name, ".jsonl");
+        files.push(path.join(directory, project.name, entry.name));
       }
     }
   }
+  return files;
 }
 
-function titleFromMetadata(metadata: ClaudeSessionMetadata): string | null {
-  for (const value of [metadata.customTitle, metadata.summary, metadata.firstPrompt]) {
-    if (typeof value !== "string") continue;
-    const title = value
-      .replaceAll("\0", "")
-      .trim()
-      .slice(0, HARNESS_SESSION_IMPORT_TITLE_MAX_LENGTH);
-    if (title) return title;
-  }
-  return null;
-}
-
-async function sourceFromMetadata(
-  metadata: ClaudeSessionMetadata,
-  isRunning: (nativeSessionId: string) => boolean,
+async function readCandidate(
+  file: string,
   signal: AbortSignal,
-  canonicalCwds: Map<string, Promise<string | null>>,
-  preferredCwds: readonly string[] = [],
 ): Promise<HarnessSessionImportSource | null> {
-  signal.throwIfAborted();
-  if (
-    typeof metadata.sessionId !== "string" ||
-    metadata.sessionId.trim().length === 0 ||
-    typeof metadata.lastModified !== "number" ||
-    !Number.isFinite(metadata.lastModified)
-  ) {
-    return null;
-  }
-
-  const candidates = [
-    ...preferredCwds,
-    ...(typeof metadata.cwd === "string" ? [metadata.cwd] : []),
-  ];
+  const nativeSessionId = path.basename(file, ".jsonl");
+  if (!z.uuid().safeParse(nativeSessionId).success) return null;
+  const before = await stat(file);
+  if (!before.isFile() || before.size === 0) return null;
+  const stream = createReadStream(file, { encoding: "utf8", signal, end: before.size - 1 });
+  const lines = createInterface({ input: stream, crlfDelay: Infinity });
   let cwd: string | null = null;
-  for (const candidate of new Set(candidates)) {
-    if (!path.isAbsolute(candidate)) continue;
-    let canonical = canonicalCwds.get(candidate);
-    if (!canonical) {
-      canonical = (async () => {
-        try {
-          const resolved = await realpath(candidate);
-          return (await stat(resolved)).isDirectory() ? resolved : null;
-        } catch {
-          return null;
-        }
-      })();
-      canonicalCwds.set(candidate, canonical);
+  let customTitle: string | null = null;
+  let generatedTitle: string | null = null;
+  let firstPrompt: string | null = null;
+  let hasConversation = false;
+  try {
+    for await (const line of lines) {
+      signal.throwIfAborted();
+      if (!line.trim()) continue;
+      let entry: unknown;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        // Claude's own history reader tolerates individual corrupt/partial records. A stable file
+        // can still contain a completely resumable conversation around such a record.
+        continue;
+      }
+      if (!isRecord(entry)) continue;
+      if (typeof entry.sessionId === "string" && entry.sessionId !== nativeSessionId) return null;
+      if (entry.isSidechain === true) continue;
+      if (typeof entry.cwd === "string" && path.isAbsolute(entry.cwd)) cwd = entry.cwd;
+      if (entry.type === "custom-title") {
+        customTitle = cleanText(entry.customTitle);
+      } else if (entry.type === "ai-title") {
+        generatedTitle = cleanText(entry.aiTitle);
+      } else if (entry.type === "summary") {
+        generatedTitle = cleanText(entry.summary) ?? generatedTitle;
+      } else if (entry.type === "user" || entry.type === "assistant") {
+        hasConversation = true;
+        if (!firstPrompt && entry.type === "user") firstPrompt = userText(entry.message);
+      }
     }
-    cwd = await canonical;
-    signal.throwIfAborted();
-    if (cwd) break;
+  } finally {
+    lines.close();
+    stream.destroy();
   }
-  if (!cwd) return null;
-  const nativeSessionId = metadata.sessionId.trim();
-  const candidate = harnessSessionImportCandidateSchema.safeParse({
+  if (!hasConversation || !cwd) return null;
+  const after = await stat(file);
+  if (!sameFileFingerprint(before, after))
+    throw new SessionImportChangedError(CLAUDE_SESSION_CHANGED);
+  const resolvedCwd = await realpath(cwd);
+  if (!(await stat(resolvedCwd)).isDirectory()) return null;
+  const candidate = sessionImportCandidate({
     nativeSessionId,
-    cwd,
-    title: titleFromMetadata(metadata),
-    updatedAt: Math.floor(metadata.lastModified),
-    // We know about sessions opened through this Adapter. Other Claude clients do not
-    // expose a reliable cross-process ownership signal, so their activity stays unknown.
-    running: isRunning(nativeSessionId) ? true : null,
+    title: customTitle ?? generatedTitle ?? firstPrompt,
+    updatedAt: before.mtimeMs,
+    cwd: resolvedCwd,
   });
   const nativeRef = nativeSessionRefSchema.safeParse({
     harnessId: "claude-code",
     nativeSessionId,
     formatVersion: 1,
   });
-  return candidate.success && nativeRef.success
-    ? { candidate: candidate.data, nativeRef: nativeRef.data }
-    : null;
+  return candidate && nativeRef.success ? { candidate, nativeRef: nativeRef.data } : null;
 }
 
-/** Read-only native Claude Session discovery. */
+/** Cached read-only index over Claude Code's native main-session transcripts. */
 export class ClaudeSessionImportIndex {
-  readonly #dependencies: ClaudeSessionImportDependencies;
   readonly #directory: string;
+  #cache = new Map<string, { fingerprint: Stats; source: HarnessSessionImportSource }>();
   #listing: Promise<HarnessSessionImportSource[]> | undefined;
 
-  constructor(dependencies: ClaudeSessionImportDependencies, environment: NodeJS.ProcessEnv) {
-    this.#dependencies = dependencies;
+  constructor(environment: NodeJS.ProcessEnv) {
     this.#directory = claudeProjectsDirectory(environment);
   }
 
@@ -145,91 +169,63 @@ export class ClaudeSessionImportIndex {
   }
 
   async #scan(signal: AbortSignal): Promise<HarnessSessionImportSource[]> {
-    signal.throwIfAborted();
-    const metadata = await this.#dependencies.listSessions();
-    signal.throwIfAborted();
-    if (metadata.length === 0) return [];
-    const sources: HarnessSessionImportSource[] = [];
+    const next = new Map<string, { fingerprint: Stats; source: HarnessSessionImportSource }>();
     const identities = new Set<string>();
     const ambiguous = new Set<string>();
-    for await (const identity of sessionFileIds(this.#directory, signal)) {
-      if (identities.has(identity)) ambiguous.add(identity);
-      identities.add(identity);
+    const sources: HarnessSessionImportSource[] = [];
+    for (const file of await sessionFiles(this.#directory, signal)) {
+      signal.throwIfAborted();
+      // Resolve uses filenames to reject ambiguous identities, even if one copy is invalid.
+      // Keep listing consistent with that check without blocking unrelated Sessions.
+      const nativeSessionId = path.basename(file, ".jsonl");
+      if (identities.has(nativeSessionId)) ambiguous.add(nativeSessionId);
+      identities.add(nativeSessionId);
+      try {
+        const fingerprint = await stat(file);
+        const cached = this.#cache.get(file);
+        const source =
+          cached && sameFileFingerprint(cached.fingerprint, fingerprint)
+            ? cached.source
+            : await readCandidate(file, signal);
+        if (!source) continue;
+        if (!(await stat(source.candidate.cwd)).isDirectory()) continue;
+        next.set(file, { fingerprint, source });
+        sources.push(source);
+      } catch (error) {
+        // A native client may append or remove one Session while the rest remain importable.
+        if (!isMissingFileError(error) && !(error instanceof SessionImportChangedError))
+          throw error;
+      }
     }
-    identities.clear();
-    const canonicalCwds = new Map<string, Promise<string | null>>();
-    for (const session of metadata) {
-      const identity = typeof session.sessionId === "string" ? session.sessionId.trim() : "";
-      if (!identity) continue;
-      if (identities.has(identity)) ambiguous.add(identity);
-      identities.add(identity);
-      if (ambiguous.has(identity)) continue;
-      const source = await sourceFromMetadata(
-        session,
-        this.#dependencies.isRunning,
-        signal,
-        canonicalCwds,
-      );
-      if (source) sources.push(source);
-    }
-    return sources
-      .filter((source) => !ambiguous.has(source.candidate.nativeSessionId))
-      .sort((left, right) => right.candidate.updatedAt - left.candidate.updatedAt);
+    this.#cache = next;
+    return structuredClone(
+      sources
+        .filter((source) => !ambiguous.has(source.candidate.nativeSessionId))
+        .sort((left, right) => right.candidate.updatedAt - left.candidate.updatedAt),
+    );
   }
 
   async resolve(
     nativeSessionId: string,
     signal: AbortSignal,
   ): Promise<HarnessSessionImportSource | null> {
-    signal.throwIfAborted();
-    let found = false;
-    for await (const identity of sessionFileIds(this.#directory, signal)) {
-      if (identity !== nativeSessionId) continue;
-      if (found) throw new Error("Claude Code Session identity is ambiguous across files");
-      found = true;
+    if (!z.uuid().safeParse(nativeSessionId).success) return null;
+    let selected: string | undefined;
+    for (const file of await sessionFiles(this.#directory, signal)) {
+      signal.throwIfAborted();
+      if (path.basename(file, ".jsonl") !== nativeSessionId) continue;
+      if (selected) throw new Error("Claude Code Session identity is ambiguous across files");
+      selected = file;
     }
-    const metadata = await this.#dependencies.getSessionInfo({ sessionId: nativeSessionId });
-    signal.throwIfAborted();
-    if (!metadata || metadata.sessionId !== nativeSessionId) return null;
-    const preferredCwds: string[] = [];
-    if (typeof metadata.cwd === "string" && path.isAbsolute(metadata.cwd)) {
-      try {
-        const messages = await this.#dependencies.readSessionMessages({
-          cwd: metadata.cwd,
-          sessionId: nativeSessionId,
-        });
-        signal.throwIfAborted();
-        if (messages === null)
-          return sourceFromMetadata(
-            metadata,
-            this.#dependencies.isRunning,
-            signal,
-            new Map(),
-            preferredCwds,
-          );
-        for (let index = messages.length - 1; index >= 0; index -= 1) {
-          const message = messages[index];
-          if (
-            typeof message !== "object" ||
-            message === null ||
-            Array.isArray(message) ||
-            typeof (message as { cwd?: unknown }).cwd !== "string"
-          ) {
-            continue;
-          }
-          const cwd = (message as { cwd: string }).cwd;
-          if (path.isAbsolute(cwd) && !preferredCwds.includes(cwd)) preferredCwds.push(cwd);
-        }
-      } catch {
-        // Metadata remains a safe fallback when a native Transcript cannot be read.
-      }
+    if (!selected) return null;
+    try {
+      // Re-read the chosen Transcript at the mapping boundary; cached browser metadata is not
+      // trusted as a resumable identity.
+      const source = await readCandidate(selected, signal);
+      return source?.candidate.nativeSessionId === nativeSessionId ? source : null;
+    } catch (error) {
+      if (isMissingFileError(error)) return null;
+      throw error;
     }
-    return sourceFromMetadata(
-      metadata,
-      this.#dependencies.isRunning,
-      signal,
-      new Map(),
-      preferredCwds,
-    );
   }
 }

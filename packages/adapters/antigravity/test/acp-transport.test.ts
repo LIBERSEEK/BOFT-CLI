@@ -54,8 +54,7 @@ readline.createInterface({input:process.stdin}).on('line', (line) => {
     if (scenario === 'session-auth') return send({id:req.id,error:{code:-32000,message:'Credentials needed'}});
     if (scenario === 'initial-usage') update({sessionUpdate:'usage_update',used:40,size:1000});
     update({sessionUpdate:'available_commands_update',availableCommands:[{name:'quota',description:'Quota'}]});
-    const modelName = JSON.stringify(req.params);
-    return result(req.id,{sessionId:'native',models:{currentModelId:'gemini-4-carbon',availableModels:[{modelId:'gemini-4-carbon',name:modelName}]},modes:{currentModeId:'default',availableModes:[]},configOptions:[],_meta:{antigravity:{tier:{id:'pro',name:'Pro',upgradeUri:'https://example.com'}}}});
+    return result(req.id,{sessionId:'native',models:{currentModelId:'gemini-4-carbon',availableModels:[{modelId:'gemini-4-carbon',name:JSON.stringify(req.params)}]},modes:{currentModeId:'default',availableModes:[]},configOptions:[],_meta:{antigravity:{tier:{id:'pro',name:'Pro',upgradeUri:'https://example.com'}}}});
   }
   if (req.method === 'session/resume') {
     if (scenario === 'initial-usage') update({sessionUpdate:'usage_update',used:40,size:1000},req.params.sessionId);

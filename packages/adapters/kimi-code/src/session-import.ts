@@ -136,7 +136,7 @@ export class KimiSessionImport implements HarnessSessionImportCapability {
         const prompt = turns
           .flatMap((turn) => turn.input)
           .find((input) => input.type === "text" && input.text.trim().length > 0);
-        if (!prompt || prompt.type !== "text") return null;
+        if (!prompt) return null;
         const activity = turns
           .flatMap((turn) => [turn.completedAtMs, turn.startedAtMs])
           .filter((time): time is number => typeof time === "number" && Number.isFinite(time));

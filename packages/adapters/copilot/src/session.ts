@@ -639,7 +639,7 @@ export class CopilotHarnessSession implements HarnessSession {
       command.type === "turn.start" &&
       (!command.input.length ||
         command.input.some((part) => part.type !== "text") ||
-        !command.input.some((part) => part.type === "text" && part.text.trim()))
+        !command.input.some((part) => part.text.trim()))
     )
       return failure("invalidRequest", "Copilot requires text input.");
     this.busy = true;
@@ -659,12 +659,7 @@ export class CopilotHarnessSession implements HarnessSession {
           // A submitted request may reach durable storage before its event reaches this client.
           this.draftCleanupNeeded = false;
           const messageId = await bounded(
-            session.send({
-              prompt: command.input
-                .filter((part) => part.type === "text")
-                .map((part) => part.text)
-                .join("\n\n"),
-            }),
+            session.send({ prompt: command.input.map((part) => part.text).join("\n\n") }),
           );
           active.expectedMessageId = messageId;
           const buffered = this.sending;

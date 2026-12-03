@@ -1,13 +1,11 @@
-import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { harnessIdSchema } from "@codexhost/shared-contracts";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { ClaudeCodeAdapter } from "../src/claude-code-adapter.js";
-import { ClaudeSessionImportIndex } from "../src/claude-session-import.js";
-import type { ClaudeAdapterDependencies, ClaudeSessionMetadata } from "../src/transport.js";
+import { ClaudeSessionImportIndex, claudeProjectsDirectory } from "../src/claude-session-import.js";
 
 const roots: string[] = [];
 
@@ -18,195 +16,302 @@ afterEach(async () => {
 async function fixture() {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "codexhost-claude-import-")));
   roots.push(root);
+  const config = path.join(root, "claude");
+  const projects = path.join(config, "projects");
+  const projectStore = path.join(projects, "-encoded-project");
   const cwd = path.join(root, "project");
+  await mkdir(projectStore, { recursive: true });
   await mkdir(cwd);
-  const environment = { CLAUDE_CONFIG_DIR: path.join(root, "claude") };
-  return { root, cwd, environment };
-}
-
-function metadata(cwd: string, overrides: Partial<ClaudeSessionMetadata> = {}) {
+  const environment = { CLAUDE_CONFIG_DIR: config };
+  const sessionId = "11111111-1111-4111-8111-111111111111";
+  const entries = (id = sessionId, entrypoint = "sdk-ts") => [
+    {
+      type: "user",
+      uuid: "22222222-2222-4222-8222-222222222222",
+      parentUuid: null,
+      isSidechain: false,
+      message: { role: "user", content: "First prompt" },
+      sessionId: id,
+      cwd,
+      entrypoint,
+      timestamp: "2026-09-16T00:00:00.000Z",
+    },
+    {
+      type: "assistant",
+      uuid: "33333333-3333-4333-8333-333333333333",
+      parentUuid: "22222222-2222-4222-8222-222222222222",
+      isSidechain: false,
+      message: { role: "assistant", content: [{ type: "text", text: "Answer" }] },
+      sessionId: id,
+      cwd,
+      entrypoint,
+      timestamp: "2026-09-16T00:00:01.000Z",
+    },
+  ];
+  const save = async (values: unknown[] = entries(), id = sessionId, directory = projectStore) => {
+    await mkdir(directory, { recursive: true });
+    const file = path.join(directory, `${id}.jsonl`);
+    await writeFile(file, values.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+    return file;
+  };
+  const index = () => new ClaudeSessionImportIndex(environment);
+  const signal = () => new AbortController().signal;
   return {
-    sessionId: "claude-native-session",
-    summary: "Native summary",
-    lastModified: 1_767_225_600_123,
+    root,
+    config,
+    projects,
+    projectStore,
     cwd,
-    ...overrides,
-  } satisfies ClaudeSessionMetadata;
+    environment,
+    sessionId,
+    entries,
+    save,
+    index,
+    signal,
+  };
 }
 
-describe("Claude native Session import discovery", () => {
-  it("maps SDK metadata to a resumable source without reading Transcript content", async () => {
-    const { cwd, environment } = await fixture();
-    const listSessions = vi.fn(async () => [
-      metadata(cwd, {
-        customTitle: "  Custom\0 title  ",
-        firstPrompt: "private prompt",
-      }),
-    ]);
-    const getSessionInfo = vi.fn(async () => metadata(cwd));
-    const index = new ClaudeSessionImportIndex(
-      {
-        listSessions,
-        getSessionInfo,
-        isRunning: () => false,
-        readSessionMessages: async () => [],
-      },
-      environment,
+describe("Claude Code native Session import discovery", () => {
+  it("honors CLAUDE_CONFIG_DIR and the platform home fallback", () => {
+    const home = path.resolve("synthetic-home");
+    expect(claudeProjectsDirectory({ HOME: home, USERPROFILE: home })).toBe(
+      path.join(home, ".claude", "projects"),
     );
-
-    await expect(index.list(new AbortController().signal)).resolves.toEqual([
-      {
-        candidate: {
-          nativeSessionId: "claude-native-session",
-          cwd,
-          title: "Custom title",
-          updatedAt: 1_767_225_600_123,
-          running: null,
-        },
-        nativeRef: {
-          harnessId: "claude-code",
-          nativeSessionId: "claude-native-session",
-          formatVersion: 1,
-        },
-      },
-    ]);
-    expect(listSessions).toHaveBeenCalledOnce();
-    expect(getSessionInfo).not.toHaveBeenCalled();
+    expect(claudeProjectsDirectory({ CLAUDE_CONFIG_DIR: path.join(home, "custom") })).toBe(
+      path.join(home, "custom", "projects"),
+    );
   });
 
-  it("skips invalid and ambiguous Sessions without hiding unrelated ones", async () => {
-    const { root, cwd, environment } = await fixture();
-    const projects = path.join(environment.CLAUDE_CONFIG_DIR, "projects");
-    const duplicate = "claude-native-session";
-    const conflictingFile = path.join(projects, "other-project", `${duplicate}.jsonl`);
-    const originalFile = path.join(projects, "project", `${duplicate}.jsonl`);
-    await Promise.all(
-      [originalFile, conflictingFile].map(async (file) => {
-        await mkdir(path.dirname(file), { recursive: true });
-        await writeFile(file, "not valid JSON\n");
-      }),
-    );
-    const index = new ClaudeSessionImportIndex(
+  it.each(["sdk-ts", "codexhost-sdk"])(
+    "discovers %s Sessions and resolves the same resumable native identity",
+    async (entrypoint) => {
+      const f = await fixture();
+      const file = await f.save([
+        ...f.entries(f.sessionId, entrypoint),
+        { type: "ai-title", aiTitle: "Generated title", sessionId: f.sessionId },
+        { type: "custom-title", customTitle: "Renamed title", sessionId: f.sessionId },
+      ]);
+      const before = await readFile(file, "utf8");
+      const index = f.index();
+      const listed = await index.list(f.signal());
+      expect(listed).toMatchObject([
+        {
+          candidate: {
+            nativeSessionId: f.sessionId,
+            cwd: f.cwd,
+            title: "Renamed title",
+            running: null,
+          },
+          nativeRef: {
+            harnessId: "claude-code",
+            nativeSessionId: f.sessionId,
+            formatVersion: 1,
+          },
+        },
+      ]);
+      expect(listed[0]?.nativeRef).not.toHaveProperty("locator");
+      expect(await index.resolve(f.sessionId, f.signal())).toEqual(listed[0]);
+      expect(await readFile(file, "utf8")).toBe(before);
+    },
+  );
+
+  it("uses native title precedence and only extracts text from the first user prompt", async () => {
+    const f = await fixture();
+    const [user, assistant] = f.entries();
+    await f.save([
       {
-        listSessions: async () => [
-          metadata(cwd),
-          metadata(cwd, { sessionId: "unrelated" }),
-          metadata("relative/path", { sessionId: "relative" }),
-          metadata(path.join(root, "missing"), { sessionId: "missing" }),
-          metadata(cwd, { sessionId: "bad-time", lastModified: Number.NaN }),
-        ],
-        getSessionInfo: async ({ sessionId }) => metadata(cwd, { sessionId }),
-        isRunning: () => false,
-        readSessionMessages: async () => [],
+        ...user,
+        message: {
+          role: "user",
+          content: [
+            { type: "tool_result", content: "private tool output" },
+            { type: "text", text: "Visible" },
+            { type: "text", text: "prompt" },
+          ],
+        },
       },
-      environment,
-    );
-    const signal = new AbortController().signal;
-    await expect(index.resolve(duplicate, signal)).rejects.toThrow("ambiguous");
-    expect((await index.list(signal)).map(({ candidate }) => candidate.nativeSessionId)).toEqual([
-      "unrelated",
+      assistant,
     ]);
-    await rm(conflictingFile);
-    expect(await index.list(signal)).toHaveLength(2);
-    await expect(index.resolve(duplicate, signal)).resolves.toMatchObject({
-      nativeRef: { nativeSessionId: duplicate },
-    });
+    expect(await f.index().list(f.signal())).toMatchObject([
+      { candidate: { title: "Visible prompt" } },
+    ]);
   });
 
-  it("freshly resolves the selected ID and reports sessions opened by this Adapter as running", async () => {
-    const { cwd, environment } = await fixture();
-    const native = metadata(cwd);
-    const getSessionInfo = vi.fn(async () => native);
-    const listSessions = vi.fn(async () => [native]);
-    const adapter = new ClaudeCodeAdapter({ environment }, {
-      randomUUID: () => "new-session",
-      bypassPermissionsAvailable: () => true,
-      getSessionInfo,
-      listSessions,
-      readSessionMessages: async () => [],
-    } as unknown as ClaudeAdapterDependencies);
-
-    await expect(adapter.sessionImport.listCandidates()).resolves.toMatchObject({
-      ok: true,
-      value: [{ nativeSessionId: "claude-native-session", running: null }],
-    });
-    const opened = await adapter.open({
-      kind: "resume",
-      cwd,
-      nativeRef: {
-        harnessId: harnessIdSchema.parse("claude-code"),
-        nativeSessionId: "claude-native-session",
-        formatVersion: 1,
+  it("does not use Claude local-command metadata as a fallback title", async () => {
+    const f = await fixture();
+    const [user, assistant] = f.entries();
+    await f.save([
+      {
+        ...user,
+        message: {
+          role: "user",
+          content:
+            "<local-command-caveat>Caveat: The messages below were generated by the user while running local commands.</local-command-caveat>",
+        },
       },
-    });
-    expect(opened.ok).toBe(true);
-    await expect(adapter.sessionImport.listCandidates()).resolves.toMatchObject({
-      ok: true,
-      value: [{ nativeSessionId: "claude-native-session", running: true }],
-    });
-    await expect(
-      adapter.sessionImport.resolveCandidate("claude-native-session"),
-    ).resolves.toMatchObject({
-      ok: true,
-      value: { nativeRef: { nativeSessionId: "claude-native-session" } },
-    });
-    expect(getSessionInfo).toHaveBeenCalledWith({ sessionId: "claude-native-session" });
-    if (opened.ok) await opened.value.close();
+      {
+        ...user,
+        uuid: "99999999-9999-4999-8999-999999999999",
+        message: {
+          role: "user",
+          content:
+            "<command-name>/login</command-name><command-message>login</command-message><command-args></command-args>",
+        },
+      },
+      assistant,
+    ]);
+    const [source] = await f.index().list(f.signal());
+    expect(source?.candidate.title).toBeNull();
+  });
+
+  it("normalizes and bounds a prompt used as the fallback title", async () => {
+    const f = await fixture();
+    const [user, assistant] = f.entries();
+    await f.save([
+      {
+        ...user,
+        message: { role: "user", content: `  Real\n prompt   ${"x".repeat(200)}` },
+      },
+      assistant,
+    ]);
+    const [source] = await f.index().list(f.signal());
+    expect(source?.candidate.title).toMatch(/^Real prompt x+…$/u);
+    expect(source?.candidate.title).toHaveLength(120);
+  });
+
+  it("skips non-main, invalid, empty, nested and unavailable Sessions", async () => {
+    const f = await fixture();
+    const ids = {
+      valid: f.sessionId,
+      wrongIdentity: "44444444-4444-4444-8444-444444444444",
+      sidechain: "55555555-5555-4555-8555-555555555555",
+      empty: "66666666-6666-4666-8666-666666666666",
+      missingCwd: "77777777-7777-4777-8777-777777777777",
+      nested: "88888888-8888-4888-8888-888888888888",
+    };
+    await f.save();
+    await f.save(f.entries(f.sessionId), ids.wrongIdentity);
+    await f.save(
+      f.entries(ids.sidechain).map((entry) => ({ ...entry, isSidechain: true })),
+      ids.sidechain,
+    );
+    await f.save(
+      [{ type: "ai-title", aiTitle: "No conversation", sessionId: ids.empty }],
+      ids.empty,
+    );
+    await f.save(
+      f.entries(ids.missingCwd).map((entry) => ({
+        ...entry,
+        cwd: path.join(f.root, "missing"),
+      })),
+      ids.missingCwd,
+    );
+    await f.save(
+      f.entries(ids.nested),
+      ids.nested,
+      path.join(f.projectStore, f.sessionId, "subagents"),
+    );
+    expect(
+      (await f.index().list(f.signal())).map(({ candidate }) => candidate.nativeSessionId),
+    ).toEqual([ids.valid]);
+  });
+
+  it("revalidates at import, rejects duplicate identities and stops after Adapter close", async () => {
+    const f = await fixture();
+    const selected = await f.save();
+    const index = f.index();
+    expect(await index.list(f.signal())).toHaveLength(1);
+    await writeFile(selected, "{not-json}\n");
+    expect(await index.resolve(f.sessionId, f.signal())).toBeNull();
+
+    await f.save();
+    await f.save(f.entries(), f.sessionId, path.join(f.projects, "-other-project"));
+    expect(await index.list(f.signal())).toEqual([]);
+    await expect(index.resolve(f.sessionId, f.signal())).rejects.toThrow("ambiguous");
+
+    const adapter = new ClaudeCodeAdapter({ environment: f.environment });
     await adapter.close();
-  });
-
-  it("does not resolve missing or mismatched metadata and honors cancellation", async () => {
-    const { cwd, environment } = await fixture();
-    const getSessionInfo = vi
-      .fn<({ sessionId }: { sessionId: string }) => Promise<ClaudeSessionMetadata | undefined>>()
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(metadata(cwd, { sessionId: "another-session" }));
-    const index = new ClaudeSessionImportIndex(
-      {
-        listSessions: async () => [],
-        getSessionInfo,
-        isRunning: () => false,
-        readSessionMessages: async () => [],
-      },
-      environment,
-    );
-    const signal = new AbortController().signal;
-    await expect(index.resolve("missing", signal)).resolves.toBeNull();
-    await expect(index.resolve("requested", signal)).resolves.toBeNull();
-
-    const controller = new AbortController();
-    controller.abort();
-    await expect(index.list(controller.signal)).rejects.toThrow();
-  });
-
-  it("resolves the selected Session to its latest existing Transcript cwd", async () => {
-    const { root, cwd, environment } = await fixture();
-    const latestCwd = path.join(cwd, "repository");
-    await mkdir(latestCwd);
-    const readSessionMessages = vi.fn(async () => [
-      { type: "user", cwd },
-      { type: "assistant", cwd: path.join(root, "missing") },
-      { type: "user", cwd: latestCwd },
-    ]);
-    const index = new ClaudeSessionImportIndex(
-      {
-        listSessions: async () => [metadata(cwd)],
-        getSessionInfo: async () => metadata(cwd),
-        isRunning: () => false,
-        readSessionMessages,
-      },
-      environment,
-    );
-
-    await expect(index.list(new AbortController().signal)).resolves.toMatchObject([
-      { candidate: { cwd } },
-    ]);
-    await expect(
-      index.resolve("claude-native-session", new AbortController().signal),
-    ).resolves.toMatchObject({ candidate: { cwd: latestCwd } });
-    expect(readSessionMessages).toHaveBeenCalledWith({
-      cwd,
-      sessionId: "claude-native-session",
+    expect(await adapter.sessionImport.listCandidates()).toMatchObject({
+      ok: false,
+      error: { code: "invalidState" },
     });
+  });
+
+  it("keeps unrelated Sessions importable across duplicate discovery, refresh and removal", async () => {
+    const f = await fixture();
+    const original = await f.save();
+    const originalText = await readFile(original, "utf8");
+    const uniqueId = "99999999-9999-4999-8999-999999999999";
+    await f.save(f.entries(uniqueId), uniqueId);
+    const adapter = new ClaudeCodeAdapter({ environment: f.environment });
+    try {
+      expect(await adapter.sessionImport.listCandidates()).toMatchObject({
+        ok: true,
+        value: expect.arrayContaining([
+          expect.objectContaining({ nativeSessionId: f.sessionId }),
+          expect.objectContaining({ nativeSessionId: uniqueId }),
+        ]),
+      });
+      const duplicates = await Promise.all(
+        ["-other-project", "-third-project"].map((directory) =>
+          f.save(f.entries(), f.sessionId, path.join(f.projects, directory)),
+        ),
+      );
+      // Both fresh and cached scans must hide every copy, including the first one seen.
+      for (let refresh = 0; refresh < 2; refresh++) {
+        const listed = await adapter.sessionImport.listCandidates();
+        expect(listed).toMatchObject({ ok: true, value: [{ nativeSessionId: uniqueId }] });
+        expect(listed.ok && listed.value).toHaveLength(1);
+      }
+      expect(await adapter.sessionImport.resolveCandidate(f.sessionId)).toMatchObject({
+        ok: false,
+        error: { code: "unavailable" },
+      });
+      expect(await adapter.sessionImport.resolveCandidate(uniqueId)).toMatchObject({
+        ok: true,
+        value: { nativeRef: { nativeSessionId: uniqueId } },
+      });
+      await Promise.all(duplicates.map((file) => rm(file)));
+      const restored = await adapter.sessionImport.listCandidates();
+      expect(restored.ok && restored.value).toHaveLength(2);
+      expect(await adapter.sessionImport.resolveCandidate(f.sessionId)).toMatchObject({
+        ok: true,
+        value: { nativeRef: { nativeSessionId: f.sessionId } },
+      });
+      expect(await readFile(original, "utf8")).toBe(originalText);
+    } finally {
+      await adapter.close();
+    }
+  });
+
+  it("does not list an identity that resolve would reject because of an invalid duplicate", async () => {
+    const f = await fixture();
+    await f.save();
+    await f.save([], f.sessionId, path.join(f.projects, "-invalid-copy"));
+    const uniqueId = "99999999-9999-4999-8999-999999999999";
+    await f.save(f.entries(uniqueId), uniqueId);
+    const index = f.index();
+    expect(await index.list(f.signal())).toMatchObject([
+      { candidate: { nativeSessionId: uniqueId } },
+    ]);
+    await expect(index.resolve(f.sessionId, f.signal())).rejects.toThrow("ambiguous");
+  });
+
+  it("exposes only browser metadata and reports a removed Session as not found", async () => {
+    const f = await fixture();
+    const file = await f.save();
+    const adapter = new ClaudeCodeAdapter({ environment: f.environment });
+    const listed = await adapter.sessionImport.listCandidates();
+    expect(listed).toMatchObject({
+      ok: true,
+      value: [{ nativeSessionId: f.sessionId, title: "First prompt", cwd: f.cwd }],
+    });
+    expect(JSON.stringify(listed)).not.toContain(file);
+    await rm(file);
+    expect(await adapter.sessionImport.resolveCandidate(f.sessionId)).toMatchObject({
+      ok: false,
+      error: { code: "sessionNotFound" },
+    });
+    await adapter.close();
   });
 });

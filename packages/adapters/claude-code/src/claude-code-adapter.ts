@@ -20,7 +20,6 @@ import {
   forkSession as forkClaudeNativeSession,
   getSessionInfo as getClaudeSessionInfo,
   getSubagentMessages,
-  listSessions as listClaudeSessions,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   HarnessOutputChannel,
@@ -89,6 +88,7 @@ import {
   type HarnessAccountSnapshot,
   type HarnessId,
   type HarnessModelCatalog,
+  type HarnessSessionImportCandidate,
   type HarnessThinkingOptionId,
   type HostInteractionId,
   type NativeSessionRef,
@@ -98,11 +98,11 @@ import {
 import { ClaudeBackgroundOccupancy } from "./background-occupancy.js";
 import { fetchClaudeCustomProviderAccounts } from "./custom-provider-quota.js";
 import { ClaudeUltracodeUnavailableError, claudeUltracodeFailure } from "./ultracode.js";
+import { ClaudeSessionImportIndex } from "./claude-session-import.js";
 import { SessionImportScope } from "@codexhost/harness-adapter/session-import";
 import { ClaudeCodeExecutableError, resolveClaudeCodeExecutable } from "./command.js";
 import { ClaudePendingSessions, isPendingClaudeSession } from "./pending-session.js";
 import { forkClaudeSession } from "./claude-fork.js";
-import { ClaudeSessionImportIndex } from "./claude-session-import.js";
 import { remapForkedSessionReferences } from "./claude-fork-references.js";
 import {
   isPersistedClaudeMessageId,
@@ -164,8 +164,6 @@ import type {
   ClaudeTransportFailureKind,
   ClaudeTransportTurnResult,
   ClaudeTurnEvent,
-  ClaudeTurnInput,
-  ClaudeTurnInputPart,
   ClaudeTurnTransport,
 } from "./transport.js";
 
@@ -248,22 +246,14 @@ interface ActiveTurn {
   nativeTurnKey: string;
   nativeTurnRef: NativeTurnRef | null;
   cancellationRequested: boolean;
-  /** Unix epoch milliseconds when the native terminal was observed, for replayed Turns. */
-  completedAtMs?: number;
   usageRequestIds: Set<string>;
   promptCacheTtlObserved: boolean;
   estimatedInputTokens: number;
-  estimatedCachedInputTokens: number;
-  estimatedCacheWriteInputTokens: number;
   estimatedOutputTokens: number;
   estimatedCostUsd: number;
   estimatedCostAvailable: boolean;
   usageTokensCalibrated: boolean;
   usageCostCalibrated: boolean;
-  /** Replay observation time of the current agentMessage Item's first delta, when replaying. */
-  agentMessageStartedAtMs: number | null;
-  /** Replay observation time of each in-flight reasoning Item's first delta, by messageId. */
-  reasoningStartedAtMs: Map<string, number>;
   held: boolean;
   /** Set while a cancelled Turn waits for its background work to stop. */
   cancellation: TurnCancellation | null;
@@ -641,20 +631,14 @@ export function planLimitFromAccountCredits(
   if (!credits) return null;
   const event: ClaudePlanLimitEvent = {};
   if (credits.periodType === "five_hour") {
-    if (credits.usedPercent !== undefined) {
-      event.fiveHour = planLimitWindowFromCredits(credits.usedPercent, credits.resetsAt);
-    }
+    event.fiveHour = planLimitWindowFromCredits(credits.usedPercent, credits.resetsAt);
     const sevenDay = credits.productUsage?.find(
       (product) => product.periodType === "seven_day" && !product.scope,
     );
     if (sevenDay) {
       event.sevenDay = planLimitWindowFromCredits(sevenDay.usagePercent, sevenDay.resetsAt);
     }
-  } else if (
-    credits.periodType === "seven_day" &&
-    !credits.scope &&
-    credits.usedPercent !== undefined
-  ) {
+  } else if (credits.periodType === "seven_day" && !credits.scope) {
     event.sevenDay = planLimitWindowFromCredits(credits.usedPercent, credits.resetsAt);
   } else {
     return null;
@@ -707,7 +691,6 @@ class ClaudeHarnessSession implements HarnessSession {
       selectPermissionMode: true,
       permissionModeScope: "live" as const,
     },
-    input: { image: true },
     history: { fork: true, forkAcrossCwd: false, rollbackLastTurn: true },
     subagents: { observe: true, readTranscript: true },
     // Native tasks (TaskCreate/TaskUpdate) persist across Turns of the conversation.
@@ -727,10 +710,6 @@ class ClaudeHarnessSession implements HarnessSession {
   readonly initialState: HarnessSessionState;
   readonly initialUsage: HostUsage | null;
   readonly outputs: AsyncIterable<HarnessOutput>;
-
-  get nativeSessionId(): string {
-    return this.#sessionId;
-  }
   readonly #channel = new HarnessOutputChannel<HarnessOutput>();
   readonly #cancelTimeoutMs: number;
   readonly #closeTimeoutMs: number;
@@ -783,8 +762,6 @@ class ClaudeHarnessSession implements HarnessSession {
   #accountCreditsSupported: boolean;
   #minimumContextUsedTokens: number | null = null;
   #calibratedInputTokens = 0;
-  #calibratedCachedInputTokens = 0;
-  #calibratedCacheWriteInputTokens = 0;
   #calibratedOutputTokens = 0;
   #calibratedCostUsd = 0;
   #contextRefreshInFlight: Promise<void> | null = null;
@@ -1091,30 +1068,17 @@ class ClaudeHarnessSession implements HarnessSession {
         },
       };
     }
-    const textParts: string[] = [];
-    const imageParts: ClaudeTurnInputPart[] = [];
-    for (const part of command.input) {
-      if (part.type === "image") {
-        imageParts.push({ type: "image", mimeType: part.mimeType, base64Data: part.base64Data });
-      } else {
-        textParts.push(part.text);
-      }
-    }
-    const text = textParts.join("\n");
-    if (text.length === 0 && imageParts.length === 0) {
+    const text = command.input.map((input) => input.text).join("\n");
+    if (text.length === 0) {
       return {
         ok: false,
         error: {
           code: "invalidRequest",
-          message: "Claude Code Turn must not be empty",
+          message: "Claude Code text Turn must not be empty",
           retryable: false,
         },
       };
     }
-    const turnInput: ClaudeTurnInput =
-      imageParts.length === 0
-        ? text
-        : [...(text.length > 0 ? ([{ type: "text", text }] as const) : []), ...imageParts];
 
     this.#acceptingTurn = true;
     const content = await claudeUserContent(text);
@@ -1194,15 +1158,11 @@ class ClaudeHarnessSession implements HarnessSession {
       usageRequestIds: new Set(),
       promptCacheTtlObserved: false,
       estimatedInputTokens: 0,
-      estimatedCachedInputTokens: 0,
-      estimatedCacheWriteInputTokens: 0,
       estimatedOutputTokens: 0,
       estimatedCostUsd: 0,
       estimatedCostAvailable: false,
       usageTokensCalibrated: false,
       usageCostCalibrated: false,
-      agentMessageStartedAtMs: null,
-      reasoningStartedAtMs: new Map(),
       held: false,
       cancellation: null,
       rootSegmentActive: true,
@@ -1220,13 +1180,9 @@ class ClaudeHarnessSession implements HarnessSession {
         nativeTurnKey,
         formatVersion: 1,
       });
-      const running = transport.runTurn(
-        imageParts.length > 0 ? turnInput : content,
-        nativeTurnRef.nativeTurnKey,
-        (event) => {
-          this.#handleTurnEvent(active, event);
-        },
-      );
+      const running = transport.runTurn(content, nativeTurnRef.nativeTurnKey, (event) => {
+        this.#handleTurnEvent(active, event);
+      });
       // Claude preserves caller-assigned User Message UUIDs in native history.
       active.userMessageId = nativeTurnRef.nativeTurnKey;
       active.nativeTurnRef = nativeTurnRef;
@@ -1411,15 +1367,11 @@ class ClaudeHarnessSession implements HarnessSession {
       usageRequestIds: new Set(),
       promptCacheTtlObserved: false,
       estimatedInputTokens: 0,
-      estimatedCachedInputTokens: 0,
-      estimatedCacheWriteInputTokens: 0,
       estimatedOutputTokens: 0,
       estimatedCostUsd: 0,
       estimatedCostAvailable: false,
       usageTokensCalibrated: false,
       usageCostCalibrated: false,
-      agentMessageStartedAtMs: null,
-      reasoningStartedAtMs: new Map(),
       held: false,
       cancellation: null,
       rootSegmentActive: true,
@@ -2646,9 +2598,6 @@ class ClaudeHarnessSession implements HarnessSession {
     if (this.#active !== active || delta.length === 0) return;
     this.#activateAssistantMessage(active, messageId);
     if (!active.item) throw new Error("Claude Assistant text has no active Item");
-    if (active.agentMessageStartedAtMs === null) {
-      active.agentMessageStartedAtMs = Date.now();
-    }
     active.item = { ...active.item, ...(phase ? { phase } : {}), text: active.item.text + delta };
     this.#event({
       type: "item.updated",
@@ -2663,23 +2612,11 @@ class ClaudeHarnessSession implements HarnessSession {
     const item = active.item;
     if (!item || (!completeEmpty && item.text.length === 0)) return;
     active.item = null;
-    const durationMs = this.#itemDurationMs(active.agentMessageStartedAtMs);
-    active.agentMessageStartedAtMs = null;
     this.#event({
       type: "item.completed",
       turnId: active.command.turnId,
-      snapshot: { item: durationMs === undefined ? item : { ...item, durationMs }, outcome },
+      snapshot: { item, outcome },
     });
-  }
-
-  /**
-   * Elapsed time between the first live delta and native Item completion.
-   * Autonomous Segments now stream live, so they share the same clock as requested Turns.
-   */
-  #itemDurationMs(startedAtMs: number | null): number | undefined {
-    if (startedAtMs === null) return undefined;
-    const durationMs = Date.now() - startedAtMs;
-    return durationMs >= 0 ? durationMs : undefined;
   }
 
   #appendReasoning(active: ActiveTurn, messageId: string, delta: string): void {
@@ -2693,7 +2630,6 @@ class ClaudeHarnessSession implements HarnessSession {
         text: "",
       };
       active.reasoningItems.set(messageId, item);
-      active.reasoningStartedAtMs.set(messageId, Date.now());
       this.#event({ type: "item.started", turnId: active.command.turnId, item });
     }
     item = { ...item, text: item.text + delta };
@@ -2710,12 +2646,10 @@ class ClaudeHarnessSession implements HarnessSession {
     const item = active.reasoningItems.get(messageId);
     if (!item) return;
     active.reasoningItems.delete(messageId);
-    const durationMs = this.#itemDurationMs(active.reasoningStartedAtMs.get(messageId) ?? null);
-    active.reasoningStartedAtMs.delete(messageId);
     this.#event({
       type: "item.completed",
       turnId: active.command.turnId,
-      snapshot: { item: durationMs === undefined ? item : { ...item, durationMs }, outcome },
+      snapshot: { item, outcome },
     });
   }
 
@@ -2786,15 +2720,11 @@ class ClaudeHarnessSession implements HarnessSession {
       usageRequestIds: new Set(),
       promptCacheTtlObserved: false,
       estimatedInputTokens: 0,
-      estimatedCachedInputTokens: 0,
-      estimatedCacheWriteInputTokens: 0,
       estimatedOutputTokens: 0,
       estimatedCostUsd: 0,
       estimatedCostAvailable: false,
       usageTokensCalibrated: false,
       usageCostCalibrated: false,
-      agentMessageStartedAtMs: null,
-      reasoningStartedAtMs: new Map(),
       held: false,
       cancellation: null,
       rootSegmentActive: true,
@@ -2802,12 +2732,7 @@ class ClaudeHarnessSession implements HarnessSession {
       resolveCompletion,
     };
     this.#active = active;
-    this.#event({
-      type: "turn.autonomous.started",
-      turnId,
-      input: [],
-      startedAtMs: Date.now(),
-    });
+    this.#event({ type: "turn.autonomous.started", turnId, input: [] });
     this.#event({ type: "turn.started", turnId });
     this.#event({ type: "item.started", turnId, item });
     return active;
@@ -2974,15 +2899,13 @@ class ClaudeHarnessSession implements HarnessSession {
           this.#contextUsageFreshUntilMs = Date.now() + CONTEXT_USAGE_TTL_MS;
           this.#contextUsageCooldownUntilMs = 0;
         }
-        const delta: Partial<HostUsage> = {
-          contextUsedTokens: Math.max(context.usedTokens, this.#minimumContextUsedTokens ?? 0),
-          contextWindowTokens: context.maxTokens,
-        };
-        if (context.apiUsage && this.#latestUsage?.cacheHitRatePercent === undefined) {
-          const cacheHitRatePercent = this.#cacheHitRatePercent(context.apiUsage);
-          if (cacheHitRatePercent !== undefined) delta.cacheHitRatePercent = cacheHitRatePercent;
-        }
-        this.#mergeAndPublishUsage(delta, request.turnId);
+        this.#mergeAndPublishUsage(
+          {
+            contextUsedTokens: Math.max(context.usedTokens, this.#minimumContextUsedTokens ?? 0),
+            contextWindowTokens: context.maxTokens,
+          },
+          request.turnId,
+        );
         return;
       } catch {
         // Context Usage is an independent, best-effort projection.
@@ -3053,35 +2976,12 @@ class ClaudeHarnessSession implements HarnessSession {
     }
   }
 
-  /**
-   * Cache hit rate, suppressed for a cold cache write — a request that creates
-   * cache without reading any — until the Session has published a real
-   * measurement. The first write's 0% would otherwise latch misleadingly as the
-   * Session's hit rate; once a measurement exists, sticky merge preserves it.
-   */
-  #cacheHitRatePercent(usage: {
-    inputTokens: number;
-    cacheCreationInputTokens: number;
-    cacheReadInputTokens: number;
-  }): number | undefined {
-    const cacheHitRatePercent = claudeCacheHitRatePercent(usage);
-    if (cacheHitRatePercent === undefined) return undefined;
-    const coldWrite =
-      usage.cacheReadInputTokens === 0 &&
-      usage.cacheCreationInputTokens > 0 &&
-      this.#latestUsage?.cacheHitRatePercent === undefined;
-    return coldWrite ? undefined : cacheHitRatePercent;
-  }
-
   #applyLatestRequestUsage(active: ActiveTurn, usage: ClaudeLastRequestUsage): void {
     const requestId = usage.requestId ?? `${active.nativeTurnKey}:${usage.model ?? "unknown"}`;
     if (active.usageRequestIds.has(requestId)) return;
     active.usageRequestIds.add(requestId);
-    // Published inputTokens are exclusive of cache; cache reads and writes are
-    // tracked as their own session-cumulative fields.
-    active.estimatedInputTokens += usage.inputTokens;
-    active.estimatedCachedInputTokens += usage.cacheReadInputTokens;
-    active.estimatedCacheWriteInputTokens += usage.cacheCreationInputTokens;
+    active.estimatedInputTokens +=
+      usage.inputTokens + usage.cacheCreationInputTokens + usage.cacheReadInputTokens;
     active.estimatedOutputTokens += usage.outputTokens;
     const estimatedCostUsd = estimateClaudeRequestCostUsd(usage);
     if (estimatedCostUsd !== undefined) {
@@ -3092,7 +2992,7 @@ class ClaudeHarnessSession implements HarnessSession {
     const promptTokens =
       usage.inputTokens + usage.cacheCreationInputTokens + usage.cacheReadInputTokens;
     if (promptTokens > 0) this.#minimumContextUsedTokens = promptTokens;
-    const cacheHitRatePercent = this.#cacheHitRatePercent(usage);
+    const cacheHitRatePercent = claudeCacheHitRatePercent(usage);
     if (usage.promptCacheTtlSeconds !== undefined) {
       active.promptCacheTtlObserved = true;
       this.#promptCacheTtlSeconds = usage.promptCacheTtlSeconds;
@@ -3111,9 +3011,6 @@ class ClaudeHarnessSession implements HarnessSession {
         ...(cacheHitRatePercent !== undefined ? { cacheHitRatePercent } : {}),
         ...(indicatorChanged ? { composerIndicators } : {}),
         inputTokens: this.#calibratedInputTokens + active.estimatedInputTokens,
-        cachedInputTokens: this.#calibratedCachedInputTokens + active.estimatedCachedInputTokens,
-        cacheWriteInputTokens:
-          this.#calibratedCacheWriteInputTokens + active.estimatedCacheWriteInputTokens,
         outputTokens: this.#calibratedOutputTokens + active.estimatedOutputTokens,
         ...(active.estimatedCostAvailable
           ? { totalCostUsd: this.#calibratedCostUsd + active.estimatedCostUsd }
@@ -3141,13 +3038,9 @@ class ClaudeHarnessSession implements HarnessSession {
     if (event.modelUsage !== undefined) {
       let inputTokens = 0;
       let outputTokens = 0;
-      let cachedInputTokens = 0;
-      let cacheWriteInputTokens = 0;
       for (const model of event.modelUsage) {
         inputTokens += model.inputTokens;
         outputTokens += model.outputTokens;
-        cachedInputTokens += model.cacheReadInputTokens;
-        cacheWriteInputTokens += model.cacheCreationInputTokens;
       }
       if (Number.isSafeInteger(inputTokens) && Number.isSafeInteger(outputTokens)) {
         this.#calibratedInputTokens = inputTokens;
@@ -3158,27 +3051,9 @@ class ClaudeHarnessSession implements HarnessSession {
         delta.inputTokens = inputTokens;
         delta.outputTokens = outputTokens;
       }
-      if (Number.isSafeInteger(cachedInputTokens) && Number.isSafeInteger(cacheWriteInputTokens)) {
-        this.#calibratedCachedInputTokens = cachedInputTokens;
-        this.#calibratedCacheWriteInputTokens = cacheWriteInputTokens;
-        active.estimatedCachedInputTokens = 0;
-        active.estimatedCacheWriteInputTokens = 0;
-        delta.cachedInputTokens = cachedInputTokens;
-        delta.cacheWriteInputTokens = cacheWriteInputTokens;
-      }
-      // Without a per-request observation, fall back to the session-cumulative
-      // cache hit rate derived from the calibrated model totals.
-      if (!event.lastRequestUsage) {
-        const cumulative = this.#cacheHitRatePercent({
-          inputTokens,
-          cacheCreationInputTokens: cacheWriteInputTokens,
-          cacheReadInputTokens: cachedInputTokens,
-        });
-        if (cumulative !== undefined) delta.cacheHitRatePercent = cumulative;
-      }
     }
     if (event.lastRequestUsage) {
-      const cacheHitRatePercent = this.#cacheHitRatePercent(event.lastRequestUsage);
+      const cacheHitRatePercent = claudeCacheHitRatePercent(event.lastRequestUsage);
       if (cacheHitRatePercent !== undefined) delta.cacheHitRatePercent = cacheHitRatePercent;
       if (
         !active.promptCacheTtlObserved &&
@@ -3504,7 +3379,6 @@ class ClaudeHarnessSession implements HarnessSession {
       type: "turn.completed",
       turnId: active.command.turnId,
       ...(active.nativeTurnRef ? { nativeTurnRef: active.nativeTurnRef } : {}),
-      ...(active.completedAtMs !== undefined ? { completedAtMs: active.completedAtMs } : {}),
       outcome: checkpoint ? { ...outcome, checkpoint } : outcome,
     });
     this.#active = null;
@@ -3594,7 +3468,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   readonly liveCommandCatalog = true;
   readonly harnessId: HarnessId = claudeCodeHarnessId;
   readonly sessionImport = Object.freeze({
-    listCandidates: async () => {
+    listCandidates: async (): Promise<HarnessResult<readonly HarnessSessionImportCandidate[]>> => {
       const result = await this.#importScope.read((signal) => this.#importIndex.list(signal));
       return result.ok
         ? { ok: true, value: result.value.map(({ candidate }) => candidate) }
@@ -3770,6 +3644,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   constructor(options: ClaudeCodeAdapterOptions = {}, dependencies?: ClaudeAdapterDependencies) {
     const environment = options.environment ?? process.env;
     this.#environment = environment;
+    this.#importIndex = new ClaudeSessionImportIndex(environment);
     this.usageStatistics = createClaudeUsageStatistics(environment);
     this.#pendingSessions = new ClaudePendingSessions(environment);
     this.#closeTimeoutMs = options.closeTimeoutMs ?? DEFAULT_CLOSE_TIMEOUT_MS;
@@ -3836,10 +3711,9 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       },
       getSessionInfo: async ({ sessionId }) => {
         const info = await getClaudeSessionInfo(sessionId);
-        return info;
+        if (!info) return undefined;
+        return info.cwd ? { cwd: info.cwd } : {};
       },
-      // Include SDK-origin Sessions so an orphaned codexhost mapping can also be recovered.
-      listSessions: () => listClaudeSessions(),
       readSessionMessages: async ({ cwd, sessionId }) => {
         const transcript = await readClaudeTranscript({
           cwd,
@@ -3861,16 +3735,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         return getSubagentMessages(sessionId, nativeSubagentId, { dir: cwd });
       },
     };
-    this.#importIndex = new ClaudeSessionImportIndex(
-      {
-        getSessionInfo: (input) => this.#dependencies.getSessionInfo(input),
-        isRunning: (nativeSessionId) =>
-          [...this.#sessions].some((session) => session.nativeSessionId === nativeSessionId),
-        listSessions: () => this.#dependencies.listSessions(),
-        readSessionMessages: (input) => this.#dependencies.readSessionMessages(input),
-      },
-      this.#environment,
-    );
   }
 
   async inspect(input: InspectHarnessInput = {}): Promise<HarnessInspection> {
@@ -4081,7 +3945,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
             selectPermissionMode: snapshot.canSelectPermissionMode,
             permissionModeScope: "live",
           },
-          input: { image: true },
           history: { fork: true, forkAcrossCwd: false, rollbackLastTurn: true },
           subagents: { observe: true, readTranscript: true },
         },

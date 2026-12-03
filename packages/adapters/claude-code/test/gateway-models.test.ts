@@ -19,7 +19,7 @@ const sdkSnapshot = {
       description: "ignored",
       supportsAutoMode: true,
     },
-    { value: "opus", displayName: "Opus" },
+    { value: "opus", displayName: "Opus", supportsEffort: true },
     { value: "haiku", displayName: "Haiku" },
   ],
   canSelectModel: true,
@@ -72,7 +72,7 @@ describe("Claude gateway Model catalog", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("replaces alias rows with live /v1/models while keeping Default and Auto mode", async () => {
+  it("appends gateway Models and preserves native Model metadata on collisions", async () => {
     const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(String(input)).toBe("https://gateway.example/v1/models?limit=1000");
       expect(init).toMatchObject({
@@ -82,14 +82,15 @@ describe("Claude gateway Model catalog", () => {
         headers: {
           Accept: "application/json",
           Authorization: "Bearer secret-token",
-          "x-api-key": "secret-key",
         },
       });
+      expect(init?.headers).not.toHaveProperty("x-api-key");
       return jsonResponse({
         data: [
           { id: "claude-sonnet-5", display_name: "Sonnet 5" },
           { id: "gpt-5.4" },
           { id: "default", display_name: "should-not-replace-default" },
+          { id: "opus", display_name: "should-not-replace-opus" },
           { id: "gpt-5.4", display_name: "duplicate" },
           { id: "" },
           { display_name: "missing-id" },
@@ -109,12 +110,7 @@ describe("Claude gateway Model catalog", () => {
 
     expect(result).toEqual({
       models: [
-        {
-          value: "default",
-          displayName: "Default (recommended)",
-          description: "ignored",
-          supportsAutoMode: true,
-        },
+        ...sdkSnapshot.models,
         { value: "claude-sonnet-5", displayName: "Sonnet 5" },
         { value: "gpt-5.4", displayName: "gpt-5.4" },
       ],
@@ -149,7 +145,7 @@ describe("Claude gateway Model catalog", () => {
     ).resolves.toBe(sdkSnapshot);
   });
 
-  it("fills missing gateway env from Claude user settings without overriding Host values", async () => {
+  it("keeps the Claude settings URL and credentials together when both sources configure a gateway", async () => {
     const directory = path.join(os.tmpdir(), `claude-gateway-${Date.now()}`);
     await mkdir(directory, { recursive: true });
     await writeFile(
@@ -177,28 +173,34 @@ describe("Claude gateway Model catalog", () => {
     });
     const result = await applyGatewayModelCatalog(
       sdkSnapshot,
-      { CLAUDE_CONFIG_DIR: directory },
+      {
+        CLAUDE_CONFIG_DIR: directory,
+        ANTHROPIC_BASE_URL: "https://from-process.example",
+        ANTHROPIC_AUTH_TOKEN: "process-token",
+      },
       { fetch, readUserSettingsEnv: readClaudeUserSettingsEnv },
     );
     expect(result.models).toEqual([
-      {
-        value: "default",
-        displayName: "Default (recommended)",
-        description: "ignored",
-        supportsAutoMode: true,
-      },
+      ...sdkSnapshot.models,
       { value: "claude-opus-5", displayName: "Opus 5" },
     ]);
 
-    const ignored = vi.fn(async () => jsonResponse({ data: [] }));
+    const processFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://from-process.example/v1/models?limit=1000");
+      expect(init?.headers).not.toHaveProperty("Authorization");
+      return jsonResponse({ data: [] });
+    });
     await applyGatewayModelCatalog(
       sdkSnapshot,
       {
-        ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+        ANTHROPIC_BASE_URL: "https://from-process.example",
         CLAUDE_CONFIG_DIR: directory,
       },
-      { fetch: ignored, readUserSettingsEnv: readClaudeUserSettingsEnv },
+      {
+        fetch: processFetch,
+        readUserSettingsEnv: async () => ({ ANTHROPIC_AUTH_TOKEN: "other-token" }),
+      },
     );
-    expect(ignored).not.toHaveBeenCalled();
+    expect(processFetch).toHaveBeenCalledOnce();
   });
 });

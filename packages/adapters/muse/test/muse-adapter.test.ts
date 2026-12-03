@@ -258,7 +258,7 @@ describe("muse adapter", () => {
           },
         ]),
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(actions[0]?.id).toBe("choice-allow-once");
     expect(museApprovalProjectionReady(actions)).toBe(true);
     expect(parseMuseRequirementRef({ approvalId: "appr-1", sourceIndex: 0 })).toEqual({
@@ -268,7 +268,7 @@ describe("muse adapter", () => {
     expect(parseMuseRequirementRef("appr-1")).toBeUndefined();
   });
 
-  it("maps Always + Deny without inventing an Allow once id", () => {
+  it("requires a native Allow once choice before projecting approval", () => {
     const actions = mapMuseApprovalActions([
       {
         choiceId: "choice-always",
@@ -284,7 +284,7 @@ describe("muse adapter", () => {
       },
     ]);
     expect(actions.map((action) => action.effect)).toEqual(["allowAlways", "deny"]);
-    expect(museApprovalProjectionReady(actions)).toBe(true);
+    expect(museApprovalProjectionReady(actions)).toBe(false);
   });
 
   it("uses commandId as the snapshot Native Turn key", () => {

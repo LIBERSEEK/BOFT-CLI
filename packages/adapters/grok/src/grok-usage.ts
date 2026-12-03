@@ -26,22 +26,17 @@ export function combineUsage(base: HostUsage | null, next: HostUsage | null): Ho
 // Persisted API duration includes prefill. Only live stream observations below supply TPS.
 export function usageFromNative(value: unknown): HostUsage | null {
   if (!isRecord(value)) return null;
-  const nativeInputTokens = optionalToken(value.inputTokens);
+  const inputTokens = optionalToken(value.inputTokens);
   const cachedRead = optionalToken(value.cachedReadTokens);
   const cachedWrite = optionalToken(value.cacheCreationTokens ?? value.cachedWriteTokens);
   const reasoning = optionalToken(value.reasoningTokens ?? value.thoughtTokens);
   const totalCostUsd = optionalCostUsd(value.costUsdTicks);
-  // Grok reports `inputTokens` inclusive of cached read/write tokens. The Host convention is
-  // cache-exclusive input, so subtract the cached portions before publishing.
-  const inputTokens =
-    nativeInputTokens !== undefined
-      ? Math.max(0, nativeInputTokens - (cachedRead ?? 0) - (cachedWrite ?? 0))
-      : undefined;
-  const promptTokens =
-    inputTokens !== undefined ? inputTokens + (cachedRead ?? 0) + (cachedWrite ?? 0) : undefined;
   const cacheHitRatePercent =
-    cachedRead !== undefined && promptTokens !== undefined && promptTokens > 0
-      ? (cachedRead / promptTokens) * 100
+    inputTokens !== undefined &&
+    cachedRead !== undefined &&
+    inputTokens > 0 &&
+    cachedRead <= inputTokens
+      ? (cachedRead / inputTokens) * 100
       : undefined;
   try {
     return parseHostUsage({
@@ -101,7 +96,6 @@ export class GrokTurnUsage {
   #outputTokens = 0;
   #durationMs = 0;
   #latestCacheHit: number | undefined;
-  #sessionInputTokens = 0;
 
   constructor(base: HostUsage | null, emptySession = false) {
     for (const field of summedUsageFields) {
@@ -109,7 +103,6 @@ export class GrokTurnUsage {
       if (value !== undefined) this.#totals[field] = value;
     }
     this.#cacheComplete = base?.sessionCacheUsage !== undefined || emptySession;
-    this.#sessionInputTokens = base?.sessionCacheUsage?.inputTokens ?? 0;
   }
 
   observe(event: GrokTransportEvent): HostUsage | null {
@@ -174,10 +167,6 @@ export class GrokTurnUsage {
     if (usage?.inputTokens === undefined || usage.cachedInputTokens === undefined)
       this.#cacheComplete = false;
     if (usage) {
-      this.#sessionInputTokens +=
-        (usage.inputTokens ?? 0) +
-        (usage.cachedInputTokens ?? 0) +
-        (usage.cacheWriteInputTokens ?? 0);
       for (const field of summedUsageFields) {
         const value = usage[field];
         if (value !== undefined) this.#totals[field] = (this.#totals[field] ?? 0) + value;
@@ -214,7 +203,7 @@ export class GrokTurnUsage {
       ...this.#totals,
       ...this.metrics(),
       ...(this.#cacheComplete && inputTokens !== undefined && cachedInputTokens !== undefined
-        ? { sessionCacheUsage: { inputTokens: this.#sessionInputTokens, cachedInputTokens } }
+        ? { sessionCacheUsage: { inputTokens, cachedInputTokens } }
         : {}),
     };
   }
@@ -288,14 +277,12 @@ export function sessionUsageFromHistory(
       (event.usage.usageIsIncomplete === undefined || event.usage.usageIsIncomplete === false) &&
       usage?.inputTokens !== undefined &&
       usage.cachedInputTokens !== undefined &&
-      typeof event.usage.inputTokens === "number" &&
-      usage.cachedInputTokens + (usage.cacheWriteInputTokens ?? 0) <= event.usage.inputTokens;
+      usage.cachedInputTokens <= usage.inputTokens;
     latestByKey.set(key, { usage, complete, ...(ticks !== undefined ? { ticks } : {}) });
   }
   if (latestByKey.size === 0) return null;
 
   const totals: Partial<Record<(typeof summedUsageFields)[number], number>> = {};
-  let sessionInputTokens = 0;
   let ticks = 0;
   let hasTicks = false;
   for (const entry of latestByKey.values()) {
@@ -305,10 +292,6 @@ export function sessionUsageFromHistory(
       if (value === undefined) continue;
       totals[field] = (totals[field] ?? 0) + value;
     }
-    sessionInputTokens +=
-      (entry.usage.inputTokens ?? 0) +
-      (entry.usage.cachedInputTokens ?? 0) +
-      (entry.usage.cacheWriteInputTokens ?? 0);
     if (entry.ticks === undefined) continue;
     ticks += entry.ticks;
     hasTicks = true;
@@ -323,7 +306,7 @@ export function sessionUsageFromHistory(
       totals.cachedInputTokens !== undefined
         ? {
             sessionCacheUsage: {
-              inputTokens: sessionInputTokens,
+              inputTokens: totals.inputTokens,
               cachedInputTokens: totals.cachedInputTokens,
             },
           }

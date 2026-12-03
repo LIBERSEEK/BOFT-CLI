@@ -265,8 +265,6 @@ export interface ClaudeResultModelUsage {
   model: string;
   inputTokens: number;
   outputTokens: number;
-  cacheReadInputTokens: number;
-  cacheCreationInputTokens: number;
   /** Prompt tokens incl. cache reads/writes; used only to pick the main Model. */
   promptTokens?: number;
   contextWindowTokens?: number;
@@ -294,8 +292,6 @@ function parseResultModelUsage(value: unknown): ClaudeResultModelUsage[] | undef
       model,
       inputTokens: entry.inputTokens,
       outputTokens: entry.outputTokens,
-      cacheReadInputTokens: cacheRead,
-      cacheCreationInputTokens: cacheWrite,
       ...(Number.isSafeInteger(promptTokens) ? { promptTokens } : {}),
       ...(safeNonNegativeInteger(entry.contextWindow) && entry.contextWindow > 0
         ? { contextWindowTokens: entry.contextWindow }

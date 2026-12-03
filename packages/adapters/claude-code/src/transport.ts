@@ -234,8 +234,6 @@ export type ClaudeTurnEvent =
         model: string;
         inputTokens: number;
         outputTokens: number;
-        cacheReadInputTokens: number;
-        cacheCreationInputTokens: number;
         promptTokens?: number;
         contextWindowTokens?: number;
       }>;
@@ -246,13 +244,6 @@ export interface ClaudeTransportContextUsage {
   usedTokens: number;
   maxTokens: number;
   model: string;
-  /** Session-cumulative API token usage from the context-usage control response, when reported. */
-  apiUsage?: {
-    inputTokens: number;
-    outputTokens: number;
-    cacheCreationInputTokens: number;
-    cacheReadInputTokens: number;
-  };
 }
 
 export interface ClaudePlanLimitWindow {
@@ -274,11 +265,6 @@ export interface ClaudeIdleTurnHandler {
   onTerminal(result: ClaudeTransportTurnResult): void;
 }
 
-export type ClaudeTurnInputPart =
-  { type: "text"; text: string } | { type: "image"; mimeType: string; base64Data: string };
-
-/** Slash-command text, or Host Turn input parts when the Turn carries images. */
-export type ClaudeTurnInput = ClaudeUserContent | ClaudeTurnInputPart[];
 /**
  * A native Segment that no requested Turn owns, such as Claude answering a background task
  * notification. `start` runs once, when the Segment first produces Root output or reaches its
@@ -362,7 +348,7 @@ export interface ClaudeTurnTransport {
    * with the events that Segment still holds.
    */
   runTurn(
-    input: ClaudeTurnInput,
+    content: ClaudeUserContent,
     userMessageId: string,
     onEvent: (event: ClaudeTurnEvent) => void,
   ): Promise<ClaudeTransportTurnResult>;
@@ -420,15 +406,6 @@ export interface ClaudeModelInspectorFactoryInput {
   cwd: string;
 }
 
-export interface ClaudeSessionMetadata {
-  sessionId?: string;
-  summary?: string;
-  lastModified?: number;
-  customTitle?: string;
-  firstPrompt?: string;
-  cwd?: string;
-}
-
 export interface ClaudeAdapterDependencies {
   /** Whether Claude Code accepts `bypassPermissions` in the Session environment. */
   bypassPermissionsAvailable(environment?: NodeJS.ProcessEnv): boolean;
@@ -440,8 +417,7 @@ export interface ClaudeAdapterDependencies {
     cwd: string;
     sourceSessionId: string;
   }): Promise<{ sessionId: string }>;
-  getSessionInfo(input: { sessionId: string }): Promise<ClaudeSessionMetadata | undefined>;
-  listSessions(): Promise<readonly ClaudeSessionMetadata[]>;
+  getSessionInfo(input: { sessionId: string }): Promise<{ cwd?: string } | undefined>;
   inspectCustomProviderAccounts?(signal?: AbortSignal): Promise<readonly HarnessAccountSnapshot[]>;
   inspectInstallation(): void;
   /** Null means the native transcript is absent, not a successfully read empty history. */

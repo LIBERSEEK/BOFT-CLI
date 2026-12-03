@@ -473,10 +473,7 @@ class OpenCodeHarnessSession implements HarnessSession, OpenCodeTransportListene
         },
       };
     }
-    const text = command.input
-      .filter((input): input is HostTextInput => input.type === "text")
-      .map((input) => input.text)
-      .join("\n");
+    const text = command.input.map(({ text: part }) => part).join("\n");
     if (!text) {
       return {
         ok: false,

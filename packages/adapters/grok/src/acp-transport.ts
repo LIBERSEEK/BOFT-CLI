@@ -49,14 +49,11 @@ import {
   parseGrokRewindResponse,
   type GrokRewindParams,
 } from "./grok-rewind.js";
-import { grokPlanRejectedResponse } from "./grok-plan-review.js";
 import {
   GROK_ACP_CLIENT_CAPABILITIES,
-  grokSkipInterviewResponse,
-  isGrokAskUserQuestionMethod,
+  grokPlanRejectedResponse,
   isGrokExitPlanModeMethod,
-  parseGrokAskUserQuestionParams,
-} from "./grok-question.js";
+} from "./grok-plan-review.js";
 import { decodeGrokPermissionModeId, grokPermissionModeSessionMeta } from "./permission-modes.js";
 import {
   GROK_PERMISSION_MODE_METHOD,
@@ -935,7 +932,9 @@ export class GrokAcpTransport {
     onPermission: ActivePrompt["onPermission"],
     onQuestion: ActivePrompt["onQuestion"],
     onExtension: ActivePrompt["onExtension"] = async ({ method }) =>
-      isGrokExitPlanModeMethod(method) ? grokPlanRejectedResponse() : grokSkipInterviewResponse(),
+      isGrokExitPlanModeMethod(method)
+        ? grokPlanRejectedResponse()
+        : Promise.reject(RequestError.methodNotFound(method)),
   ): Promise<PromptResponse> {
     const connection = this.#connection;
     if (!connection || !this.#sessionId || this.#closed || this.#closing) {
@@ -1164,49 +1163,34 @@ export class GrokAcpTransport {
     method: string,
     params: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    // BOFT retains the native plan/legacy question bridge; newer Grok builds use
-    // the typed multi-question request handled by GrokQuestions.
-    if (method === GROK_ASK_USER_QUESTION_METHOD) {
+    if (isGrokExitPlanModeMethod(method)) {
       const active = this.#activePrompt;
-      let request: GrokQuestionRequest | null = null;
-      let parseError: unknown;
-      try {
-        request = parseGrokQuestionRequest(params);
-      } catch (error) {
-        parseError = error;
-      }
-      if (request) {
-        if (
-          !active ||
-          this.#closed ||
-          this.#closing ||
-          this.#replay !== null ||
-          this.#activeCompact !== null ||
-          request.sessionId !== this.#sessionId
-        )
-          return { outcome: "cancelled" };
-        return { ...(await active.onQuestion(request)) };
-      }
-      // Keep accepting the older native payload while supporting Grok's typed multi-select form.
-      if (!isRecord(params) || ("toolCallId" in params && "mode" in params)) {
-        throw RequestError.invalidParams(undefined, errorText(parseError));
-      }
-      const legacy = parseGrokAskUserQuestionParams(params);
-      if (!legacy) throw RequestError.invalidParams(params, "Grok Question is invalid");
-      if (legacy.sessionId && legacy.sessionId !== this.#sessionId) return { outcome: "cancelled" };
-      if (active && !this.#closed && !this.#closing && this.#replay === null)
-        return active.onExtension({ method, params });
-      return grokSkipInterviewResponse();
+      return active &&
+        !this.#closed &&
+        !this.#closing &&
+        this.#replay === null &&
+        this.#activeCompact === null
+        ? active.onExtension({ method, params })
+        : grokPlanRejectedResponse();
     }
+    if (method !== GROK_ASK_USER_QUESTION_METHOD) throw RequestError.methodNotFound(method);
+    let request: GrokQuestionRequest;
+    try {
+      request = parseGrokQuestionRequest(params);
+    } catch (error) {
+      throw RequestError.invalidParams(undefined, errorText(error));
+    }
+    const active = this.#activePrompt;
     if (
-      this.#activePrompt &&
-      (isGrokAskUserQuestionMethod(method) || isGrokExitPlanModeMethod(method))
-    ) {
-      return this.#activePrompt.onExtension({ method, params });
-    }
-    if (isGrokAskUserQuestionMethod(method)) return Promise.resolve(grokSkipInterviewResponse());
-    if (isGrokExitPlanModeMethod(method)) return Promise.resolve(grokPlanRejectedResponse());
-    throw RequestError.methodNotFound(method);
+      !active ||
+      this.#closed ||
+      this.#closing ||
+      this.#replay !== null ||
+      this.#activeCompact !== null ||
+      request.sessionId !== this.#sessionId
+    )
+      return { outcome: "cancelled" };
+    return { ...(await active.onQuestion(request)) };
   }
 
   #fault(error: GrokTransportError): void {

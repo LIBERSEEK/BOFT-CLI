@@ -32,7 +32,6 @@ async function liveSession() {
     deleteSession: async () => undefined,
     forkSession: async () => ({ sessionId: "derived-session" }),
     getSessionInfo: async () => ({ cwd: "/synthetic" }),
-    listSessions: async () => [],
     readSessionMessages: async () => structuredClone(history),
     readSubagentMessages: async () => [],
     createTransport: (input) =>

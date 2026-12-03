@@ -23,14 +23,14 @@ const classes = {
   omp: "OmpAdapter",
   "qwen-code": "QwenCodeAdapter",
   antigravity: "AntigravityAdapter",
-  hermes: "HermesAdapter",
-  muse: "MuseAdapter",
   "kimi-code": "KimiAdapter",
   "kiro-cli": "KiroAdapter",
   codebuddy: "CodeBuddyAdapter",
   workbuddy: "WorkBuddyAdapter",
   "cursor-cli": "CursorAdapter",
   devin: "DevinAdapter",
+  hermes: "HermesAdapter",
+  muse: "MuseAdapter",
   qoder: "QoderAdapter",
   "qoder-cn": "QoderAdapter",
   zcode: "ZcodeAdapter",
@@ -77,62 +77,6 @@ describe("installed Harness composition", () => {
     },
   );
 
-  it("provides every built-in command catalog before inspection or Session creation", async () => {
-    const expected = {
-      copilot: [],
-      codebuddy: ["/compact", "/cost"],
-      workbuddy: ["/compact", "/init"],
-      "cursor-cli": ["/copy-request-id"],
-      pi: ["/compact"],
-      "claude-code": ["/compact", "/init", "/recap"],
-      "deepseek-harness": ["/compact", "/dsh-goal", "/plan"],
-      opencode: ["/compact"],
-      grok: ["/compact"],
-      omp: ["/compact"],
-      "qwen-code": [],
-      antigravity: [
-        "/plan",
-        "/goal",
-        "/browser",
-        "/grill-me",
-        "/boost",
-        "/learn",
-        "/schedule",
-        "/compact",
-        "/help",
-      ],
-      hermes: ["/help", "/tools", "/context", "/version", "/compress"],
-      muse: [],
-      "kiro-cli": [
-        "/compact",
-        "/kiro-context",
-        "/kiro-usage",
-        "/kiro-plan",
-        "/kiro-spec",
-        "/kiro-vibe",
-      ],
-      "kimi-code": ["/compact", "/status", "/usage", "/mcp", "/tasks", "/help"],
-      devin: [],
-      qoder: ["/compact"],
-      "qoder-cn": ["/compact"],
-      zcode: ["/compact", "/goal"],
-    };
-    const registry = await load();
-    try {
-      for (const [id, adapter] of registry.adapters) {
-        const open = vi.spyOn(adapter, "open");
-        const inspect = vi.spyOn(adapter, "inspect");
-        expect(adapter.commandCatalog?.commands.map(({ invocation }) => invocation) ?? []).toEqual(
-          expected[id as keyof typeof expected],
-        );
-        expect(open).not.toHaveBeenCalled();
-        expect(inspect).not.toHaveBeenCalled();
-      }
-    } finally {
-      await registry.close();
-    }
-  }, 35_000);
-
   describe("explicit commands", () => {
     const commands: Array<[id: string, variable: string]> = [
       ["copilot", "CODEXHOST_COPILOT_COMMAND"],
@@ -143,13 +87,13 @@ describe("installed Harness composition", () => {
       ["omp", "CODEXHOST_OMP_COMMAND"],
       ["qwen-code", "CODEXHOST_QWEN_COMMAND"],
       ["antigravity", "CODEXHOST_ANTIGRAVITY_COMMAND"],
-      ["muse", "CODEXHOST_MUSE_COMMAND"],
       ["kiro-cli", "CODEXHOST_KIRO_COMMAND"],
       ["codebuddy", "CODEXHOST_CODEBUDDY_COMMAND"],
       ["workbuddy", "CODEXHOST_WORKBUDDY_COMMAND"],
       ["cursor-cli", "CODEXHOST_CURSOR_COMMAND"],
       ["devin", "CODEXHOST_DEVIN_COMMAND"],
       ["hermes", "CODEXHOST_HERMES_COMMAND"],
+      ["muse", "CODEXHOST_MUSE_COMMAND"],
       ["qoder", "CODEXHOST_QODER_COMMAND"],
       ["qoder-cn", "CODEXHOST_QODERCN_COMMAND"],
     ];
@@ -173,6 +117,7 @@ describe("installed Harness composition", () => {
           error: { code: id === "hermes" ? "HERMES_NOT_FOUND" : "notInstalled" },
         });
       },
+      35_000,
     );
   });
 

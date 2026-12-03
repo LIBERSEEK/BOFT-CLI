@@ -682,10 +682,7 @@ class PiHarnessSession implements HarnessSession {
         },
       };
     }
-    const text = command.input
-      .filter((input): input is HostTextInput => input.type === "text")
-      .map((input) => input.text)
-      .join("\n");
+    const text = command.input.map((input) => input.text).join("\n");
     if (text.length === 0) {
       return {
         ok: false,

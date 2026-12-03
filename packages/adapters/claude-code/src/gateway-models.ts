@@ -42,6 +42,7 @@ export function customAnthropicBaseUrl(environment: NodeJS.ProcessEnv): string |
     return undefined;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  if (url.username || url.password || url.search || url.hash) return undefined;
   if (officialAnthropicHost(url.hostname)) return undefined;
   return raw.replace(/\/+$/u, "");
 }
@@ -81,16 +82,12 @@ export async function readClaudeUserSettingsEnv(
   }
 }
 
-export async function withClaudeGatewayEnvironment(
+async function claudeGatewayEnvironment(
   environment: NodeJS.ProcessEnv,
   readUserSettingsEnv: GatewayCatalogDependencies["readUserSettingsEnv"] = readClaudeUserSettingsEnv,
 ): Promise<NodeJS.ProcessEnv> {
   const overlay = await readUserSettingsEnv(environment);
-  const merged: NodeJS.ProcessEnv = { ...environment };
-  for (const [name, value] of Object.entries(overlay)) {
-    if (merged[name] === undefined) merged[name] = value;
-  }
-  return merged;
+  return trimmedEnv(overlay, "ANTHROPIC_BASE_URL") ? overlay : environment;
 }
 
 function boundedLabel(value: string): string {
@@ -123,30 +120,6 @@ function gatewayRow(value: unknown): { value: string; displayName: string } | un
   return label.length === 0 ? undefined : { value: id, displayName: label };
 }
 
-function nativeDefaultRow(models: unknown): Record<string, unknown> {
-  if (Array.isArray(models)) {
-    for (const row of models) {
-      if (row === null || typeof row !== "object" || Array.isArray(row)) continue;
-      const record = row as Record<string, unknown>;
-      if (typeof record.value === "string" && record.value.trim() === "default") {
-        return { ...record };
-      }
-    }
-  }
-  return { value: "default", displayName: "Default" };
-}
-
-function nativeSupportsAutoMode(models: unknown): boolean {
-  if (!Array.isArray(models)) return false;
-  return models.some(
-    (row) =>
-      row !== null &&
-      typeof row === "object" &&
-      !Array.isArray(row) &&
-      (row as { supportsAutoMode?: unknown }).supportsAutoMode === true,
-  );
-}
-
 function parseGatewayModels(payload: unknown): Array<{ value: string; displayName: string }> {
   const list = Array.isArray(payload)
     ? payload
@@ -171,10 +144,7 @@ export async function applyGatewayModelCatalog(
   environment: NodeJS.ProcessEnv,
   dependencies: GatewayCatalogDependencies = {},
 ): Promise<ClaudeModelInspectionSnapshot> {
-  const resolved = await withClaudeGatewayEnvironment(
-    environment,
-    dependencies.readUserSettingsEnv,
-  );
+  const resolved = await claudeGatewayEnvironment(environment, dependencies.readUserSettingsEnv);
   const baseUrl = customAnthropicBaseUrl(resolved);
   if (!baseUrl) return snapshot;
 
@@ -184,7 +154,7 @@ export async function applyGatewayModelCatalog(
   const token = trimmedEnv(resolved, "ANTHROPIC_AUTH_TOKEN");
   const apiKey = trimmedEnv(resolved, "ANTHROPIC_API_KEY");
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (apiKey) headers["x-api-key"] = apiKey;
+  else if (apiKey) headers["x-api-key"] = apiKey;
 
   let payload: unknown;
   try {
@@ -206,10 +176,10 @@ export async function applyGatewayModelCatalog(
   const gatewayRows = parseGatewayModels(payload);
   if (gatewayRows.length === 0) return snapshot;
 
-  const defaultRow = nativeDefaultRow(snapshot.models);
-  if (nativeSupportsAutoMode(snapshot.models)) defaultRow.supportsAutoMode = true;
+  const nativeModels: unknown[] = Array.isArray(snapshot.models) ? snapshot.models : [];
+  const nativeIds = new Set(nativeModels.map((model) => gatewayRow(model)?.value));
   return {
     ...snapshot,
-    models: [defaultRow, ...gatewayRows],
+    models: [...nativeModels, ...gatewayRows.filter(({ value }) => !nativeIds.has(value))],
   };
 }

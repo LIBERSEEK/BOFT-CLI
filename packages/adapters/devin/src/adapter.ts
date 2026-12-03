@@ -561,7 +561,7 @@ export class DevinSession implements HarnessSession {
       if (
         !command.input.length ||
         command.input.some((part) => part.type !== "text") ||
-        !command.input.some((part) => part.type === "text" && part.text.trim())
+        !command.input.some((part) => part.text.trim())
       )
         return rejected("invalidRequest", "Devin requires nonempty text input");
       this.#submitted.add(command.turnId);
@@ -653,11 +653,7 @@ export class DevinSession implements HarnessSession {
       } else {
         if (active) active.phase = "prompting";
         try {
-          const prompt = command.input
-            .filter((part): part is { type: "text"; text: string } => part.type === "text")
-            .map((part) => part.text)
-            .join("\n");
-          result = await this.transport.prompt(prompt, {
+          result = await this.transport.prompt(command.input.map((part) => part.text).join("\n"), {
             update: (event) => {
               if (event.update.sessionUpdate === "current_mode_update") {
                 this.initialState.effectivePermissionModeId = harnessPermissionModeIdSchema.parse(

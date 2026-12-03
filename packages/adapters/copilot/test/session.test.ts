@@ -108,27 +108,6 @@ const terminal = (outputs: HarnessOutput[]) =>
   );
 
 describe("Copilot public Session lifecycle (synthetic races)", () => {
-  it("rejects image input before initializing or sending a Turn", async () => {
-    const { session, consume } = open();
-    try {
-      expect(
-        await session.execute({
-          type: "turn.start",
-          turnId,
-          input: [
-            { type: "text", text: "describe this" },
-            { type: "image", mimeType: "image/png", base64Data: "aW1hZ2U=" },
-          ],
-        }),
-      ).toMatchObject({ ok: false, error: { code: "invalidRequest" } });
-      expect(createCopilotClient).not.toHaveBeenCalled();
-      expect(client.native.send).not.toHaveBeenCalled();
-    } finally {
-      await session.close();
-      await consume;
-    }
-  });
-
   it.each(["draft", "active"])(
     "rejects steering without taking input in a %s Session",
     async (phase) => {

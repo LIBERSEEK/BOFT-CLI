@@ -217,8 +217,6 @@ interface NativeTurnBuffer {
 interface LiveTextItem<T extends HostAgentMessageItem | HostReasoningItem> {
   item: T;
   text: string;
-  /** Native journal time of the first streamed delta, used for durationMs. */
-  startedAtMs?: number;
 }
 
 /** `text` is native; `item.text` is what `media` has published from it. */
@@ -1316,21 +1314,18 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
   }
 
   async #start(command: TurnStartCommand): Promise<HarnessResult<TurnStartAccepted>> {
-    // The DSH prompt wire carries text blocks only, so image parts are ignored;
-    // a Turn still has to keep at least one non-empty text part.
-    const text = textInputs(command.input);
-    if (!Array.isArray(command.input) || command.input.length === 0 || !text.some(hasText)) {
+    if (
+      !Array.isArray(command.input) ||
+      command.input.length === 0 ||
+      command.input.some((part) => part.type !== "text" || typeof part.text !== "string") ||
+      !command.input.some(({ text }) => text.trim().length > 0)
+    ) {
       return {
         ok: false,
         error: {
           code: "invalidRequest",
           message: "DeepSeek Harness Turn input must contain text",
           retryable: false,
-          ...(command.input.some((part) => part.type === "image")
-            ? {
-                diagnostic: "DeepSeek Harness prompts accept text only; image parts were ignored",
-              }
-            : {}),
         },
       };
     }
@@ -1394,7 +1389,7 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
               requestId,
               sessionId: this.#sessionId,
               mode: "queue",
-              content: text.map((part) => ({ type: "text", text: part.text })),
+              content: command.input.map(({ text }) => ({ type: "text", text })),
             },
           },
           abort.signal,
@@ -2007,16 +2002,8 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
       return;
     while (attempt.projectedChunks < attempt.chunks.length) {
       const frame = attempt.chunks[attempt.projectedChunks++];
-      if (frame) {
-        this.#projectAssistantChunk(
-          active,
-          frame.chunk,
-          attempt.step,
-          false,
-          attempt.attemptId,
-          frame.time,
-        );
-      }
+      if (frame)
+        this.#projectAssistantChunk(active, frame.chunk, attempt.step, false, attempt.attemptId);
     }
   }
 
@@ -2299,13 +2286,7 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
           this.#buffer === buffer &&
           !buffer.active
         ) {
-          this.#materialize(
-            buffer,
-            pending.command.turnId,
-            textInputs(pending.command.input),
-            false,
-            false,
-          );
+          this.#materialize(buffer, pending.command.turnId, pending.command.input, false, false);
         }
       }),
     );
@@ -2434,17 +2415,6 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
       case "request/context":
       case "model/selection":
         return;
-      case "assistant/chunk":
-        if (!isRecord(data.chunk)) return;
-        this.#projectAssistantChunk(
-          active,
-          data.chunk,
-          data.step as number,
-          initialReplay,
-          undefined,
-          event.time,
-        );
-        return;
       case "compaction/start": {
         // Manual commands own a separate Host Turn; do not duplicate their Item.
         if (data.turn !== active.nativeTurn || data.sourceCommandId !== undefined) return;
@@ -2475,7 +2445,7 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
       }
       case "assistant/message":
         this.#projectAssistantSettlement(active, event, initialReplay);
-        if (event.surfaceOp === "append") this.#completeAssistant(active, data, event.time);
+        if (event.surfaceOp === "append") this.#completeAssistant(active, data);
         if (event.surfaceOp === "append" && data.usage !== undefined && !initialReplay) {
           this.#publishUsageChanges(active.turnId);
         }
@@ -2521,23 +2491,11 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
     step: number,
     initialReplay: boolean,
     attemptId?: string,
-    startedAtMs?: number,
   ): void {
     if (chunk.type === "text-delta") {
       this.#appendAgent(active, chunk.text as string, step, attemptId);
     } else if (chunk.type === "reasoning-delta") {
-      // Stream the provisional text as a live preview. Trailing line breaks stay
-      // buffered until the authoritative block-end text, which cancels a preview
-      // that diverges and publishes the journal text in its place.
-      this.#appendReasoning(
-        active,
-        chunk.text as string,
-        step,
-        true,
-        attemptId,
-        false,
-        startedAtMs,
-      );
+      this.#appendReasoning(active, chunk.text as string, step, true, attemptId);
     } else if (chunk.type === "usage" && !initialReplay) {
       this.#publishUsageChanges(active.turnId);
     }
@@ -2614,13 +2572,9 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
     provisional = false,
     attemptId?: string,
     final = false,
-    startedAtMs?: number,
   ): void {
     if (!text) return;
     const reasoning = this.#startReasoning(active, step, provisional, attemptId);
-    if (startedAtMs !== undefined && reasoning.startedAtMs === undefined) {
-      reasoning.startedAtMs = startedAtMs;
-    }
     const candidate = final ? text : reasoning.pendingLineBreaks + text;
     const appended = final ? candidate : candidate.replace(/[\r\n]+$/u, "");
     reasoning.pendingLineBreaks = final ? "" : candidate.slice(appended.length);
@@ -2635,11 +2589,7 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
     });
   }
 
-  #completeAssistant(
-    active: ActiveHostTurn,
-    data: Record<string, unknown>,
-    endedAtMs: number,
-  ): void {
+  #completeAssistant(active: ActiveHostTurn, data: Record<string, unknown>): void {
     const message = data.message as Record<string, unknown>;
     const step = data.step as number;
     if (Array.isArray(message.content)) {
@@ -2660,37 +2610,13 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
     }
     const reasoning = contentText(message.content, "reasoning");
     const text = contentText(message.content, "text");
-    // V4 always streams assistant text. A settled message that revised it cancels the preview.
-    if (active.agent && !text.startsWith(active.agent.text)) {
-      this.#cancelAgentItem(active);
-    }
-    this.#assertAgentPrefix(active, text);
-    this.#completeReasoning(active, reasoning, step, endedAtMs);
+    // A settled message that revised its streamed text cancels the streamed Item.
+    if (active.agent && !text.startsWith(active.agent.text)) this.#cancelAgentItem(active);
+    this.#completeReasoning(active, reasoning, step);
     this.#completeAgentPrefix(active, text, step);
   }
 
-  #assertAgentPrefix(active: ActiveHostTurn, finalText: string): void {
-    const streamedText = active.agent?.text ?? "";
-    if (streamedText && !finalText.startsWith(streamedText)) {
-      throw new ModernHistoryError(
-        "protocolError",
-        "Modern assistant message does not match its streamed prefix",
-      );
-    }
-  }
-
-  /**
-   * Reconciles the streamed preview with the authoritative block-end text.
-   * A diverging preview is cancelled; the journal text is what remains.
-   * durationMs keeps native journal time (first reasoning delta → block end)
-   * whenever both are known.
-   */
-  #completeReasoning(
-    active: ActiveHostTurn,
-    finalText: string,
-    step: number,
-    endedAtMs: number,
-  ): void {
+  #completeReasoning(active: ActiveHostTurn, finalText: string, step: number): void {
     if (active.reasoning && !finalText.startsWith(active.reasoning.text)) {
       this.#cancelReasoningItem(active);
     }
@@ -2698,12 +2624,8 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
     if (suffix) this.#appendReasoning(active, suffix, step, false, undefined, true);
     const current = active.reasoning;
     if (!current) return;
-    const durationMs =
-      current.startedAtMs === undefined ? undefined : Math.max(0, endedAtMs - current.startedAtMs);
     delete active.reasoning;
-    this.#completeItem(active, withReasoningDuration(current.item, durationMs), {
-      status: "succeeded",
-    });
+    this.#completeItem(active, current.item, { status: "succeeded" });
   }
 
   #completeAgentPrefix(active: ActiveHostTurn, finalText: string, step: number): void {
@@ -3018,7 +2940,7 @@ export class ModernHarnessSession implements HarnessSession, ModernEventSink {
       active = {
         turnId,
         nativeTurn: buffer.nativeTurn,
-        input: hostBound ? textInputs(pending.command.input) : [...buffer.input],
+        input: hostBound ? [...pending.command.input] : [...buffer.input],
         autonomous: !hostBound,
         tools: new Map(),
         advertisedTools: new Map(),
@@ -3673,11 +3595,6 @@ function toItemOutcome(outcome: TurnOutcome): HostItemOutcome {
   return { status: "failed", error: outcome.error };
 }
 
-/**
- * Keeps only the text parts of a Turn input or journal message content. The
- * DSH wire accepts text blocks only, so image parts are ignored rather than
- * degraded into a textual placeholder.
- */
 function textInputs(value: unknown): HostTextInput[] {
   return Array.isArray(value)
     ? value.flatMap((block) =>
@@ -3688,10 +3605,6 @@ function textInputs(value: unknown): HostTextInput[] {
     : [];
 }
 
-function hasText(part: HostTextInput): boolean {
-  return part.text.length > 0;
-}
-
 function contentText(value: unknown, type: "text" | "reasoning"): string {
   return Array.isArray(value)
     ? value
@@ -3699,13 +3612,6 @@ function contentText(value: unknown, type: "text" | "reasoning"): string {
         .map((block) => (block as { text: string }).text)
         .join("")
     : "";
-}
-
-function withReasoningDuration(
-  item: HostReasoningItem,
-  durationMs: number | undefined,
-): HostReasoningItem {
-  return durationMs === undefined ? item : { ...item, durationMs };
 }
 
 function isVisibleWork(event: ModernJournalEvent): boolean {

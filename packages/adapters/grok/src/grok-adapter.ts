@@ -105,17 +105,9 @@ import {
   grokExitPlanModeResponse,
   grokPlanRejectedResponse,
   parseGrokExitPlanModeParams,
+  isGrokExitPlanModeMethod,
   type GrokPlanApprovalRequest,
 } from "./grok-plan-review.js";
-import {
-  createGrokQuestionInteraction,
-  grokAskUserQuestionResponse,
-  grokSkipInterviewResponse,
-  isGrokAskUserQuestionMethod,
-  isGrokExitPlanModeMethod,
-  parseGrokAskUserQuestionParams,
-  type GrokQuestionRequest as GrokLegacyQuestionRequest,
-} from "./grok-question.js";
 import { GrokSessionImport } from "./session-import.js";
 import {
   GrokQuestions,
@@ -237,10 +229,9 @@ interface ActiveApproval {
   resolve(response: RequestPermissionResponse): void;
 }
 
-interface ActiveQuestion {
-  type: "question" | "planApproval";
+interface ActivePlanReview {
   interaction: HostQuestionInteraction;
-  request: GrokLegacyQuestionRequest | GrokPlanApprovalRequest;
+  request: GrokPlanApprovalRequest;
   resolve(response: Record<string, unknown>): void;
 }
 
@@ -260,7 +251,7 @@ interface ActiveTurn {
   completedItems: HostItemSnapshot[];
   approvals: Map<HostInteractionId, ActiveApproval>;
   questions: GrokQuestions;
-  legacyQuestions: Map<HostInteractionId, ActiveQuestion>;
+  planReviews: Map<HostInteractionId, ActivePlanReview>;
   cancellationRequested: boolean;
   beforeNativeTurnKeys: Set<string>;
   completion: Promise<void>;
@@ -562,10 +553,7 @@ class GrokHarnessSession implements HarnessSession {
         },
       };
     }
-    const text = command.input
-      .filter((input): input is HostTextInput => input.type === "text")
-      .map((input) => input.text)
-      .join("\n");
+    const text = command.input.map(({ text }) => text).join("\n");
     if (text.length === 0) {
       return {
         ok: false,
@@ -603,7 +591,7 @@ class GrokHarnessSession implements HarnessSession {
       subagents: this.#createSubagents(),
       completedItems: [],
       approvals: new Map(),
-      legacyQuestions: new Map(),
+      planReviews: new Map(),
       cancellationRequested: false,
       beforeNativeTurnKeys: new Set(
         this.#snapshot.turns.map((turn) => turn.nativeTurnRef.nativeTurnKey),
@@ -733,7 +721,7 @@ class GrokHarnessSession implements HarnessSession {
       subagents: this.#createSubagents(),
       completedItems: [],
       approvals: new Map(),
-      legacyQuestions: new Map(),
+      planReviews: new Map(),
       cancellationRequested: false,
       beforeNativeTurnKeys: new Set(),
       completion,
@@ -979,8 +967,8 @@ class GrokHarnessSession implements HarnessSession {
     if (active?.questions.has(command.interactionId)) return active.questions.respond(command);
     const approval = active?.approvals.get(command.interactionId);
     if (active && approval) return this.#respondApproval(active, approval, command);
-    const question = active?.legacyQuestions.get(command.interactionId);
-    if (active && question) return this.#respondQuestion(active, question, command);
+    const question = active?.planReviews.get(command.interactionId);
+    if (active && question) return this.#respondPlanReview(active, question, command);
     return { ok: false, error: invalidState("Grok Interaction is not pending") };
   }
 
@@ -1022,9 +1010,9 @@ class GrokHarnessSession implements HarnessSession {
     return { ok: true, value: { accepted: true } };
   }
 
-  #respondQuestion(
+  #respondPlanReview(
     active: ActiveTurn,
-    pending: ActiveQuestion,
+    pending: ActivePlanReview,
     command: InteractionRespondCommand,
   ): HarnessResult<InteractionRespondAccepted> {
     if (command.response.type !== "question") {
@@ -1039,14 +1027,8 @@ class GrokHarnessSession implements HarnessSession {
     }
     const validation = validateHostQuestionResponse(pending.interaction, command.response);
     if (validation) return { ok: false, error: validation };
-    const native =
-      pending.type === "planApproval"
-        ? grokExitPlanModeResponse(pending.request as GrokPlanApprovalRequest, command.response)
-        : grokAskUserQuestionResponse(
-            pending.request as GrokLegacyQuestionRequest,
-            command.response,
-          );
-    active.legacyQuestions.delete(command.interactionId);
+    const native = grokExitPlanModeResponse(pending.request, command.response);
+    active.planReviews.delete(command.interactionId);
     pending.resolve(native);
     this.#event({
       type: "interaction.closed",
@@ -1089,13 +1071,6 @@ class GrokHarnessSession implements HarnessSession {
     active: ActiveTurn,
     request: GrokExtensionRequest,
   ): Promise<Record<string, unknown>> {
-    if (isGrokAskUserQuestionMethod(request.method)) {
-      const parsed = parseGrokAskUserQuestionParams(request.params);
-      if (!parsed) {
-        throw RequestError.invalidParams(request.params, "Grok Question is invalid");
-      }
-      return this.#requestQuestion(active, parsed);
-    }
     if (isGrokExitPlanModeMethod(request.method)) {
       const parsed = parseGrokExitPlanModeParams(request.params);
       if (!parsed) {
@@ -1104,30 +1079,6 @@ class GrokHarnessSession implements HarnessSession {
       return this.#requestPlanReview(active, parsed);
     }
     throw RequestError.methodNotFound(request.method);
-  }
-
-  #requestQuestion(
-    active: ActiveTurn,
-    request: GrokLegacyQuestionRequest,
-  ): Promise<Record<string, unknown>> {
-    if (this.#active !== active || active.cancellationRequested) {
-      return Promise.resolve(grokSkipInterviewResponse());
-    }
-    const interactionId = hostInteractionIdSchema.parse(this.#randomUUID());
-    const interaction = createGrokQuestionInteraction(
-      request,
-      interactionId,
-      active.command.turnId,
-    );
-    return new Promise((resolve) => {
-      active.legacyQuestions.set(interactionId, {
-        type: "question",
-        interaction,
-        request,
-        resolve,
-      });
-      this.#channel.emit({ kind: "interaction", interaction });
-    });
   }
 
   #requestPlanReview(
@@ -1140,8 +1091,7 @@ class GrokHarnessSession implements HarnessSession {
     const interactionId = hostInteractionIdSchema.parse(this.#randomUUID());
     const interaction = createGrokPlanReview(request, interactionId, active.command.turnId);
     return new Promise((resolve) => {
-      active.legacyQuestions.set(interactionId, {
-        type: "planApproval",
+      active.planReviews.set(interactionId, {
         interaction,
         request,
         resolve,
@@ -1161,11 +1111,9 @@ class GrokHarnessSession implements HarnessSession {
         reason,
       });
     }
-    for (const [interactionId, pending] of active.legacyQuestions) {
-      active.legacyQuestions.delete(interactionId);
-      pending.resolve(
-        pending.type === "planApproval" ? grokPlanRejectedResponse() : grokSkipInterviewResponse(),
-      );
+    for (const [interactionId, pending] of active.planReviews) {
+      active.planReviews.delete(interactionId);
+      pending.resolve(grokPlanRejectedResponse());
       this.#event({
         type: "interaction.closed",
         interactionId,
@@ -1620,10 +1568,10 @@ class GrokHarnessSession implements HarnessSession {
       }
       nativeTurnRef = created[0]?.nativeTurnRef;
       checkpoint = created[0]?.checkpoint;
-    } catch {
-      // A history re-read failure must not overturn an already-succeeded Native Turn: the native
-      // outcome is authoritative and the re-read is only a projection convenience. Settle with the
-      // outcome and Usage still on hand.
+    } catch (error) {
+      if (outcome.status === "succeeded") {
+        outcome = { status: "failed", error: normalizeError(error, "protocolError") };
+      }
     }
     const promptUsage = response?.usage ?? response?._meta?.usage;
     if (

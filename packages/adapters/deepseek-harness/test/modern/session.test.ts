@@ -1228,7 +1228,7 @@ describe("DeepSeek Harness Modern Session", () => {
     await session.close();
   });
 
-  it("uses exact prompt wire, ignores image parts, and projects text/reasoning/Tool/Diff/Usage", async () => {
+  it("uses exact prompt wire, preserves text parts, and projects text/reasoning/Tool/Diff/Usage", async () => {
     const test = setup([() => accepted()], [], ["request-1"]);
     const outputs = lifecycleOutputs(test.session);
     const id = turnId("host-turn-1");
@@ -1237,12 +1237,10 @@ describe("DeepSeek Harness Modern Session", () => {
       turnId: id,
       input: [
         { type: "text", text: "first" },
-        { type: "image", mimeType: "image/png", base64Data: "aW1hZ2U=" },
         { type: "text", text: "second" },
       ],
     });
     expect(result).toEqual({ ok: true, value: { turnId: id } });
-    // The DSH prompt wire carries text blocks only; the image part is ignored.
     expect(test.remote.calls[0]).toMatchObject({
       endpoint: "session/prompt",
       args: {
@@ -1291,21 +1289,6 @@ describe("DeepSeek Harness Modern Session", () => {
         .filter((item) => item.type === "item.completed")
         .map((item) => (item.type === "item.completed" ? item.snapshot.item.type : "")),
     ).toEqual(["reasoning", "agentMessage", "toolExecution", "fileChange"]);
-    // The reasoning preview streams live instead of materializing at block-end.
-    // Native time brackets it: the reasoning frame is at 1002 and the message at 1003.
-    expect(
-      emitted.some(
-        (item) =>
-          item.type === "item.updated" &&
-          item.update.type === "text.append" &&
-          item.update.text === "think",
-      ),
-    ).toBe(true);
-    expect(
-      emitted.find(
-        (item) => item.type === "item.completed" && item.snapshot.item.type === "reasoning",
-      ),
-    ).toMatchObject({ snapshot: { item: { text: "think", durationMs: 1 } } });
     expect(emitted.at(-1)).toMatchObject({
       type: "turn.completed",
       turnId: id,
@@ -1317,25 +1300,6 @@ describe("DeepSeek Harness Modern Session", () => {
     expect(snapshot).toMatchObject({
       ok: true,
       value: { turns: [{ input: [{ text: "firstsecond" }], items: expect.any(Array) }] },
-    });
-    await test.session.close();
-  });
-
-  it("rejects an image-only Turn input with an explanatory diagnostic", async () => {
-    const test = setup([], [], []);
-    const result = await test.session.execute({
-      type: "turn.start",
-      turnId: turnId("host-turn-image-only"),
-      input: [{ type: "image", mimeType: "image/png", base64Data: "aW1hZ2U=" }],
-    });
-    expect(result).toEqual({
-      ok: false,
-      error: {
-        code: "invalidRequest",
-        message: "DeepSeek Harness Turn input must contain text",
-        retryable: false,
-        diagnostic: "DeepSeek Harness prompts accept text only; image parts were ignored",
-      },
     });
     await test.session.close();
   });
@@ -1742,13 +1706,11 @@ describe("DeepSeek Harness Modern Session", () => {
         chunks: [{ type: "reasoning-delta", index: 0, text: "first thought\n\n" }],
         final: "first thought",
         text: "answer one",
-        preview: "first thought\n\n",
       },
       {
         chunks: [{ type: "reasoning-delta", index: 0, text: "use path A" }],
         final: "used path B",
         text: "answer two",
-        preview: "use path A",
       },
       {
         chunks: [
@@ -1757,13 +1719,11 @@ describe("DeepSeek Harness Modern Session", () => {
         ],
         final: "final block",
         text: "answer three",
-        preview: null,
       },
       {
         chunks: [{ type: "block-end", index: 0, block: { type: "reasoning", text: "end only" } }],
         final: "end only",
         text: "answer four",
-        preview: null,
       },
     ];
     let seq = 0;
@@ -1849,7 +1809,7 @@ describe("DeepSeek Harness Modern Session", () => {
     await test.session.close();
   });
 
-  it("streams step-scoped reasoning previews and keeps only authoritative history", async () => {
+  it("omits empty final reasoning and does not carry it into later steps", async () => {
     const test = setup([() => accepted()], [], ["request-1"]);
     const outputs = lifecycleOutputs(test.session);
     const stream = new LiveAttempts(test.feed);
@@ -2394,98 +2354,6 @@ describe("DeepSeek Harness Modern Session", () => {
         ],
       },
     });
-    await test.session.close();
-  });
-
-  it("publishes final reasoning after incomplete-history resume and journal replacement", async () => {
-    const history = [
-      event(0, "turn/start", { turn: 1 }),
-      event(1, "step/start", { turn: 1, step: 1 }),
-      userMessage(2, "resumed", "old-request"),
-    ];
-    const recovered = [
-      ...history,
-      finalAssistantMessage(3, 1, "recovered answer", "authoritative thought"),
-      event(4, "step/end", { turn: 1, step: 1 }),
-      event(5, "turn/end", { turn: 1, reason: { kind: "completed" } }),
-    ];
-    const replacement = new EventFeed();
-    replacement.push({
-      type: "snapshot",
-      header: { version: 4, id: SESSION_ID, createdAt: 1, isSeeded: false, delegationDepth: 0 },
-      cursor: 5,
-      records: recovered.map((item) => ({ type: "event", event: item })),
-      hasMore: false,
-      projections: { asOfSeq: 5, values: {} },
-      assistantStream: { revision: 0 },
-    } as never);
-    const test = setup(
-      [],
-      history,
-      ["autonomous-recovery"],
-      5_000,
-      null,
-      undefined,
-      MODERN_ACCEPTED_CORRELATION_TIMEOUT_MS,
-      [replacement],
-    );
-    const outputs = lifecycleOutputs(test.session);
-    const stream = new LiveAttempts(test.feed);
-    stream.start("obsolete", 2);
-    stream.chunk({ type: "reasoning-delta", index: 0, text: "obsolete draft\n\n" });
-    stream.chunk({ type: "text-delta", index: 1, text: "recovered answer" });
-    expect(await nextEvent(outputs)).toMatchObject({
-      type: "turn.autonomous.started",
-      turnId: "autonomous-recovery",
-    });
-    expect(await nextEvent(outputs)).toEqual({
-      type: "turn.started",
-      turnId: "autonomous-recovery",
-    });
-    const reasoningPreview = await eventsThrough(outputs, "item.updated");
-    expect(reasoningPreview.at(-1)).toMatchObject({
-      update: { type: "text.append", text: "obsolete draft" },
-    });
-    const answerPreview = await eventsThrough(outputs, "item.updated");
-    expect(answerPreview.at(-1)).toMatchObject({
-      update: { type: "text.append", text: "recovered answer" },
-    });
-
-    test.feed.finish();
-    const emitted = [
-      ...reasoningPreview,
-      ...answerPreview,
-      ...(await eventsThrough(outputs, "turn.completed")),
-    ];
-    expect(test.remote.streamCalls).toBe(1);
-    // The replayed reasoning delta streams as a live preview; the replacement's
-    // authoritative text diverges, so the preview is cancelled and the journal
-    // text is published in its place.
-    expect(
-      emitted.flatMap((item) => (item.type === "item.started" ? [item.item.type] : [])),
-    ).toEqual(["reasoning", "agentMessage", "reasoning"]);
-    expect(
-      emitted.flatMap((item) => (item.type === "item.completed" ? [item.snapshot.item.type] : [])),
-    ).toEqual(["reasoning", "reasoning", "agentMessage"]);
-    expect(
-      emitted.find(
-        (item) =>
-          item.type === "item.completed" &&
-          item.snapshot.item.type === "reasoning" &&
-          item.snapshot.outcome.status === "succeeded",
-      ),
-    ).toMatchObject({ snapshot: { item: { text: "authoritative thought" } } });
-    expect(emitted.at(-1)).toMatchObject({
-      type: "turn.completed",
-      outcome: { status: "succeeded" },
-    });
-    const snapshot = await test.session.readSnapshot();
-    expect(snapshot).toMatchObject({ ok: true });
-    if (!snapshot.ok) throw new Error("expected recovered Modern history Snapshot");
-    expect(snapshot.value.turns[0]?.items.map(({ item }) => item.type)).toEqual([
-      "reasoning",
-      "agentMessage",
-    ]);
     await test.session.close();
   });
 

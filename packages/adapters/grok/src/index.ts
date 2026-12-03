@@ -29,14 +29,7 @@ export type {
 } from "./acp-transport.js";
 export {
   GROK_ACP_CLIENT_CAPABILITIES,
-  GROK_ASK_USER_QUESTION_METHODS,
   GROK_EXIT_PLAN_MODE_METHODS,
-  createGrokQuestionInteraction,
-  grokAskUserQuestionResponse,
-  grokSkipInterviewResponse,
-  parseGrokAskUserQuestionParams,
-} from "./grok-question.js";
-export {
   GROK_PLAN_APPROVE_LABEL,
   GROK_PLAN_APPROVE_VALUE,
   GROK_PLAN_DECISION_ID,

@@ -838,7 +838,7 @@ export function projectReplayedEventsToTurns(params: {
         turn.nativeTurnRef = turnRef(key);
         turn.checkpoint = checkpoint(key);
       }
-      const previous = turn.input.find((part) => part.type === "text");
+      const previous = turn.input[0];
       if (previous) previous.text += event.text;
       else turn.input.push({ type: "text", text: event.text });
       userRun = true;
