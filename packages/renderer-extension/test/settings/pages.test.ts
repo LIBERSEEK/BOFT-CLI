@@ -20,7 +20,7 @@ const { createRendererSettingsIcon } = vi.hoisted(() => ({
 vi.mock("../../src/settings/icons.js", () => ({
   createRendererSettingsIcon,
   createRendererSettingsBrandIcon: () => "brand-icon",
-  createRendererSettingsGitHubIcon: () => "github-icon",
+  createRendererSettingsBrandGlyph: () => ({ classList: { add() {} } }),
   isRendererSettingsIconName: () => true,
 }));
 
@@ -4225,9 +4225,7 @@ describe("Renderer Updates page", () => {
     expect(text).toContain("让你便捷地在 Codex 中尽情体验");
     expect(text).toContain("同时保留 Codex 的原生体验");
     expect(text).not.toContain("我们认为 Codex Desktop 提供了目前最好的桌面开发交互体验");
-    expect(text).toMatch(/BOFT CLI\s+是开源项目。/);
     expect(text).not.toContain("开源地址");
-    expect(text).not.toContain("开源仓库");
     expect(text).not.toContain("https://github.com/LiberSeek/BOFT-CLI");
     expect(text).toContain("请给我们一个 Star");
     expect(text).toContain("LIBERSEEK");
@@ -4236,40 +4234,34 @@ describe("Renderer Updates page", () => {
     const panels = aboutPage.children.filter(
       (child) => child instanceof FakeElement && child.className.includes("settings-about-panel"),
     );
-    expect(panels).toHaveLength(2);
+    expect(panels).toHaveLength(1);
     expect(visibleText(panels[0] as FakeElement)).toContain("BOFT CLI");
     expect(visibleText(panels[0] as FakeElement)).toContain(
       "在 Codex 中运行第三方 Agent Harness 的 Extension。",
     );
     expect(visibleText(panels[0] as FakeElement)).toContain("Pi Agent");
     expect(visibleText(panels[0] as FakeElement)).toContain("DeepSeek Harness");
-    expect(visibleText(panels[1] as FakeElement)).toMatch(/BOFT CLI\s+是开源项目。/);
-    expect(visibleText(panels[1] as FakeElement)).toContain("请给我们一个 Star");
+    expect(visibleText(panels[0] as FakeElement)).toContain("请给我们一个 Star");
     expect(visibleText(panels[0] as FakeElement)).not.toContain("LIBERSEEK");
-    expect(visibleText(panels[1] as FakeElement)).not.toContain("LIBERSEEK");
+    expect(visibleText(content)).toContain("GitHub 开源仓库");
     const repository = descendants(content).find(
       ({ tagName, href }) => tagName === "a" && href === "https://github.com/LIBERSEEK/BOFT-CLI",
     );
-    expect(repository).toMatchObject({
-      className: "settings-about-repository-link",
-      target: "_blank",
-      rel: "noopener noreferrer",
-    });
-    expect(visibleNotesText(repository as FakeElement)).toContain("BOFT CLI");
-    expect(visibleNotesText(repository as FakeElement)).toContain("github-icon");
+    expect(repository).toMatchObject({ target: "_blank", rel: "noopener noreferrer" });
+    expect(visibleNotesText(repository as FakeElement)).toContain("LIBERSEEK/BOFT-CLI");
     const brand = descendants(content).find(
       ({ tagName, href }) => tagName === "a" && href === "https://liberseek.ai",
     );
     expect(brand).toMatchObject({
-      className: "settings-about-brand",
+      className: "settings-about-liberseek",
       target: "_blank",
       rel: "noopener noreferrer",
     });
     expect(aboutPage.children.at(-1)).toBe(brand);
-    const brandImage = descendants(content).find(({ tagName }) => tagName === "img") as
-      (FakeElement & { src?: string }) | undefined;
+    const brandImage = descendants(brand as FakeElement).find(
+      ({ tagName }) => tagName === "img",
+    ) as (FakeElement & { src?: string }) | undefined;
     expect(brandImage?.src).toContain("codexhost-brand-icon.png");
-    expect(text.indexOf("是开源项目。")).toBeLessThan(text.indexOf("请给我们一个 Star"));
     expect(text.indexOf("请给我们一个 Star")).toBeLessThan(text.indexOf("LIBERSEEK"));
 
     cleanup?.();
@@ -4391,9 +4383,8 @@ describe("Renderer Updates page", () => {
       runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
     });
 
-    expect(visibleText(content)).toContain("BOFT CLI 控制台独立于 Codex Desktop 运行");
-    const intro = elementWithClass(content, "settings-about-panel");
-    const button = descendants(intro).find(
+    expect(visibleText(content)).toContain("独立运行的本机诊断与更新控制台");
+    const button = descendants(content).find(
       (element) => element.tagName === "button" && element.textContent === "打开控制台",
     );
     if (!button) throw new Error("console button is missing");
@@ -4454,19 +4445,20 @@ describe("Renderer Updates page", () => {
         tagName: "h2",
       });
     });
+    const pageEl = elementWithClass(content, "settings-update-page");
+    const heroCard = elementWithClass(content, "settings-update-card");
     const panel = elementWithClass(content, "settings-update-panel");
     const controls = elementWithClass(content, "settings-update-controls");
+    const notesSection = elementWithClass(content, "settings-update-notes-section");
     const notes = elementWithClass(content, "settings-update-notes");
     const updateButton = descendants(panel).find(({ tagName }) => tagName === "button");
     if (!updateButton) throw new Error("Update command is not rendered");
-    // Status and the update action come first; the manual fallback stays visible
-    // right below it, and release notes render last.
-    expect(content.children.indexOf(panel)).toBeLessThan(content.children.indexOf(controls));
+    // Version status card comes first; manual fallback and the GitHub Star banner
+    // stay below it, and release notes render last.
+    expect(pageEl.children.indexOf(heroCard)).toBeLessThan(pageEl.children.indexOf(controls));
     const starBanner = elementWithClass(content, "settings-update-star");
-    expect(content.children.indexOf(controls)).toBeLessThan(content.children.indexOf(starBanner));
-    expect(content.children.indexOf(starBanner)).toBeLessThan(
-      content.children.indexOf(elementWithClass(content, "settings-update-notes-section")),
-    );
+    expect(pageEl.children.indexOf(controls)).toBeLessThan(pageEl.children.indexOf(starBanner));
+    expect(pageEl.children.indexOf(starBanner)).toBeLessThan(pageEl.children.indexOf(notesSection));
     expect(visibleText(starBanner)).toContain("如果 BOFT CLI 帮到了你，请在 GitHub 点个 Star");
     const starLink = descendants(starBanner).find(({ tagName }) => tagName === "a");
     expect(starLink).toMatchObject({

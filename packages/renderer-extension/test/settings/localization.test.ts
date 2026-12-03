@@ -92,8 +92,6 @@ describe("Renderer settings localization", () => {
     expect(chinese.aboutAgents[1]).toMatchObject({ name: "DeepSeek Harness" });
     expect(chinese.aboutClosingParagraphs).toHaveLength(2);
     expect(chinese.aboutStarCallout).toContain("请给我们一个 Star");
-    expect(chinese.aboutOpenSourceAfter).toBe("是开源项目。");
-    expect(english.aboutOpenSourceAfter).toBe("is an open-source project.");
     expect(chinese.aboutBrand).toBe("LIBERSEEK");
     expect(chinese.aboutBrandTagline).toBe("向未来探索");
     expect(english.aboutTagline).toBe(

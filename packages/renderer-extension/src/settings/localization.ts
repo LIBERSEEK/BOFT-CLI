@@ -83,6 +83,8 @@ export interface RendererSettingsMessages {
     >;
   };
   readonly idleReleaseSection: string;
+  readonly resourcesTitle: string;
+  readonly resourcesDescription: string;
   readonly idleReleaseTitle: string;
   readonly idleReleaseDescription: string;
   readonly idleReleaseHelpLabel: string;
@@ -96,6 +98,8 @@ export interface RendererSettingsMessages {
   readonly idleReleaseFailed: string;
   readonly reasoningSoftWrapTitle: string;
   readonly reasoningSoftWrapDescription: string;
+  readonly showGroupChatsInSidebarTitle: string;
+  readonly showGroupChatsInSidebarDescription: string;
   readonly pageUnavailable: string;
   readonly inDevelopment: string;
   readonly notAvailable: string;
@@ -308,6 +312,9 @@ export interface RendererSettingsMessages {
   readonly updateConfirmCancel: string;
   readonly updateConfirmProceed: string;
   readonly updateChecking: string;
+  readonly updatesDescription: string;
+  readonly updateCheckAction: string;
+  readonly updateLatestBadge: string;
   readonly updateDownloading: string;
   readonly updatePreparing: string;
   readonly updateWaitingForExit: string;
@@ -350,16 +357,23 @@ export interface RendererSettingsMessages {
   readonly macosSigningSettingUp: string;
   readonly macosSigningRemoveButton: string;
   readonly macosSigningRemoving: string;
+  readonly aboutDescription: string;
   readonly aboutTagline: string;
   readonly aboutLead: string;
   readonly aboutExtensionIntro: string;
   readonly aboutAgents: readonly Readonly<{ name: string; description: string }>[];
   readonly aboutClosingParagraphs: readonly string[];
-  readonly aboutOpenSourceAfter: string;
   readonly aboutStarCallout: string;
   readonly aboutBrand: string;
   readonly aboutBrandTagline: string;
+  readonly aboutLinksTitle: string;
   readonly aboutRepository: string;
+  readonly aboutRepositoryDescription: string;
+  readonly aboutReleases: string;
+  readonly aboutReleasesDescription: string;
+  readonly aboutIssues: string;
+  readonly aboutIssuesDescription: string;
+  readonly aboutConsoleTitle: string;
   readonly aboutConsoleOpen: string;
   readonly aboutConsole: string;
   readonly aboutConsoleOpening: string;
@@ -421,6 +435,9 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
     },
   },
   idleReleaseSection: "Resource management",
+  resourcesTitle: "Resources",
+  resourcesDescription:
+    "Configure automatic release for idle background sessions and inspect currently loaded sessions.",
   idleReleaseTitle: "Release idle sessions",
   idleReleaseDescription:
     "Close background instances after the idle timeout; they resume on next use.",
@@ -438,6 +455,9 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   idleReleaseFailed: "Sync failed, try again",
   reasoningSoftWrapTitle: "Wrap thinking text",
   reasoningSoftWrapDescription: "Wrap long lines in thinking blocks. Shell output is unaffected.",
+  showGroupChatsInSidebarTitle: "Show Group Chats in sidebar",
+  showGroupChatsInSidebarDescription:
+    "Display the Group Chats section in the left sidebar (synced with Web).",
   pageUnavailable: "Page unavailable",
   inDevelopment: "In development",
   notAvailable: "Not available",
@@ -681,6 +701,9 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateConfirmCancel: "Cancel",
   updateConfirmProceed: "Restart and update",
   updateChecking: "Checking for updates...",
+  updatesDescription: "Check for new releases, review changelogs, and manage installation.",
+  updateCheckAction: "Check for updates",
+  updateLatestBadge: "Latest v{version}",
   updateDownloading: "Downloading update...",
   updatePreparing: "Preparing update...",
   updateWaitingForExit: "Waiting for the application to close...",
@@ -746,18 +769,25 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   macosSigningSettingUp: "Verifying...",
   macosSigningRemoveButton: "Turn off",
   macosSigningRemoving: "Turning off...",
+  aboutDescription: "Product overview, open-source links, and local support tools.",
   aboutClosingParagraphs: Object.freeze([
     "Experience the strengths of third-party Agent Harnesses conveniently inside Codex.",
     "Keep the native Codex experience, and organize them to get outstanding work done.",
   ]),
-  aboutOpenSourceAfter: "is an open-source project.",
   aboutStarCallout: "⭐ If this project helps you, please give us a Star! ⭐",
   aboutBrand: "LIBERSEEK",
   aboutBrandTagline: "Explore toward the future",
-  aboutRepository: "Open-source repository",
+  aboutLinksTitle: "Links & tools",
+  aboutRepository: "GitHub repository",
+  aboutRepositoryDescription: "Browse source code, documentation, and community discussions.",
+  aboutReleases: "Release notes",
+  aboutReleasesDescription: "Review version history and recent improvements.",
+  aboutIssues: "Report an issue",
+  aboutIssuesDescription: "Report bugs or suggest features on GitHub Issues.",
+  aboutConsoleTitle: "Local console",
   aboutConsoleOpen: "Open console",
   aboutConsole:
-    "The BOFT CLI console runs outside Codex Desktop. It shows startup diagnostics and logs, and can update BOFT CLI even when Codex cannot start.",
+    "Runs independently to show startup diagnostics and logs, and can update BOFT CLI even if the main app cannot start.",
   aboutConsoleOpening: "Opening…",
   aboutConsoleFailed: "The console could not be opened",
   pageLabels: Object.freeze({
@@ -829,6 +859,8 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
     },
   },
   idleReleaseSection: "资源管理",
+  resourcesTitle: "资源管理",
+  resourcesDescription: "控制空闲后台会话的自动释放策略，并实时查看当前已加载的后台会话。",
   idleReleaseTitle: "自动释放空闲会话",
   idleReleaseDescription: "空闲超时后关闭后台实例，再次使用时自动恢复。",
   idleReleaseHelpLabel: "自动释放空闲会话说明",
@@ -845,6 +877,8 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   idleReleaseFailed: "同步失败，请重试",
   reasoningSoftWrapTitle: "换行显示思考文本",
   reasoningSoftWrapDescription: "思考块中的长行自动换行，不影响 Shell 输出。",
+  showGroupChatsInSidebarTitle: "在侧边栏显示群聊",
+  showGroupChatsInSidebarDescription: "在左侧会话列表中显示「群聊」分组（与 Web 端同步）。",
   pageUnavailable: "页面不可用",
   inDevelopment: "开发中",
   notAvailable: "暂不可用",
@@ -1073,6 +1107,9 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateConfirmCancel: "取消",
   updateConfirmProceed: "确认重启并更新",
   updateChecking: "正在检查更新...",
+  updatesDescription: "检查版本更新、查看更新日志并管理安装方式。",
+  updateCheckAction: "检查更新",
+  updateLatestBadge: "最新 v{version}",
   updateDownloading: "正在下载更新...",
   updatePreparing: "正在准备更新...",
   updateWaitingForExit: "正在等待应用退出...",
@@ -1130,18 +1167,24 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   macosSigningSettingUp: "验证中…",
   macosSigningRemoveButton: "关闭",
   macosSigningRemoving: "关闭中…",
+  aboutDescription: "了解 BOFT CLI 的产品定位、开源仓库与本机工具入口。",
   aboutClosingParagraphs: Object.freeze([
     "让你便捷地在 Codex 中尽情体验第三方 Agent Harness 带来的优质能力。",
     "同时保留 Codex 的原生体验，并组织它们出色地完成任务。",
   ]),
-  aboutOpenSourceAfter: "是开源项目。",
   aboutStarCallout: "⭐ 如果这个项目对你有帮助，请给我们一个 Star！⭐",
   aboutBrand: "LIBERSEEK",
   aboutBrandTagline: "向未来探索",
-  aboutRepository: "开源仓库",
+  aboutLinksTitle: "开源与支持",
+  aboutRepository: "GitHub 开源仓库",
+  aboutRepositoryDescription: "查看源码、架构文档与开源社区动态。",
+  aboutReleases: "发行说明",
+  aboutReleasesDescription: "浏览历史版本变更与近期功能更新。",
+  aboutIssues: "反馈问题",
+  aboutIssuesDescription: "提交 Bug 反馈或功能建议。",
+  aboutConsoleTitle: "本地控制台",
   aboutConsoleOpen: "打开控制台",
-  aboutConsole:
-    "BOFT CLI 控制台独立于 Codex Desktop 运行，可查看启动诊断和日志。即使 Codex 无法启动，也能在控制台更新 BOFT CLI。",
+  aboutConsole: "独立运行的本机诊断与更新控制台，可查看启动日志并在主应用异常时完成更新。",
   aboutConsoleOpening: "正在打开…",
   aboutConsoleFailed: "控制台打开失败",
   pageLabels: Object.freeze({
