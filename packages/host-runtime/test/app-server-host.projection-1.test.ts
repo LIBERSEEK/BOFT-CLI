@@ -1627,7 +1627,14 @@ env_key = "FIXTURE_PROVIDER_KEY"
       for (const [fixture, id, destination, expected] of [
         [local, 34, url, { result: {} }],
         [local, 35, "file:///tmp/account", { error: { code: -32602 } }],
-        [remote, 36, url, { error: { code: -32090 } }],
+        [
+          remote,
+          36,
+          url,
+          {
+            error: { code: -32090, message: "Opening a site is available on the local Host only" },
+          },
+        ],
       ] as const) {
         writeRequest(fixture.desktopInput, {
           id,

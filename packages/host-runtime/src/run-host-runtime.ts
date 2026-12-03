@@ -542,7 +542,6 @@ export async function runHostRuntime(input: {
               modelPrices,
               usageStatistics,
               ...common,
-              ...(externalUrlOpener ? { externalUrlOpener } : {}),
               ...(desktopShellOpener ? { desktopShellOpener } : {}),
               arguments: input.arguments,
               // Every Remote Control client shares this backend and Mapping Store.

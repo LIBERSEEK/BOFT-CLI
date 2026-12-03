@@ -105,6 +105,7 @@ it("registers the primary Remote Control Host as the catalog for its attached se
       arguments: [],
       environment: {
         CODEXHOST_STOCK_CODEX_PATH: "/synthetic/codex",
+        CODEXHOST_LAUNCHER_EXECUTABLE: path.resolve("synthetic-launcher"),
         // Keep the user's watches, clients and listener port out of the test.
         CODEXHOST_DATA_DIR: await mkdtemp(path.join(os.tmpdir(), "codexhost-runtime-")),
         CODEXHOST_EXTERNAL_CLIENT_PORT: "off",
@@ -115,6 +116,7 @@ it("registers the primary Remote Control Host as the catalog for its attached se
   for (const host of state.hosts) {
     expect(host.mappingStore).toBe(state.store);
     expect(host.officialRuntimeScope).toBe(state.scope);
+    expect(host.externalUrlOpener).toBeUndefined();
   }
   expect(state.lists[0]).toHaveBeenCalledExactlyOnceWith({ limit: 2, sort: "created-desc" });
   expect(state.lists[1]).not.toHaveBeenCalled();
