@@ -7,7 +7,7 @@ Claude CLI 在自定义 `ANTHROPIC_BASE_URL` 下，会把 `claude-opus-5-5` 的�
 连接设置里，Claude 这一行的操作位置：
 
 - 本机还没有 Claude CLI 时，显示蓝色下载按钮。
-- 已经检测到 Claude CLI，并且当前不是“正在检查”时，显示 **1M** 开关。默认开启。开关本身不带边框。鼠标悬停或键盘聚焦时，说明按这三部分显示：开启后 Claude 模型使用 1M 上下文，Claude CLI 在本地按这个窗口工作；关闭后使用 200k 窗口；下面是适配模型列表。
+- 已经检测到 Claude CLI，并且当前不是“正在检查”时，显示 **1M** 开关。默认关闭，读取完成前也显示关闭。开关本身不带边框。鼠标悬停或键盘聚焦时，说明按这三部分显示：开启后 Claude 模型使用 1M 上下文，Claude CLI 在本地按这个窗口工作；关闭后沿用当前 Model 的原生窗口；下面是适配模型列表。
 - 其他 Harness 不显示这个开关。
 
 适配模型目前是 `claude-opus-5-5 (1M)`。新增一个 1M 模型时，在 `CLAUDE_LONG_CONTEXT_MODELS` 追加一项，并在 `MILLION_CONTEXT_MODELS` 追加同一个 id。`claude-opus-5.5` 是同一模型的另一种写法，会同样加上后缀，但不单独占一行。Sonnet 以及其他模型的会话模型字符串保持原样。Host 里保存的模型引用也不带 `[1m]`。

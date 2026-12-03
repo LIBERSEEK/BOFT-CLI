@@ -66,11 +66,8 @@ describe("Renderer settings localization", () => {
     expect(chinese.agentsSection).toBe("Agents");
     expect(chinese.accessSection).toBe("访问与账号");
     expect(chinese.activitySection).toBe("会话与活动");
-    expect(chinese.connectionCopyPrompt).toBe("复制 Prompt");
-    expect(english.connectionCopyPrompt).toBe("Copy prompt");
-    expect(chinese.connectionInstallCommand).toBe("安装命令");
-    expect(chinese.connectionInstallPrompt).toContain("{command}");
-    expect(english.connectionInstallPrompt).toContain("{command}");
+    expect(chinese.sessionImportPageSummary).toContain("{from}-{to}");
+    expect(english.sessionImportPageSummary).toContain("{from}-{to}");
     expect(chinese.generalSection).toBe("通用");
     expect(chinese.otherSection).toBe("关于");
     expect(english.agentsSection).toBe("Agents");

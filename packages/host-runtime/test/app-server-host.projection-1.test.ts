@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -41,6 +41,62 @@ import {
 } from "./app-server-host-fixture.js";
 
 describe("AppServerHost HarnessAdapter projection", () => {
+  it("lists the API Account and queries its Provider for remaining credits", async () => {
+    const fixture = createFixture({ environment: { FIXTURE_PROVIDER_KEY: "provider-key" } });
+    const codexHome = path.join(fixture.mappingStoreDirectory, "codex-home");
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ remaining: 12.5, unit: "USD" }));
+    try {
+      mkdirSync(codexHome, { recursive: true });
+      writeFileSync(path.join(codexHome, "auth.json"), JSON.stringify({ api_key: "openai-key" }));
+      writeFileSync(
+        path.join(codexHome, "config.toml"),
+        `
+model_provider = "fixture"
+[model_providers.fixture]
+name = "Fixture Provider"
+base_url = "https://provider.example/v1"
+env_key = "FIXTURE_PROVIDER_KEY"
+`,
+      );
+      await fixture.ready;
+      writeRequest(fixture.desktopInput, {
+        id: 903,
+        method: "codexhost/account/refresh",
+        params: {},
+      });
+      await expect(
+        fixture.collector.waitFor((message) => requestId(message, 903)),
+      ).resolves.toMatchObject({
+        result: {
+          currentAccountId: "00000000-0000-4000-8000-000000000001",
+          accounts: [{ authKind: "api", authIdentity: "Fixture Provider" }],
+        },
+      });
+      writeRequest(fixture.desktopInput, {
+        id: 904,
+        method: "codexhost/account/usage/inspect",
+        params: { accountId: "00000000-0000-4000-8000-000000000001" },
+      });
+      await expect(
+        fixture.collector.waitFor((message) => requestId(message, 904)),
+      ).resolves.toMatchObject({
+        result: { accountCredits: { usedPercent: 0, remaining: 12.5, unit: "USD" } },
+      });
+      expect(fetch).toHaveBeenCalledWith(
+        "https://provider.example/v1/usage",
+        expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: "Bearer provider-key" }),
+          redirect: "error",
+        }),
+      );
+    } finally {
+      fetch.mockRestore();
+      await stopFixture(fixture);
+    }
+  });
+
   it("uses an injected shared listener connection without spawning a stdio app-server", async () => {
     const stdin = new PassThrough();
     const stdout = new PassThrough();

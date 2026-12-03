@@ -102,9 +102,10 @@
     var platform =
       info.platform || (typeof navigator !== "undefined" && navigator.platform) || "unknown";
     var version = info.version ? "v" + String(info.version).replace(/^v/, "") : "unknown";
-    var diagPath = /^win/i.test(platform)
-      ? "%USERPROFILE%\\.codexhost\\diagnostics\\launcher-startup-v1.json"
-      : "~/.codexhost/diagnostics/launcher-startup-v1.json";
+    var diagPath =
+      String(platform).toLowerCase().indexOf("win") !== -1
+        ? "%USERPROFILE%\\.codexhost\\diagnostics\\launcher-startup-v1.json"
+        : "~/.codexhost/diagnostics/launcher-startup-v1.json";
 
     var lines = [
       "### 问题描述 / Description",

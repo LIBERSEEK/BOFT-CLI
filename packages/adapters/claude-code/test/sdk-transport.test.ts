@@ -1526,7 +1526,9 @@ describe("ClaudeSdkTransport Model control", () => {
 
   it("uses gateway /v1/models when ANTHROPIC_BASE_URL is a custom endpoint", async () => {
     const value = fixture();
-    const configDirectory = await mkdtemp(path.join(tmpdir(), "claude-gateway-model-inspector-"));
+    const configDirectory = await mkdtemp(
+      path.join(os.tmpdir(), "claude-gateway-model-inspector-"),
+    );
     const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(String(input)).toBe("https://gateway.example/v1/models?limit=1000");
       expect(init?.headers).toMatchObject({ Authorization: "Bearer secret-token" });

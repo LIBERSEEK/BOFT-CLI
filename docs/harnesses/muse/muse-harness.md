@@ -8,7 +8,7 @@ Muse 插件位于 `packages/adapters/muse`，ID 为 `muse`，通过原生 `muse 
 
 本次验证接口为 Muse Code **1.0.3（1.0.3-R2198.1）**。模型目录来自原生 `model/list`。Thinking 使用 MSP 导出的枚举；CLI 帮助中的选项不自动视为 MSP 支持。
 
-默认权限为 `promptUnmatched`：原生规则已允许的操作直接执行，其余在 Desktop 请求批准。另提供 `denyUnmatched`。该版本的默认 `serve` 启动策略拒绝 `onRequest` 和 `allowAll`，故菜单不展示这两种不可用选项。旧引用仍可解码，原生拒绝会明确返回错误，不静默替换权限；不自动回答审批，不关闭 sandbox。
+默认权限为 `promptUnmatched`，原生规则已允许的操作直接执行，其余在 Desktop 请求批准。另提供 `denyUnmatched`。该版本的默认 `serve` 启动策略拒绝 `onRequest` 和 `allowAll`，故菜单不展示这两种不可用选项。Desktop 审批要求原生提供单次允许和拒绝选项。只有持久授权和拒绝可选时，Adapter 提交原生拒绝选项。旧权限引用仍可解码，原生拒绝会明确返回错误。
 
 ## 会话与故障
 

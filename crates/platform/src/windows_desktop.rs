@@ -31,15 +31,6 @@ fn windows_error(context: &str, error: windows::core::Error) -> PlatformError {
     PlatformError::Invalid(format!("{context}: {error}"))
 }
 
-/// `IPackageDebugSettings::DisableDebugging` returns
-/// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)` (`0x80070490`) when the package is no
-/// longer registered for debugging. Activation itself can clear that
-/// registration after the resume helper runs.
-fn is_appx_debug_already_cleared(error: &windows::core::Error) -> bool {
-    const ELEMENT_NOT_FOUND: u32 = 0x8007_0490;
-    error.code().0 as u32 == ELEMENT_NOT_FOUND
-}
-
 struct ComApartment {
     uninitialize: bool,
 }
@@ -133,13 +124,8 @@ fn disable_package_environment(package_full_name: &str) -> Result<(), PlatformEr
     let settings: IPackageDebugSettings =
         unsafe { CoCreateInstance(&PackageDebugSettings, None, CLSCTX_INPROC_SERVER) }
             .map_err(|error| windows_error("cannot initialize AppX package environment", error))?;
-    match unsafe { settings.DisableDebugging(&HSTRING::from(package_full_name)) } {
-        Err(error) if !is_appx_debug_already_cleared(&error) => Err(windows_error(
-            "cannot remove the temporary AppX environment",
-            error,
-        )),
-        _ => Ok(()),
-    }
+    unsafe { settings.DisableDebugging(&HSTRING::from(package_full_name)) }
+        .map_err(|error| windows_error("cannot remove the temporary AppX environment", error))
 }
 
 enum WindowsDesktopBacking {
@@ -484,23 +470,11 @@ pub fn activate_stock_desktop(
 mod tests {
     use std::ffi::{OsStr, OsString};
     use std::process::Command;
-    use std::thread;
-    use std::time::{Duration, Instant};
 
     use super::{
-        ActivatedProcessGuard, WindowsDesktopProcess, is_appx_debug_already_cleared,
         quote_windows_argument, resume_packaged_application, supervise_desktop,
         windows_command_line, windows_environment_block,
     };
-
-    #[test]
-    fn treats_element_not_found_as_already_cleared_appx_debug_state() {
-        let not_found = windows::core::Error::from(windows::core::HRESULT(0x8007_0490_u32 as i32));
-        let access_denied =
-            windows::core::Error::from(windows::core::HRESULT(0x8007_0005_u32 as i32));
-        assert!(is_appx_debug_already_cleared(&not_found));
-        assert!(!is_appx_debug_already_cleared(&access_denied));
-    }
 
     #[test]
     fn quotes_packaged_activation_arguments() {
@@ -566,25 +540,5 @@ mod tests {
         let _ = child.wait();
 
         assert_eq!(status.code(), Some(7));
-    }
-    #[test]
-    fn armed_activation_guard_terminates_its_process() {
-        let child = Command::new("cmd.exe")
-            .args(["/d", "/c", "ping -n 30 127.0.0.1 >nul"])
-            .spawn()
-            .expect("spawn guarded process fixture");
-        let process_id = child.id();
-        let guard = ActivatedProcessGuard::new(WindowsDesktopProcess::from_child(child));
-
-        drop(guard);
-
-        let started = Instant::now();
-        while crate::process_exists(process_id) {
-            assert!(
-                started.elapsed() < Duration::from_secs(2),
-                "guarded process {process_id} still running after drop"
-            );
-            thread::sleep(Duration::from_millis(20));
-        }
     }
 }

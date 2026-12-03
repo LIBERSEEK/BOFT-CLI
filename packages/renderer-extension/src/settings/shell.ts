@@ -24,6 +24,7 @@ import {
   type RendererSettingsMessages,
 } from "./localization.js";
 import {
+  CODEXHOST_GITHUB_REPOSITORY_URL,
   RENDERER_SETTINGS_NAV_SECTIONS,
   createDefaultRendererSettingsRegistry,
   rendererSettingsNavSectionLabel,
@@ -289,6 +290,16 @@ export function mountRendererSettingsShell(
   const assignedPageIds = new Set<string>(
     RENDERER_SETTINGS_NAV_SECTIONS.flatMap((section) => [...section.pageIds]),
   );
+  const starLink = ownerDocument.createElement("a");
+  starLink.className = "settings-nav-button settings-nav-star-link";
+  starLink.href = CODEXHOST_GITHUB_REPOSITORY_URL;
+  starLink.target = "_blank";
+  starLink.rel = "noopener noreferrer";
+  starLink.setAttribute("aria-label", messages.starOnGitHub);
+  starLink.title = messages.starOnGitHub;
+  const starLabel = ownerDocument.createElement("span");
+  starLabel.textContent = messages.starOnGitHub;
+  starLink.append(createRendererSettingsIcon("github", 17), starLabel);
 
   const renderNavigation = (): void => {
     dynamicPagesById.clear();
@@ -331,7 +342,7 @@ export function mountRendererSettingsShell(
       for (const definition of pages) appendButton(definition);
     }
 
-    navigation.replaceChildren(...nodes);
+    navigation.replaceChildren(...nodes, starLink);
     setActiveNavigation(navigationButtons, activePageId);
   };
 

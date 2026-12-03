@@ -1,16 +1,6 @@
-# Grok 选择题与计划确认
+# Grok 计划审阅
 
-Grok Build ACP 通过私有 Client 扩展方法 `_x.ai/ask_user_question` 和 `_x.ai/exit_plan_mode`（同时接受不带下划线前缀的 `x.ai/...`）向 Host 发起交互。codexhost 在 Grok Adapter 内把这两类 RPC 映射成既有的 Host Question，再由 Protocol Core 投影为 Codex Desktop 的 `item/tool/requestUserInput` 卡片。Host、Renderer 和公共契约不增加 Grok 专用分支。
-
-## 选择题
-
-Grok 调用 `ask_user_question` 时，Adapter 展示原生问题正文和选项，而不是普通工具的 Allow / Deny：
-
-- 回答信封使用 Grok 内部 tagged enum：`{ outcome: "accepted", answers, annotations }`。`answers` 的键是问题正文；单选值为字符串，多选值为字符串数组。`annotations` 必须是对象（`{}`），不能是数组。
-- 用户取消或 Turn 被取消时返回 `{ outcome: "skip_interview" }`，而不是 JSON-RPC 错误，避免挂起原生 Turn。
-- initialize 通过 `clientCapabilities._meta` 声明 `x.ai/ask_user_question` 和 `x.ai/exit_plan_mode`。不要声明 ACP `elicitation.form`：Grok 会因此从模型工具表中拿掉 `ask_user_question`。
-
-Codex Desktop 的选择题卡片在点击一个选项后即提交。Adapter 会把 `multiSelect` 记到 Host Question 的 `multiple`，但 Desktop 当前不投影该字段，因此多选在产品上只能回传被点中的那一项。
+Grok Build 通过 ACP Client 扩展方法 `_x.ai/exit_plan_mode` 或 `x.ai/exit_plan_mode` 发起计划审阅。Grok Adapter 将请求映射为 Host Question，Protocol Core 将其投影为 Codex Desktop 的 `item/tool/requestUserInput` 卡片。原生 `ask_user_question` 的接线见[提问文档](questions.md)。
 
 ## 计划确认
 
@@ -28,7 +18,7 @@ Grok 调用 `exit_plan_mode` 时，codexhost 展示独立的 **Review plan** 选
 ## 所有权与投影
 
 - `packages/adapters/grok/src/acp-transport.ts` 实现 ACP `Client.extMethod`，并在 initialize 时广告 Grok 原生交互能力。
-- `packages/adapters/grok/src/grok-question.ts` 解析选择题参数，并构造 Grok 可反序列化的回答信封。
+- `packages/adapters/grok/src/grok-questions.ts` 处理原生提问。
 - `packages/adapters/grok/src/grok-plan-review.ts` 将计划退出转换成封闭的 Host Question，并把经过验证的回答转换回 `{ outcome: "approved" | "cancelled" }`。
 - 这两类交互都不是 ACP `requestPermission`，也不会写入普通工具审批的 `answers` 参数。
 
@@ -38,7 +28,6 @@ Grok 调用 `exit_plan_mode` 时，codexhost 展示独立的 **Review plan** 选
 
 ```sh
 npx vitest run --config tests/vitest.config.js \
-  packages/adapters/grok/test/grok-question.test.ts \
   packages/adapters/grok/test/grok-plan-review.test.ts \
   packages/adapters/grok/test/grok-adapter.test.ts
 ```

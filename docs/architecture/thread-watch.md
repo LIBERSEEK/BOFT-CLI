@@ -2,7 +2,7 @@
 
 `boft thread watch` 让一个 Thread 在另一个 Thread **停下（不再运行）或等待回答问题**时收到一次通知。调用方注册后立即返回，可以继续工作或结束自己的 Turn，不需要等待或轮询。
 
-`codexhost thread send --mailbox true` 复用同一套送达：收件 Thread 忙时消息留在它的信箱，空闲后与其他待送内容合成一轮送达，见[信箱](#信箱thread-send---mailbox)。
+`boft thread send --mailbox true` 复用同一套送达：收件 Thread 忙时消息留在它的信箱，空闲后与其他待送内容合成一轮送达，见[信箱](#信箱thread-send---mailbox)。
 
 它是显式选择的能力：不调用时，Host 不会因为子任务终态或提问而主动向任何 Thread 提交输入。同一变更中的忙碌判断修正（见“实现与边界”）不依赖 watch，也作用于普通的 `thread read`、`wait`、`send`。
 
@@ -11,7 +11,7 @@
 - 只有两个 Thread：被观察的 Thread 和被通知的 Thread。与委派的父子关系无关，任意两个不同的 Thread 都可以。
 - 一次性。被观察 Thread 停下、出现待回答的问题，或 watch 到期，哪个先到就通知一次，随后 watch 消失。换了一个仍在运行的 Turn 不会通知。没有独立退订命令；主动 `thread cancel` 成功接受取消请求时，会删除被取消 Thread 上的全部 watch（含内存和存盘记录），不再投递其通知。取消失败或返回 `cancelled=false` 时保留 watch；想继续等就再注册一次。
 - 每次注册各自兑现。同一对 Thread 仍在观察中时重复注册，返回已有的 watch；该 watch 已停下、通知仍在待送达时再次注册（例如 Thread 又开始了新一轮），会新建一个 watch 观察下一次停下，旧通知照常送达，不会被替换或丢弃。
-- 通知只报告执行状态：Thread 链接和结果；终态通知在可选说明中注明观察到的 Turn，区分同一 Thread 不同轮次的停下事件。实际工作结果仍需通过 `thread read` 获取。通知不包含会话正文或摘要，也不代表工作被验收。接收方应自行 `thread read`。
+- 通知只报告执行状态：Thread 链接和结果，不注明 Turn；同一 Thread 不同轮次的结果以 `thread read` 读到的为准。通知不包含会话正文或摘要，也不代表工作被验收。接收方应自行 `thread read`。
 
 ## 通知格式
 
@@ -25,7 +25,7 @@
 
 - 链接标签使用观察期间读到的 Thread 标题；从未读到标题时使用 Thread ID。生成通知时，首个 ` · ` 后的整个后缀超过 20 个 Unicode 字符则保留前 20 个并加 `…`，短后缀及无分隔符的标题不变。该规则也适用于恢复后待投递的历史 watch，只改变通知字符串，不回写 Thread 标题或 watch 中持久化的完整标题。新委派的标题只有子任务名，见 [委派命名](delegation-titles.md)。Web 通知卡片仍优先显示目录中的当前标题，未载入目录时显示通知标签。
 - 说明只在需要时出现：`timedOut` 提示重新注册，`unreadable` 附读取错误，`notFound` 说明 Thread 已不存在，重启导致的 `interrupted` 附重启说明。
-- 链接使用 Desktop 原生的会话引用形式 `[标题](thread://<id>)`，Desktop 将其显示为会话引用标签。链接不能带 title 属性（`[标题](thread://<id> "…")`），也不能用普通的 `codex://threads/<id>`，否则 Desktop 用户消息按原文显示。`codexhost thread read` 同样接受该形式。
+- 链接使用 Desktop 原生的会话引用形式 `[标题](thread://<id>)`，Desktop 将其显示为会话引用标签。链接不能带 title 属性（`[标题](thread://<id> "…")`），也不能用普通的 `codex://threads/<id>`，否则 Desktop 用户消息按原文显示。`boft thread read` 同样接受该形式。
 - 同一份原文给模型阅读，Web 解析后显示为通知卡片（见 [独立 Web](../product/standalone-web.md)）。不符合格式的文字（包括旧格式的历史通知）按普通用户消息显示。
 
 入口：
@@ -48,11 +48,11 @@ watch 首次持久化失败时不保留内存注册，`thread watch` 返回错�
 `delegate start` 可用 `--task-file <path>` 代替 `--task`；`thread send` 可用 `--message-file <path>` 代替 `--message`。每组参数互斥，即使显式的文本参数为空也不能同时使用。文件路径相对调用方工作目录解析，`-` 表示标准输入。读取 UTF-8 原文，不转义、不展开变量或模板；仅移除一个结尾 LF 或 CRLF，保留其他换行及空白。每份输入在去除结尾换行前最多 262144 字节（256 KiB），空白内容、读取失败或超限均返回 `INVALID_ARGUMENT`，不提交消息。直接连接终端的 stdin 立即拒绝，不等待键盘输入；使用带引号的 heredoc 可避免 shell 展开：
 
 ```sh
-codexhost delegate start --harness pi --task-file - --watch true <<'EOF'
+boft delegate start --harness pi --task-file - --watch true <<'EOF'
 保留 "引号"、'单引号'、`反引号`、$变量 和换行。
 EOF
 
-codexhost thread send <thread> --message-file - --interrupt --watch true <<'EOF'
+boft thread send <thread> --message-file - --interrupt --watch true <<'EOF'
 请调整方向：保留 ${literal}，不要执行 $(shell)。
 EOF
 ```

@@ -70,14 +70,6 @@ boft stop     # 停止 BOFT CLI 的全部后台服务
 
 从 [Releases](https://github.com/LIBERSEEK/BOFT-CLI/releases) 下载对应平台的安装包；Linux 使用 `.tar.gz` 压缩包，见 [Linux 说明](../platforms/linux/linux.zh-CN.md#压缩包)。Web 端：安装后运行 `boft web`，或在本地访问 http://127.0.0.1:4400。
 
-**方式三：WinGet**（Windows x64 / ARM64）
-
-安装或升级均使用同一条命令：
-
-```powershell
-winget install --id BytePioneer-AI.CodexHost --exact
-```
-
 > Linux 支持 x64 / ARM64，详见 [Linux 说明](../platforms/linux/linux.zh-CN.md)。
 
 系统显示名称为 **BOFT CLI**；Windows 开始菜单入口为 **BOFT CLI** 和 **BOFT CLI console**，升级时会移除旧的 BOFT 快捷方式。命令仍为 `boft`，应用身份和用户数据目录保持不变。macOS 应用元数据使用 **BOFT CLI**，文件名仍为 **BOFT.app**，兼容原位更新和手动覆盖安装；Finder 中也可能显示该文件名。
@@ -91,7 +83,7 @@ winget install --id BytePioneer-AI.CodexHost --exact
 
 **BOFT CLI 启动失败，或 Codex 打开了但没有 BOFT CLI 功能**
 
-运行 `boft console`（Windows：开始菜单 →“BOFT CLI console”），打开本地控制台 `http://127.0.0.1:26339/`。可以查看上次启动失败的原因、Codex Desktop 版本、Host Runtime 日志，并在 Codex 未运行时更新。安装包正常启动时不打开控制台；启动失败时才在浏览器打开。终端启动时会输出访问地址。`codexhost console` 仍可作为兼容别名使用。
+运行 `boft console`（Windows：开始菜单 →“BOFT CLI console”），打开本地控制台 `http://127.0.0.1:4399/`。可以查看上次启动失败的原因、Codex Desktop 版本、Host Runtime 日志，并在 Codex 未运行时更新。安装包正常启动时不打开控制台；启动失败时才在浏览器打开。终端启动时会输出访问地址。`codexhost console` 仍可作为兼容别名使用。
 
 **macOS：首次打开提示「应用无法验证」**
 

@@ -1,8 +1,8 @@
 # Host 扩展架构（Desktop / Web 跨端统一）
 
-Host 扩展是可选的受信任代码，由共享 Host 统一托管，供 Codex Desktop 与 Web 使用。扩展不预装，发现和安装不执行入口；在 BOFT 设置的「Agents → 扩展市场」或 [Console 的扩展页](../operations/codexhost-console.md)启用后才会加载。Desktop 独有的侧栏增强仅在受控主窗口运行。
+codexhost 扩展是可选的受信任代码，由共享 `codexhost Host`（`host-runtime`）唯一托管。插件在整机只安装一份、配置与数据只存一份、可选的 Node 后端只在共享 Host 内运行唯一一个子进程实例；Desktop 与 Web 是两个平等的前端渲染壳，都通过 Host RPC 读取列表、变更配置、获取资产与调用后端。
 
-BOFT 设置的「Agents → 桌面集成」单独显示 Renderer Adapter 状态；使用 Agents 页的「扫描环境」按钮可刷新状态。已启用的扩展如果提供独立设置页，会显示在「关于」上方的「插件设置」分组。
+BOFT 设置的「Agents → 桌面集成」单独显示 Renderer Adapter 状态；使用 Agents 页的「重新诊断连接」按钮可刷新状态。已启用的扩展如果提供独立设置页，会显示在「关于」上方的「插件设置」分组。
 
 从 Codex Desktop 左侧导航栏的 BOFT 图标进入设置，在 **Agents → 扩展市场** 浏览目录。安装后可切换到「已安装」开启、禁用或卸载，也可从链接或 ZIP 导入。扩展页支持 Desktop 与 Web 共用 Host 管理接口；Desktop 独有注入和 Web 注入仍按 manifest 声明分别运行。
 

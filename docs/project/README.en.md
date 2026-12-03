@@ -232,8 +232,8 @@ The goal is fidelity, not merely making the conversation work. Streaming, tool s
 Requirements: official Codex Desktop, Node.js 22.19+ or 24, and Rust.
 
 ```bash
-git clone https://github.com/BytePioneer-AI/codex-host
-cd codex-host
+git clone https://github.com/LIBERSEEK/BOFT-CLI
+cd BOFT-CLI
 npm ci
 npm start
 ```

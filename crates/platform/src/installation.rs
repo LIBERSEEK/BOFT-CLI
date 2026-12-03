@@ -10,14 +10,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "windows")]
 use std::time::SystemTime;
-#[cfg(target_os = "windows")]
-use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
 use plist::Value;
-
-#[cfg(target_os = "macos")]
-mod macos_codex_cli;
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use sha2::{Digest, Sha256};
 #[cfg(target_os = "windows")]
@@ -76,9 +71,6 @@ use asar::parse_asar_package_json_version;
 
 #[cfg(target_os = "windows")]
 const WINDOWS_CODEX_PACKAGE_NAME: &str = "OpenAI.Codex";
-
-#[cfg(target_os = "windows")]
-const DESKTOP_CACHE_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
 #[cfg(target_os = "windows")]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -280,67 +272,6 @@ fn find_desktop_cli_cache(local_app_data: &Path) -> Result<Option<PathBuf>, Plat
         })
 }
 
-#[cfg(all(target_os = "windows", test))]
-fn find_matching_desktop_cli_cache(
-    local_app_data: &Path,
-    packaged_codex_cli: &Path,
-) -> Result<Option<PathBuf>, PlatformError> {
-    let expected = sha256_file(packaged_codex_cli)?;
-    let expected_size = packaged_codex_cli.metadata()?.len();
-    find_matching_desktop_cli_cache_with_digest(local_app_data, &expected, expected_size)
-}
-
-#[cfg(target_os = "windows")]
-fn find_matching_desktop_cli_cache_with_digest(
-    local_app_data: &Path,
-    expected: &str,
-    expected_size: u64,
-) -> Result<Option<PathBuf>, PlatformError> {
-    let cache_root = local_app_data.join("OpenAI/Codex/bin");
-    let canonical_cache_root = match cache_root.canonicalize() {
-        Ok(root) => root,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(PlatformError::Io(error)),
-    };
-    let mut candidates = vec![cache_root.join("codex.exe")];
-
-    if let Ok(entries) = cache_root.read_dir() {
-        for entry in entries.flatten() {
-            if entry.file_type().is_ok_and(|file_type| file_type.is_dir()) {
-                candidates.push(entry.path().join("codex.exe"));
-            }
-        }
-    }
-
-    let candidates = candidates
-        .into_iter()
-        .map(|candidate| desktop_cli_candidate(&canonical_cache_root, candidate))
-        .collect::<Result<Vec<_>, PlatformError>>()?
-        .into_iter()
-        .flatten()
-        .map(|(_, candidate)| {
-            let same_size = candidate
-                .metadata()
-                .is_ok_and(|metadata| metadata.len() == expected_size);
-            let matches_packaged = same_size
-                && sha256_file(&candidate)
-                    .ok()
-                    .is_some_and(|actual| actual == expected);
-            (candidate, matches_packaged)
-        })
-        .collect::<Vec<_>>();
-    Ok(candidates
-        .into_iter()
-        .filter(|(_, matches)| *matches)
-        .map(|(candidate, _)| candidate)
-        .max_by_key(|candidate| {
-            candidate
-                .metadata()
-                .and_then(|metadata| metadata.modified())
-                .unwrap_or(SystemTime::UNIX_EPOCH)
-        }))
-}
-
 #[cfg(target_os = "windows")]
 fn windows_codex_cli_runnable(path: &Path) -> bool {
     use std::os::windows::process::CommandExt;
@@ -465,12 +396,13 @@ fn windows_local_app_data() -> Result<PathBuf, PlatformError> {
         })
 }
 
-/// Locate the executable CLI maintained by Codex Desktop for the current
-/// installed package.
+/// Locate the executable CLI maintained by Codex Desktop without enumerating
+/// the installed AppX package.
 ///
 /// Desktop helpers can preserve `CODEX_CLI_PATH` while dropping private
-/// launcher state. The Shim therefore validates the packaged CLI and waits for
-/// its matching Desktop-managed cache copy before launching it.
+/// launcher state. This focused lookup lets the Shim recover the same
+/// Desktop-managed CLI that normal installation discovery selects, without
+/// paying the PackageManager cost on every helper invocation.
 #[cfg(target_os = "windows")]
 pub fn discover_desktop_managed_codex_cli() -> Result<PathBuf, PlatformError> {
     if let Some(root) = custom_install_root(env::var_os) {
@@ -485,104 +417,13 @@ pub fn discover_desktop_managed_codex_cli() -> Result<PathBuf, PlatformError> {
         }
         return Ok(executable);
     }
-    let details =
-        probe_package_details(env::var_os)?.map_or_else(discover_installed_windows_package, Ok)?;
-    let install_root = details.install_root.canonicalize().map_err(|error| {
-        PlatformError::NotFound(format!(
-            "Codex Desktop package '{}' is unavailable: {error}",
-            details.install_root.display()
-        ))
-    })?;
-    let packaged_codex_cli = install_root.join("app/resources/codex.exe");
-    if windows_codex_cli_runnable(&packaged_codex_cli) {
-        let packaged_codex_cli = canonical_existing_file(&packaged_codex_cli)?;
-        stage_code_mode_host(&packaged_codex_cli, &packaged_codex_cli)?;
-        return Ok(packaged_codex_cli);
+    if let Ok(installation) = discover_registered_codex_desktop() {
+        return canonical_existing_file(&installation.executable_codex_cli);
     }
-    let packaged_codex_cli_hash = sha256_file(&packaged_codex_cli)?;
-    let packaged_codex_cli_size = packaged_codex_cli.metadata()?.len();
-    let local_app_data = windows_local_app_data()?;
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        if let Some(executable) = find_matching_desktop_cli_cache_with_digest(
-            &local_app_data,
-            &packaged_codex_cli_hash,
-            packaged_codex_cli_size,
-        )? {
-            stage_code_mode_host(&packaged_codex_cli, &executable)?;
-            return Ok(executable);
-        }
-        if Instant::now() >= deadline {
-            return Err(PlatformError::NotFound(format!(
-                "no Desktop-managed Codex CLI matching the installed package was found; waited for the cache to refresh after '{}', but no matching codex.exe appeared",
-                packaged_codex_cli.display()
-            )));
-        }
-        std::thread::sleep(DESKTOP_CACHE_REFRESH_INTERVAL);
-    }
-}
-
-#[cfg(target_os = "windows")]
-const CODE_MODE_HOST_FILE: &str = "codex-code-mode-host.exe";
-
-/// Official `codex.exe` looks for `codex-code-mode-host.exe` beside the running
-/// CLI. Desktop may also resolve it beside `CODEX_CLI_PATH` (the Shim).
-///
-/// WindowsApps binaries are not runnable from a normal process, so the Shim
-/// uses the Desktop-managed cache copy of `codex.exe`. That cache often omits
-/// the host sidecar that still sits next to the packaged CLI.
-#[cfg(target_os = "windows")]
-pub(crate) fn ensure_windows_code_mode_host(
-    installation: &DesktopInstallation,
-    shim_path: &Path,
-) -> Result<(), PlatformError> {
-    stage_code_mode_host(
-        &installation.packaged_codex_cli,
-        &installation.executable_codex_cli,
-    )?;
-    stage_code_mode_host(&installation.executable_codex_cli, shim_path)
-}
-
-#[cfg(target_os = "windows")]
-fn stage_code_mode_host(
-    packaged_codex_cli: &Path,
-    executable_codex_cli: &Path,
-) -> Result<(), PlatformError> {
-    let runnable_dir = executable_codex_cli.parent().ok_or_else(|| {
-        PlatformError::Invalid("runnable Codex CLI has no parent directory".into())
-    })?;
-    let destination = runnable_dir.join(CODE_MODE_HOST_FILE);
-    if destination.is_file() {
-        return Ok(());
-    }
-    let source = find_code_mode_host_source(packaged_codex_cli, runnable_dir).ok_or_else(|| {
-        PlatformError::NotFound(format!(
-            "Codex command host '{CODE_MODE_HOST_FILE}' is missing; copy it next to '{}'",
-            executable_codex_cli.display()
-        ))
-    })?;
-    if source == destination {
-        return Ok(());
-    }
-    std::fs::copy(&source, &destination)?;
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn find_code_mode_host_source(packaged_codex_cli: &Path, runnable_dir: &Path) -> Option<PathBuf> {
-    let packaged_host = packaged_codex_cli.parent()?.join(CODE_MODE_HOST_FILE);
-    if packaged_host.is_file() {
-        return Some(packaged_host);
-    }
-    let cache_root = runnable_dir.parent()?;
-    let mut entries = cache_root.read_dir().ok()?;
-    entries.find_map(|entry| {
-        let entry = entry.ok()?;
-        if !entry.file_type().ok()?.is_dir() {
-            return None;
-        }
-        let host = entry.path().join(CODE_MODE_HOST_FILE);
-        host.is_file().then_some(host)
+    find_desktop_cli_cache(&windows_local_app_data()?)?.ok_or_else(|| {
+        PlatformError::NotFound(
+            "no runnable Codex CLI was found in the Desktop-managed cache; launch the official Desktop once to create it".into(),
+        )
     })
 }
 
@@ -590,10 +431,7 @@ fn find_code_mode_host_source(packaged_codex_cli: &Path, runnable_dir: &Path) ->
 mod desktop_managed_cli_tests {
     use std::fs;
 
-    use super::{
-        CODE_MODE_HOST_FILE, desktop_cli_candidate, find_desktop_cli_cache,
-        find_matching_desktop_cli_cache,
-    };
+    use super::{desktop_cli_candidate, find_desktop_cli_cache};
 
     #[test]
     fn focused_cli_discovery_uses_only_the_desktop_managed_cache() {
@@ -643,114 +481,6 @@ mod desktop_managed_cli_tests {
         assert!(candidate.is_none());
 
         fs::remove_dir_all(root).expect("remove containment fixture");
-    }
-
-    #[test]
-    fn matching_cli_discovery_ignores_a_newer_stale_cache_entry() {
-        let root = crate::temporary_directory("desktop-managed-cli-match");
-        let packaged = root.join("package/resources/codex.exe");
-        let cache = root.join("OpenAI/Codex/bin");
-        let stale = cache.join("old-build/codex.exe");
-        let current = cache.join("new-build/codex.exe");
-        fs::create_dir_all(packaged.parent().expect("packaged parent")).expect("create package");
-        fs::create_dir_all(stale.parent().expect("stale parent")).expect("create stale cache");
-        fs::create_dir_all(current.parent().expect("current parent"))
-            .expect("create current cache");
-        fs::write(&packaged, b"current codex").expect("write packaged CLI");
-        fs::write(&stale, b"stale codex!").expect("write stale CLI");
-        fs::write(&current, b"current codex").expect("write current CLI");
-        fs::write(
-            stale
-                .parent()
-                .expect("stale parent")
-                .join(CODE_MODE_HOST_FILE),
-            b"host",
-        )
-        .expect("write stale code-mode host");
-        fs::write(
-            current
-                .parent()
-                .expect("current parent")
-                .join(CODE_MODE_HOST_FILE),
-            b"host",
-        )
-        .expect("write code-mode host");
-
-        let discovered = find_matching_desktop_cli_cache(&root, &packaged)
-            .expect("search matching CLI cache")
-            .expect("find matching CLI cache");
-        assert_eq!(discovered, current.canonicalize().expect("current CLI"));
-
-        fs::remove_dir_all(root).expect("remove matching CLI fixture");
-    }
-
-    #[test]
-    fn stages_code_mode_host_beside_the_runnable_cli_when_the_cache_omits_it() {
-        let root = crate::temporary_directory("code-mode-host-stage");
-        let packaged = root.join("package/resources/codex.exe");
-        let cached = root.join("OpenAI/Codex/bin/cache-build/codex.exe");
-        fs::create_dir_all(packaged.parent().expect("packaged parent")).expect("create package");
-        fs::create_dir_all(cached.parent().expect("cache parent")).expect("create cache");
-        fs::write(&packaged, b"packaged").expect("write packaged CLI");
-        fs::write(&cached, b"cached").expect("write cached CLI");
-        let host = packaged
-            .parent()
-            .expect("packaged parent")
-            .join("codex-code-mode-host.exe");
-        fs::write(&host, b"host").expect("write packaged host");
-
-        super::stage_code_mode_host(&packaged, &cached).expect("stage host");
-
-        let staged = cached
-            .parent()
-            .expect("cache parent")
-            .join("codex-code-mode-host.exe");
-        assert_eq!(fs::read(&staged).expect("read staged host"), b"host");
-
-        super::stage_code_mode_host(&packaged, &cached).expect("idempotent stage");
-        assert_eq!(fs::read(&staged).expect("read staged host"), b"host");
-
-        fs::remove_dir_all(root).expect("remove host stage fixture");
-    }
-
-    #[test]
-    fn reports_a_missing_packaged_code_mode_host() {
-        let root = crate::temporary_directory("code-mode-host-missing");
-        let packaged = root.join("package/resources/codex.exe");
-        let cached = root.join("OpenAI/Codex/bin/cache-build/codex.exe");
-        fs::create_dir_all(packaged.parent().expect("packaged parent")).expect("create package");
-        fs::create_dir_all(cached.parent().expect("cache parent")).expect("create cache");
-        fs::write(&packaged, b"packaged").expect("write packaged CLI");
-        fs::write(&cached, b"cached").expect("write cached CLI");
-
-        let error =
-            super::stage_code_mode_host(&packaged, &cached).expect_err("missing packaged host");
-        assert!(error.to_string().contains("codex-code-mode-host.exe"));
-
-        fs::remove_dir_all(root).expect("remove missing host fixture");
-    }
-
-    #[test]
-    fn stages_code_mode_host_from_a_sibling_desktop_cache() {
-        let root = crate::temporary_directory("code-mode-host-sibling-cache");
-        let packaged = root.join("package/resources/codex.exe");
-        let cached = root.join("OpenAI/Codex/bin/new-build/codex.exe");
-        let older = root.join("OpenAI/Codex/bin/old-build");
-        fs::create_dir_all(packaged.parent().expect("packaged parent")).expect("create package");
-        fs::create_dir_all(cached.parent().expect("cache parent")).expect("create cache");
-        fs::create_dir_all(&older).expect("create older cache");
-        fs::write(&packaged, b"packaged").expect("write packaged CLI");
-        fs::write(&cached, b"cached").expect("write cached CLI");
-        fs::write(older.join("codex-code-mode-host.exe"), b"older-host").expect("write older host");
-
-        super::stage_code_mode_host(&packaged, &cached).expect("stage host from sibling cache");
-        let staged = cached
-            .parent()
-            .expect("cache parent")
-            .join("codex-code-mode-host.exe");
-        assert_eq!(fs::read(&staged).expect("read staged host"), b"older-host");
-
-        fs::remove_dir_all(root).expect("remove sibling cache fixture");
     }
 }
 
@@ -1412,7 +1142,15 @@ fn inspect_bundle(bundle: &Path) -> Result<DesktopInstallation, PlatformError> {
         &bundle.join("Contents/MacOS").join(executable_name),
         "Desktop executable",
     )?;
-    let packaged_codex_cli = macos_codex_cli::resolve_packaged_codex_cli(&bundle)?;
+    // Desktop 26.924+ packages the CLI in its own app bundle and only launches
+    // that copy; older builds ship the flat legacy CLI.
+    let mut cli_path =
+        bundle.join("Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
+    if matches!(cli_path.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    {
+        cli_path = bundle.join("Contents/Resources/codex");
+    }
+    let packaged_codex_cli = canonical_macho_executable(&cli_path, "Codex CLI")?;
     if !desktop_executable.starts_with(&bundle) || !packaged_codex_cli.starts_with(&bundle) {
         return Err(PlatformError::Invalid(format!(
             "App bundle '{}' resolves an executable outside the bundle",

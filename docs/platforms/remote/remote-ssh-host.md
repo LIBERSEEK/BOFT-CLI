@@ -23,7 +23,7 @@ To run Harnesses installed in WSL, keep the Desktop setting on **Windows** and c
 
 Log in to the remote computer once through SSH from your local terminal and confirm its identity. The page uses your existing SSH key or alias and does not show a password prompt.
 
-The remote computer needs Node.js, npm and Codex CLI, with permission for your user to install npm packages. Use Node.js 22.19 or later in the 22.x series, or Node.js 24.x. Installation loads your interactive login shell, including configured version managers such as nvm. Existing installations prefer the executable Node.js path recorded by BOFT CLI; an unsupported recorded version must be updated before maintenance. On a remote Mac, keep the desktop user logged in when using Claude Code.
+The remote computer needs Node.js, npm and Codex CLI, with permission for your user to install npm packages. Use Node.js 22.19 or later, except 23.x. Installation loads your interactive login shell, including configured version managers such as nvm. Existing installations prefer the executable Node.js path recorded by BOFT CLI; an unsupported recorded version must be updated before maintenance. On a remote Mac, keep the desktop user logged in when using Claude Code.
 
 ## Step 2: Add an SSH connection
 
@@ -133,7 +133,7 @@ Then reconnect to that computer from your local machine.
 From the repository root, run:
 
 ```bash
-npm start 0.7.8
+npm start 0.12.0
 ```
 
 This sets the source runtime version for the whole launch: Host status, the console and update-check version reporting share this value. Remote installation and updates use that same version through the normal version policy. The remote npm package must already be published; this command does not upload local changes. Without a version argument, the source version remains `<workspace-version>-dev` and npm installation stays disabled. The override does not change version files or turn the source checkout into an installed distribution with self-update resources.

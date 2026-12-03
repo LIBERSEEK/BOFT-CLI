@@ -18,7 +18,6 @@ use codexhost_platform::{
 };
 
 mod desktop_invocation;
-mod invocation_diagnostics;
 mod local_runtime_lease;
 mod process_identity;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -35,8 +34,6 @@ pub const HOST_RUNTIME_PATH_ENV: &str = "CODEXHOST_HOST_RUNTIME_PATH";
 pub const REMOTE_SSH_MANAGED_ENV: &str = "CODEXHOST_REMOTE_SSH_MANAGED";
 const DATA_DIRECTORY_ENV: &str = "CODEXHOST_DATA_DIR";
 const LAUNCHER_PID_ENV: &str = "CODEXHOST_LAUNCHER_PID";
-#[cfg(target_os = "windows")]
-const LOCAL_APP_DATA_ENV: &str = "LOCALAPPDATA";
 const REMOTE_LISTENER_CHILD_ENV: &str = "CODEXHOST_REMOTE_LISTENER_CHILD";
 const INTERNAL_ORIGINATOR_OVERRIDE_ENV: &str = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
 const DESKTOP_ORIGINATOR: &str = "Codex Desktop";
@@ -58,28 +55,6 @@ fn has_app_server_multi_values(arguments: &[OsString], index: usize, count: usiz
     arguments
         .get(index + 1..=index + count)
         .is_some_and(|values| values.iter().all(|value| !value.is_empty()))
-}
-
-#[cfg(target_os = "windows")]
-fn is_desktop_managed_cache_path(path: &Path) -> bool {
-    let Some(local_app_data) = env::var_os(LOCAL_APP_DATA_ENV) else {
-        return false;
-    };
-    let cache_root = PathBuf::from(local_app_data).join("OpenAI/Codex/bin");
-    let normalize = |value: &Path| {
-        let normalized = value
-            .to_string_lossy()
-            .replace('\\', "/")
-            .to_ascii_lowercase();
-        normalized
-            .strip_prefix("//?/")
-            .unwrap_or(&normalized)
-            .trim_end_matches('/')
-            .to_owned()
-    };
-    let path = normalize(path);
-    let cache_root = normalize(&cache_root);
-    path.starts_with(&(cache_root + "/"))
 }
 
 /// Optional lifecycle hooks for diagnostics around the byte-transparent proxy core.
@@ -903,11 +878,9 @@ fn child_command(
 /// Desktop helpers that persist only the standard `CODEX_CLI_PATH`
 /// override.
 ///
-/// The launcher-provided path remains authoritative except for a Windows path
-/// in Desktop's cache, which is revalidated against the current AppX package.
-/// Discovery requires the exact self override, except for Desktop node_repl's
-/// top-level `sandbox` call: it resolves the executable before clearing both
-/// CLI overrides from the child.
+/// The launcher-provided path remains authoritative. Discovery requires the
+/// exact self override, except for Desktop node_repl's top-level `sandbox` call:
+/// it resolves the executable before clearing both CLI overrides from the child.
 fn resolve_stock_codex_path(
     current_executable: &Path,
     arguments: &[OsString],
@@ -915,27 +888,7 @@ fn resolve_stock_codex_path(
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = arguments;
     let stock_codex_path = match env::var_os(STOCK_CODEX_PATH_ENV) {
-        Some(configured) => {
-            #[cfg(target_os = "windows")]
-            if env::var_os(LAUNCHER_PID_ENV).is_some()
-                && is_desktop_managed_cache_path(Path::new(&configured))
-            {
-                // The Launcher discovers the cache before Desktop has copied a new
-                // AppX build. Re-resolve here so the first Shim process cannot
-                // inherit the previous build's codex.exe.
-                discover_desktop_managed_codex_cli().map_err(|error| {
-                    format!(
-                        "{STOCK_CODEX_PATH_ENV} points at a stale Desktop CLI and the current package CLI could not be discovered: {error}"
-                    )
-                })?
-            } else {
-                PathBuf::from(configured)
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                PathBuf::from(configured)
-            }
-        }
+        Some(configured) => PathBuf::from(configured),
         None => {
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             return Err(format!("{STOCK_CODEX_PATH_ENV} is required").into());
@@ -1003,12 +956,6 @@ pub fn run_proxy_with_observer(
         && host_runtime_paths_are_configured()
         && !is_managed_remote_listener(arguments)
         && env::var_os(DATA_DIRECTORY_ENV).is_some();
-    invocation_diagnostics::trace_invocation(
-        arguments,
-        desktop_helper,
-        &stock_codex_path,
-        local_host_runtime,
-    );
     let mut local_runtime_lease = None;
     if local_host_runtime {
         let data_directory = PathBuf::from(
@@ -1051,11 +998,6 @@ pub fn run_proxy_with_observer(
         .stderr(Stdio::piped());
     let mut child = spawn_supervised(&mut command)?;
     let child_id = child.id();
-    if local_host_runtime
-        && env::var_os("CODEXHOST_STARTUP_TRACE").as_deref() == Some(OsStr::new("1"))
-    {
-        eprintln!("[codexhost startup] shim: Host Runtime child spawned pid={child_id}");
-    }
     if let Some(lease) = &mut local_runtime_lease
         && let Err(error) = lease.set_child_process_id(child_id)
         && !child_exited_during_startup(&mut child)

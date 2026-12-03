@@ -36,11 +36,11 @@ type: warning
 
 ## 与会话 Web 的区别
 
-Console 是仅本机访问的诊断和管理网页，默认端口 `4399`，可由 `codexhost console` 打开。总览的“打开 Web”和“远程访问”按钮通过同一安装的 Launcher `web` 命令确保服务运行，并在默认浏览器打开登录链接，不依赖 Desktop；“远程访问”附带 `--connect-devices`，直接定位到 Web 的连接设备设置页。`codexhost web` 打开的是独立会话 Web，首次默认监听 `127.0.0.1:4400`，需要访问令牌，可用于手机连接；Host 和 Web 脱离终端运行，关闭页面不停止服务。无 Desktop 时 `codexhost` 改为打开会话 Web，不把 Console 当作聊天界面。命令和安装包路径见[独立 Web 应用](../product/standalone-web.md#安装版后台-web)。
+Console 是仅本机访问的诊断和管理网页，默认端口 `4399`，可由 `boft console` 打开。总览的“打开 Web”和“远程访问”按钮通过同一安装的 Launcher `web` 命令确保服务运行，并在默认浏览器打开登录链接，不依赖 Desktop；“远程访问”附带 `--connect-devices`，直接定位到 Web 的连接设备设置页。`boft web` 打开的是独立会话 Web，首次默认监听 `127.0.0.1:4400`，需要访问令牌，可用于手机连接；Host 和 Web 脱离终端运行，关闭页面不停止服务。无 Desktop 时 `codexhost` 改为打开会话 Web，不把 Console 当作聊天界面。命令和安装包路径见[独立 Web 应用](../product/standalone-web.md#安装版后台-web)。
 
 如果控制台已启动但默认浏览器打不开，错误提示会给出实际的本机地址，可复制到浏览器手动打开。
 
-`codexhost status` 只读查看后台 Host/Web 的状态、版本、Web 地址及自启状态；`codexhost stop` 依次停止原生桌面壳（`codexhost-shell`）、托管 GUI、Web、Host、远程服务、Broker 和 Console，报告被中断的任务数，会话数据保留。桌面默认启动形态由 `$CODEXHOST_DATA_DIR/launch-preferences-v1.json` 记录，也可通过 `boft app [--onboarding]` 或 `boft launch-prefs get|set` 直接拉起原生桌面壳或调整默认启动方式。自启项用 `codexhost autostart on|off|status` 管理，停止服务不关闭自启，也不撤销 Tailscale Serve。
+`boft status` 只读查看后台 Host/Web 的状态、版本、Web 地址及自启状态；`boft stop` 依次停止原生桌面壳（`codexhost-shell`）、托管 GUI、Web、Host、远程服务、Broker 和 Console，报告被中断的任务数，会话数据保留。桌面默认启动形态由 `$CODEXHOST_DATA_DIR/launch-preferences-v1.json` 记录，也可通过 `boft app [--onboarding]` 或 `boft launch-prefs get|set` 直接拉起原生桌面壳或调整默认启动方式。自启项用 `boft autostart on|off|status` 管理，停止服务不关闭自启，也不撤销 Tailscale Serve。
 
 ## 打开方式
 
@@ -48,8 +48,8 @@ Console 是仅本机访问的诊断和管理网页，默认端口 `4399`，可�
 
 | 启动方式                                                    | 行为                                                                                                                                                                                                                                       |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 安装包（macOS 打开应用、Windows 开始菜单）                  | 正常启动时在后台准备控制台而不自动弹出浏览器页签；仅在启动失败或注入持续失败时打开总览救援页，仍可通过托盘菜单或 `codexhost console` 按需打开                                                                                              |
-| 终端（npm 的 `codexhost`、`codexhost launch`、`npm start`） | 不打开浏览器；成功和失败都输出 `codexhost console: http://127.0.0.1:4399/`，Web 就绪时另输出 `codexhost web: <登录链接>`，与 `codexhost web` 的登录链接一致。`CODEXHOST_WEB_SERVICE=0` 或 Web 未就绪时省略 Web 行，不改变 Desktop 启动结果 |
+| 安装包（macOS 打开应用、Windows 开始菜单）                  | 正常启动时在后台准备控制台而不自动弹出浏览器页签；仅在启动失败或注入持续失败时打开总览救援页，仍可通过托盘菜单或 `boft console` 按需打开                                                                                              |
+| 终端（npm 的 `codexhost`、`boft launch`、`npm start`） | 不打开浏览器；成功和失败都输出 `boft console: http://127.0.0.1:4399/`，Web 就绪时另输出 `boft web: <登录链接>`，与 `boft web` 的登录链接一致。`CODEXHOST_WEB_SERVICE=0` 或 Web 未就绪时省略 Web 行，不改变 Desktop 启动结果 |
 
 控制台在校验 Shim、Host Runtime、Desktop Controller 和 Renderer 等 Codex 启动资源之前启动；这些文件缺失时，仍能提供故障恢复入口。npm 包装脚本将这部分校验交给 Launcher，不提前拦截。Launcher、Node 和控制台自身文件仍须可用，端口占用等控制台自身故障不保证能打开网页；命令参数解析失败也不进入启动流程。
 
@@ -61,8 +61,8 @@ Launcher 在打开控制台之前先写入 `starting` 启动记录（`finishedAt
 
 | 方式                | 说明                                                                                     |
 | ------------------- | ---------------------------------------------------------------------------------------- |
-| `codexhost console` | 安装包与 npm 均可用                                                                      |
-| Windows 开始菜单    | “codexhost console” 快捷方式                                                             |
+| `boft console` | 安装包与 npm 均可用                                                                      |
+| Windows 开始菜单    | “boft console” 快捷方式                                                             |
 | Codex 设置页        | “关于”页的“打开控制台”，通过本地 Host 的 `codexhost/console/open` 打开；远程 Host 不支持 |
 
 地址为 `http://127.0.0.1:4399/`。命令只复用安装、构建版本和数据目录均一致的控制台；若端口上的控制台属于另一份安装（例如 npm 与安装包并存），或使用不同的 `CODEXHOST_DATA_DIR`，先让旧实例退出再以当前配置启动。控制台不需要登录，直接访问即可。
@@ -79,7 +79,7 @@ Desktop 使用 `CODEXHOST_DATA_DIR`，默认 `~/.codexhost`。Web 使用 `--ch-d
 
 ## 卸载
 
-Windows 卸载程序在删除安装文件前调用安装内的 `codexhost stop`、`codexhost autostart off`，完成页提醒 Serve 配置保留；覆盖安装仅走安装准备逻辑，不执行这些卸载动作，也不删除自启项。macOS 和 npm 用户移除应用或执行 `npm uninstall -g @codexhost/cli` 前须自行运行这两个命令。若不再使用 Serve，按[远程访问的卸载说明](../product/web-remote-access.md#卸载前清理)检查并只移除对应 HTTPS 根路径。回退旧版前也应先停止后台服务并关闭自启。
+Windows 卸载程序在删除安装文件前调用安装内的 `boft stop`、`boft autostart off`，完成页提醒 Serve 配置保留；覆盖安装仅走安装准备逻辑，不执行这些卸载动作，也不删除自启项。macOS 和 npm 用户移除应用或执行 `npm uninstall -g @codexhost/cli` 前须自行运行这两个命令。若不再使用 Serve，按[远程访问的卸载说明](../product/web-remote-access.md#卸载前清理)检查并只移除对应 HTTPS 根路径。回退旧版前也应先停止后台服务并关闭自启。
 
 ## 端口
 

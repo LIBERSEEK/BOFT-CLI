@@ -38,13 +38,15 @@ function boolean(value: unknown): boolean | undefined {
 }
 
 export function codexApiUsageUrl(baseUrl: string): string {
-  const trimmed = baseUrl.trim().replace(/\/+$/u, "");
-  if (!trimmed) throw new Error("Codex API usage base URL is empty");
-  const withPath = /\/v1$/iu.test(trimmed) ? `${trimmed}/usage` : `${trimmed}/v1/usage`;
-  const parsed = new URL(withPath);
+  const parsed = new URL(baseUrl);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error("Codex API usage URL must be http or https");
   }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error("Codex API usage base URL must be an uncredentialed endpoint");
+  }
+  const basePath = parsed.pathname.replace(/\/+$/u, "");
+  parsed.pathname = /\/v1$/iu.test(basePath) ? `${basePath}/usage` : `${basePath}/v1/usage`;
   return parsed.toString();
 }
 

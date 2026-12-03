@@ -128,10 +128,10 @@ fn permission_response(page: &Page, kind: PermissionKind) -> PermissionResponse 
 }
 
 fn navigate(app: &AppHandle, url: Url) {
-    if let Some(window) = app.get_webview_window(MAIN) {
-        if window.navigate(url).is_err() {
-            eprintln!("BOFT CLI: could not navigate the desktop window");
-        }
+    if let Some(window) = app.get_webview_window(MAIN)
+        && window.navigate(url).is_err()
+    {
+        eprintln!("BOFT CLI: could not navigate the desktop window");
     }
 }
 
@@ -1175,12 +1175,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     unsafe { codexhost_install_file_drop(webview.inner(), path.as_ptr()) };
                 });
                 if install.is_err() {
-                    eprintln!("BOFT CLI: could not enable macOS file drop staging");
+                    eprintln!("CodexHost: could not enable macOS file drop staging");
                 }
             }
             let initial_scale = app.state::<Shell>().zoom.lock().unwrap().scale();
             if let Err(error) = window.set_zoom(initial_scale) {
-                eprintln!("BOFT CLI: could not apply initial desktop shell zoom: {error}");
+                eprintln!("CodexHost: could not apply initial desktop shell zoom: {error}");
             }
             notifications::ensure_windows_aumid();
             notifications::install_action_handler(&app_handle);

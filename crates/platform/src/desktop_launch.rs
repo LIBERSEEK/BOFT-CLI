@@ -577,7 +577,6 @@ pub fn launch_desktop_with_removed_environment(
             "Windows packaged Desktop requires AppX activation",
         ));
     }
-    super::installation::ensure_windows_code_mode_host(installation, shim_path)?;
     let DesktopIdentity::WindowsPackage {
         appx_activation, ..
     } = &installation.identity

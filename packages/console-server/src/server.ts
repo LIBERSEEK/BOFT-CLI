@@ -24,7 +24,7 @@ import {
   type ConsoleInstallation,
   type InspectDocument,
 } from "./installation.js";
-import { buildDiagnosticReport, serializeDiagnosticReport } from "./diagnostic-report.js";
+import { buildDiagnosticReport, issueUrl, serializeDiagnosticReport } from "./diagnostic-report.js";
 import { ConsoleHarnessError, type ConsoleHarnesses } from "./harnesses.js";
 import { extensionsRoute, isExtensionUploadRoute } from "./extensions.js";
 import { HostUnavailableError, type ConsoleHostClient } from "./host-client.js";
@@ -36,8 +36,6 @@ import { webConnectionRequest, WEB_CONNECTION_METHODS } from "./web-client.js";
 
 const execFileAsync = promisify(execFile);
 export const CONSOLE_SERVICE = "codexhost-console";
-/** Overview “提交 Issue” opens the issues list. */
-const ISSUE_LIST_URL = "https://github.com/LIBERSEEK/BOFT-CLI/issues";
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_EXTENSION_INSTALL_BODY_BYTES =
   4 * Math.ceil(HOST_EXTENSION_ZIP_MAX_BYTES / 3) + MAX_BODY_BYTES;
@@ -230,6 +228,8 @@ export function startConsoleServer(options: ConsoleServerOptions): Promise<Runni
   async function overview(): Promise<unknown> {
     const collected = await collect();
     const { inspectDocument, startup, controller, summary } = collected;
+    // A plain link opens reliably; a window opened after a request can be blocked.
+    const reportIssueUrl = issueUrl(await diagnosticReport(collected, false));
     return {
       console: {
         version: options.version,
@@ -240,7 +240,7 @@ export function startConsoleServer(options: ConsoleServerOptions): Promise<Runni
       controller,
       launchAvailable: launchCommand(options.installation, environment) !== null,
       summary,
-      issueUrl: ISSUE_LIST_URL,
+      issueUrl: reportIssueUrl,
       hostAvailable: await options.host.available(),
     };
   }

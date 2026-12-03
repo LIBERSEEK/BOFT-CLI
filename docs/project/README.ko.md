@@ -90,14 +90,6 @@ xattr -d com.apple.quarantine /Applications/BOFT.app
 
 그런 다음 앱을 다시 여세요.
 
-**방법 3: WinGet** (Windows x64 / ARM64)
-
-설치와 업그레이드에 같은 명령을 사용합니다:
-
-```powershell
-winget install --id BytePioneer-AI.CodexHost --exact
-```
-
 > Linux는 x64 / ARM64를 지원합니다. 자세한 내용은 [Linux 안내](../platforms/linux/linux.md)를 참고하세요.
 
 **업그레이드와 중지**: `boft update`로 업그레이드하고, `boft stop`으로 모든 백그라운드 서비스를 중지합니다. npm으로 덮어써 설치하기 전에는 먼저 `boft stop`을 실행하세요.
@@ -107,7 +99,7 @@ winget install --id BytePioneer-AI.CodexHost --exact
 
 **BOFT CLI가 시작되지 않거나, Codex는 열렸지만 BOFT CLI 기능이 보이지 않는 경우**
 
-`boft console`(Windows: 시작 메뉴 → "BOFT CLI console")을 실행하면 로컬 콘솔 `http://127.0.0.1:26339/`이 열립니다. 마지막 시작 실패 원인, Codex Desktop 버전, Host Runtime 로그를 확인할 수 있고, Codex가 실행 중이 아닐 때 BOFT CLI를 업데이트할 수 있습니다. 설치 패키지로 정상 실행하면 콘솔을 열지 않으며, 시작에 실패할 때만 브라우저에서 엽니다. 터미널에서 실행하면 주소가 출력됩니다.
+`boft console`(Windows: 시작 메뉴 → "BOFT CLI console")을 실행하면 로컬 콘솔 `http://127.0.0.1:4399/`이 열립니다. 마지막 시작 실패 원인, Codex Desktop 버전, Host Runtime 로그를 확인할 수 있고, Codex가 실행 중이 아닐 때 BOFT CLI를 업데이트할 수 있습니다. 설치 패키지로 정상 실행하면 콘솔을 열지 않으며, 시작에 실패할 때만 브라우저에서 엽니다. 터미널에서 실행하면 주소가 출력됩니다.
 
 **Windows** - 휴대용/압축 해제 Codex Desktop
 

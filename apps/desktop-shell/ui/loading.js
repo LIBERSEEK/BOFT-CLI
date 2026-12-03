@@ -471,15 +471,4 @@
 
   render();
   pollState();
-
-  var loadingDitherCv = document.getElementById("loading-dither-orbit");
-  if (
-    loadingDitherCv &&
-    window.CodexHostDitherFX &&
-    typeof window.CodexHostDitherFX.startLoadingOrbitalDither === "function"
-  ) {
-    window.CodexHostDitherFX.startLoadingOrbitalDither(loadingDitherCv, function () {
-      return state.status;
-    });
-  }
 })();

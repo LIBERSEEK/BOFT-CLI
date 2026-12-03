@@ -29,7 +29,10 @@ import {
   resolveRendererSettingsLocale,
   rendererSettingsMessages,
 } from "../settings/localization.js";
-import { createDefaultRendererSettingsPages } from "../settings/pages.js";
+import {
+  CODEXHOST_GITHUB_REPOSITORY_URL,
+  createDefaultRendererSettingsPages,
+} from "../settings/pages.js";
 import settingsCss from "../settings/shell.css";
 import tailwindCss from "../settings/tailwind.css";
 
@@ -218,6 +221,21 @@ export function startConsoleApp(document: Document): void {
       navigation.append(item);
     }
   }
+
+  navigation.append(
+    h(
+      document,
+      "a",
+      {
+        className: "settings-nav-button settings-nav-star-link",
+        href: CODEXHOST_GITHUB_REPOSITORY_URL,
+        target: "_blank",
+        rel: "noopener noreferrer",
+      },
+      createRendererSettingsIcon("github", 17),
+      h(document, "span", {}, messages.starOnGitHub),
+    ),
+  );
 
   const brand = h(
     document,

@@ -4387,7 +4387,7 @@ describe("Renderer Updates page", () => {
       runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
     });
 
-    expect(visibleText(content)).not.toContain("BOFT CLI 控制台独立于 Codex Desktop 运行");
+    expect(visibleText(content)).toContain("BOFT CLI 控制台独立于 Codex Desktop 运行");
     const intro = elementWithClass(content, "settings-about-panel");
     const button = descendants(intro).find(
       (element) => element.tagName === "button" && element.textContent === "打开控制台",

@@ -217,22 +217,14 @@ it(
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     unsubscribe();
-    // The bridge process can exit before the Host handles the socket close.
-    // Each read gives the Host a chance to replace the backend once it is idle.
-    const untilRetired = Date.now() + 10_000;
-    for (;;) {
-      const afterExit = await web.snapshot(id);
-      assert.match(JSON.stringify(afterExit), /native turn survived Desktop exit/u);
-      const access = (await readNativeCalls())
+    const afterExit = await web.snapshot(id);
+    assert.match(JSON.stringify(afterExit), /native turn survived Desktop exit/u);
+    assert.deepEqual(
+      (await readNativeCalls())
         .filter((entry) => entry.type === "startup")
-        .map((entry) => entry.browserAccess);
-      if (access.length > 1) {
-        assert.deepEqual(access, [true, false]);
-        break;
-      }
-      assert.ok(Date.now() < untilRetired, "idle backend retained Desktop browser access");
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+        .map((entry) => entry.browserAccess),
+      [true, false],
+    );
     let observer: Awaited<ReturnType<typeof openClient>> | undefined;
     if (process.platform === "win32") {
       const descriptor = path.join(env.LOCALAPPDATA, "codexhost", "remote-control-bridge-v1.json");

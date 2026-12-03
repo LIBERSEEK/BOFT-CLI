@@ -83,7 +83,17 @@ pub(crate) fn classify_desktop_caller(
 fn macos_desktop_installation(
     stock_codex_path: &std::path::Path,
 ) -> Option<codexhost_platform::DesktopInstallation> {
-    desktop_installation_for_cli(stock_codex_path)
+    use codexhost_platform::discover_codex_desktop_from_root;
+
+    // Find the validated Desktop among the CLI's enclosing app bundles; newer
+    // layouts nest the CLI in its own app.
+    stock_codex_path
+        .ancestors()
+        .filter(|path| path.extension().is_some_and(|extension| extension == "app"))
+        .find_map(|bundle| {
+            let installation = discover_codex_desktop_from_root(bundle).ok()?;
+            (installation.executable_codex_cli == stock_codex_path).then_some(installation)
+        })
 }
 
 /// The Desktop local app-server's stdio builder adds the codex-app-tools override
@@ -194,34 +204,6 @@ fn classify_macos_caller(
         child = parent;
     }
     fallback
-}
-
-#[cfg(target_os = "macos")]
-fn desktop_installation_for_cli(
-    stock_codex_path: &std::path::Path,
-) -> Option<codexhost_platform::DesktopInstallation> {
-    use codexhost_platform::discover_codex_desktop_from_root;
-
-    let mut cursor = stock_codex_path.parent()?;
-    // Legacy CLI: Contents/Resources/codex. Packaged CLI adds CodexCLI.app,
-    // codex-cli, and Resources between the Mach-O and the Desktop bundle.
-    for _ in 0..12 {
-        if cursor
-            .extension()
-            .is_some_and(|extension| extension == "app")
-            && let Ok(installation) = discover_codex_desktop_from_root(cursor)
-        {
-            return same_cli(&installation.executable_codex_cli, stock_codex_path)
-                .then_some(installation);
-        }
-        cursor = cursor.parent()?;
-    }
-    None
-}
-
-#[cfg(target_os = "macos")]
-fn same_cli(installed: &std::path::Path, stock: &std::path::Path) -> bool {
-    installed == stock || std::fs::canonicalize(stock).ok().as_deref() == Some(installed)
 }
 
 #[cfg(any(target_os = "windows", test))]

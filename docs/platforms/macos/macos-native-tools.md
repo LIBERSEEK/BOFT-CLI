@@ -95,14 +95,14 @@ Three independent macOS helper paths need different handling.
   forwarded unchanged so the official CLI, not the Shim, enforces the sandbox.
 - Native Computer Use inherits the managed Desktop's full environment. Desktop
   launched via LaunchServices is reparented to `launchd`, so Windows-style ancestry
-  to the Launcher cannot identify these helpers. On macOS Launcher environment
-  metadata marks a managed Desktop tree: the Launcher may exit, or its
+  to the Launcher cannot identify these helpers. On macOS the Launcher
+  environment only marks a managed Desktop tree: the Launcher may exit, or its
   PID may be reused, while that Desktop keeps spawning helpers. The Shim walks a
   bounded, start-time-checked ancestry to the exact Desktop executable in the
-  validated bundle that owns the resolved official CLI. A direct Desktop child
-  retains Host routing; only a deeper descendant uses the stock CLI with
-  `CODEXHOST_*` bootstrap state removed. Without Launcher metadata or a
-  validated Desktop ancestor, explicit Host/SSH routing is unchanged.
+  resolved official CLI's validated bundle. A direct Desktop child retains Host
+  routing; only a deeper descendant uses the stock CLI with `CODEXHOST_*`
+  bootstrap state removed. Without Launcher metadata or a validated Desktop
+  ancestor, explicit Host/SSH routing is unchanged.
 - Only Desktop's main app-server may own the local Host Runtime. When the Shim's
   parent is positively not the validated Desktop executable and the Mapping
   Store lock names a live Host Runtime, or another live Desktop owns the local

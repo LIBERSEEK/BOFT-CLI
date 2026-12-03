@@ -1,6 +1,6 @@
 # Harness 插件化架构与行为保持迁移方案
 
-> 状态：目标架构提案；17 个预装 Harness 已统一动态加载并分离打包，Cordis 生命周期与目标 Host 驱动的 Renderer 目录已接入；周边专属功能及完整原生验收尚未完成。本文接口示例不应视为当前仓库 API；已实现范围、使用契约和剩余限制见[插件运行时实现说明](harness-plugin-runtime.md)。
+> 状态：目标架构提案；20 个预装 Harness 已统一动态加载并分离打包，Cordis 生命周期与目标 Host 驱动的 Renderer 目录已接入；周边专属功能及完整原生验收尚未完成。本文接口示例不应视为当前仓库 API；已实现范围、使用契约和剩余限制见[插件运行时实现说明](harness-plugin-runtime.md)。
 >
 > 分析基线：提交 `d2fc9391f5de076394e1b99970bb1bb2f137e5be` 的源码、相关测试断言和修改历史。分析未运行原生 Harness 或回归测试，不构成运行时兼容性证明。实施前须重新核对源码与基线差异。
 
@@ -100,7 +100,7 @@ Codex Desktop 协议、官方 app-server、Renderer 兼容绑定仍是 codexhost
 
 **Credits：**基线中 Host 结构探测的 `credits()` / `refreshCredits()` 已正式纳入 Adapter 契约，Renderer 按 Host 返回的 `accountCreditsSupported` 等待额度，不再维护 Harness 名单。主窗口与附加窗口携带周期和 scope，客户端不从英文产品名恢复语义。历史 Account/Billing Source 归属及其他远程可选能力仍须后续处理，见[当前展示与额度契约](harness-plugin-runtime.md#插件拥有的展示元数据)。
 
-**本地化：**权限与命令的可选 `localizations`、安装更新的可选 `notice` 由插件提供，公共客户端选择语言和回退原文；`atCreate` 提示使用通用文案。BOFT Desktop 对未提供本地化元数据的旧目录保留权限文案和 `/compact` 的显示翻译。独立 Web UI 仍需在其展示入口消费同一公共函数，不能把目录加载视为全部客户端适配完成。
+**本地化：**权限与命令的可选 `localizations`、安装更新的可选 `notice` 由插件提供，公共客户端只选择语言和回退原文；`atCreate` 提示已改为通用文案。基线中的 Renderer 专属翻译映射已移除。独立 Web UI 仍需在其展示入口消费同一公共函数，不能把目录加载视为全部客户端适配完成。
 
 ### 2.5 外围耦合
 

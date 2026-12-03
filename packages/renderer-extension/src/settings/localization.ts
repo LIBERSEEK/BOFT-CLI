@@ -42,6 +42,7 @@ export interface RendererSettingsMessages {
   readonly delegation: DelegationMessages;
   readonly desktopExtensions: DesktopExtensionsMessages;
   readonly locale: RendererSettingsLocale;
+  readonly starOnGitHub: string;
   readonly title: string;
   readonly close: string;
   readonly sectionsLabel: string;
@@ -360,6 +361,7 @@ export interface RendererSettingsMessages {
   readonly aboutBrandTagline: string;
   readonly aboutRepository: string;
   readonly aboutConsoleOpen: string;
+  readonly aboutConsole: string;
   readonly aboutConsoleOpening: string;
   readonly aboutConsoleFailed: string;
   readonly pageLabels: Readonly<Record<DefaultRendererSettingsPageId, string>>;
@@ -370,6 +372,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   delegation: delegationEnglish,
   desktopExtensions: desktopExtensionsEnglish,
   locale: "en",
+  starOnGitHub: "Star to support",
   title: "Settings",
   close: "Close settings",
   sectionsLabel: "Settings sections",
@@ -753,6 +756,8 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   aboutBrandTagline: "Explore toward the future",
   aboutRepository: "Open-source repository",
   aboutConsoleOpen: "Open console",
+  aboutConsole:
+    "The BOFT CLI console runs outside Codex Desktop. It shows startup diagnostics and logs, and can update BOFT CLI even when Codex cannot start.",
   aboutConsoleOpening: "Opening…",
   aboutConsoleFailed: "The console could not be opened",
   pageLabels: Object.freeze({
@@ -775,6 +780,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   delegation: delegationChinese,
   desktopExtensions: desktopExtensionsChinese,
   locale: "zh-CN",
+  starOnGitHub: "Star 支持",
   title: "设置",
   close: "关闭设置",
   sectionsLabel: "设置分类",
@@ -1134,6 +1140,8 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   aboutBrandTagline: "向未来探索",
   aboutRepository: "开源仓库",
   aboutConsoleOpen: "打开控制台",
+  aboutConsole:
+    "BOFT CLI 控制台独立于 Codex Desktop 运行，可查看启动诊断和日志。即使 Codex 无法启动，也能在控制台更新 BOFT CLI。",
   aboutConsoleOpening: "正在打开…",
   aboutConsoleFailed: "控制台打开失败",
   pageLabels: Object.freeze({

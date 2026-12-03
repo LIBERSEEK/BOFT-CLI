@@ -344,6 +344,12 @@ function aboutPage(
       introPanel.append(productRow);
       if (consoleEntry) introPanel.append(consoleEntry.status);
       introPanel.append(tagline, story);
+      if (consoleEntry) {
+        const copy = document.createElement("p");
+        copy.className = "settings-about-copy";
+        copy.textContent = messages.aboutConsole;
+        introPanel.append(copy);
+      }
 
       const repositoryPanel = document.createElement("section");
       repositoryPanel.className = "settings-about-panel settings-about-repository";
