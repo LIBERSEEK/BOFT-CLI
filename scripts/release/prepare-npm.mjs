@@ -670,7 +670,7 @@ if (userArguments.length === 0) {
       "  boft console",
       "  boft update",
       "  boft launch [launcher options]",
-      "  boft remote install|start|stop|status|uninstall",
+      "  boft remote install|start|stop|restart|status|uninstall",
       "  boft broker install|status|stop|uninstall",
       "  boft host ensure|stop [--data directory]",
       "  boft host info [--refresh true|false]",
@@ -678,7 +678,7 @@ if (userArguments.length === 0) {
       "  boft delegate --help",
       "  boft harness inspect ...",
       "  boft delegate start ...",
-      "  boft thread send|cancel|read|wait|answer|watch|watches|list|file ...",
+      "  boft thread send|cancel|read|wait|watch|watches|list|file ...",
       "  boft client add|list|remove ...",
       "  boft events [--after <id>] [--limit <n>] [--follow true|false]",
       "",
@@ -780,7 +780,13 @@ if (consoleArguments !== null) {
   // those plugin factories; Claude Code keeps the legacy unlabelled invocation.
   // Install only registers them: the remote Host starts a broker on demand for an
   // installed Harness and the broker exits when idle.
-  const nativeBrokerHarnessIds = ["claude-code", "codebuddy", "workbuddy", "cursor-cli"];
+  const nativeBrokerHarnessIds = [
+    "claude-code",
+    "codebuddy",
+    "workbuddy",
+    "workbuddy-cn",
+    "cursor-cli",
+  ];
   const runNativeBroker = (command) => {
     let index = 0;
     let firstFailure = 0;
@@ -971,6 +977,7 @@ boft stop
 boft remote install
 boft remote start
 boft remote stop
+boft remote restart
 boft remote status
 boft remote uninstall
 boft broker status
