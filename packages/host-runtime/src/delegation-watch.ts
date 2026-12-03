@@ -150,7 +150,7 @@ function noticeNote(watch: Watch): string | undefined {
       const request = watch.interactionId
         ? `, request ${watch.interactionId}${watch.turnId ? `, Turn ${watch.turnId}` : ""}`
         : "";
-      return `Waiting for an answer${request}. Read the current Question with 'codexhost thread read ${watch.threadId}' and answer it with 'codexhost thread answer <thread> --interaction <id> --answers-file <file>'.`;
+      return `Waiting for an answer${request}. Read the current Question with 'boft thread read ${watch.threadId}' and answer it with 'boft thread answer <thread> --interaction <id> --answers-file <file>'.`;
     }
     case "timedOut":
       return `Not stopped after ${duration(watch.timeoutMs)}; run 'boft thread watch' again to keep waiting.`;
@@ -193,14 +193,7 @@ function deliveryText(pending: readonly Watch[]): string {
 function notification(watches: readonly Watch[]): string {
   return formatThreadWatchNotice(
     watches.map((watch) => {
-      const note = [
-        ...(["completed", "failed", "interrupted"].includes(watch.outcome ?? "") && watch.turnId
-          ? [`Turn ${watch.turnId}.`]
-          : []),
-        noticeNote(watch),
-      ]
-        .filter(Boolean)
-        .join(" ");
+      const note = noticeNote(watch);
       return {
         threadId: watch.threadId,
         label: threadWatchLabel(watch.title, watch.threadId),
@@ -384,7 +377,7 @@ export class DelegationWatchService {
       delivery: "mailbox",
       ...(deferred ? { watch: deferred } : {}),
       next: {
-        read: `codexhost thread read ${threadId}`,
+        read: `boft thread read ${threadId}`,
         wait: `codexhost thread wait ${threadId} --timeout-ms 30000`,
       },
     };

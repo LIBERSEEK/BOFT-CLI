@@ -21,7 +21,12 @@ describe("Renderer credits control", () => {
   });
 
   it("hides Composer credits for a lone Codex API remaining balance", () => {
-    const apiRemaining = { remaining: 148.12, unit: "USD", periodType: "unknown" as const };
+    const apiRemaining = {
+      usedPercent: 0,
+      remaining: 148.12,
+      unit: "USD",
+      periodType: "unknown" as const,
+    };
     expect(composerCreditsChipVisible(null)).toBe(false);
     expect(composerCreditsChipVisible(apiRemaining)).toBe(false);
     expect(composerAccountCredits(apiRemaining)).toBeNull();

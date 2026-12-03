@@ -43,12 +43,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function workspaceRoots(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((root): root is string => typeof root === "string" && root.trim().length > 0)
-    : [];
-}
-
 function optionalText(
   params: Record<string, unknown>,
   name: string,
@@ -80,16 +74,15 @@ export function decodeThreadForkRequest(request: JsonRpcRequest): DecodedThreadF
   if (lastTurnText && beforeTurnText) {
     throw new Error("thread/fork cannot combine lastTurnId and beforeTurnId");
   }
-  const rawWorkspaceRoots = params.runtimeWorkspaceRoots;
+  const runtimeWorkspaceRoots = params.runtimeWorkspaceRoots;
   if (
-    rawWorkspaceRoots !== undefined &&
-    rawWorkspaceRoots !== null &&
-    (!Array.isArray(rawWorkspaceRoots) ||
-      rawWorkspaceRoots.some((root) => typeof root !== "string" || root.trim().length === 0))
+    runtimeWorkspaceRoots !== undefined &&
+    runtimeWorkspaceRoots !== null &&
+    (!Array.isArray(runtimeWorkspaceRoots) ||
+      runtimeWorkspaceRoots.some((root) => typeof root !== "string" || root.length === 0))
   ) {
     throw new Error("thread/fork params.runtimeWorkspaceRoots must be text paths or null");
   }
-  const runtimeWorkspaceRoots = workspaceRoots(rawWorkspaceRoots);
   const path = optionalText(params, "path", { allowEmpty: true });
   const ephemeral = optionalBoolean(params, "ephemeral");
   const attachToSource = optionalBoolean(params, "attachToSource");
@@ -107,7 +100,9 @@ export function decodeThreadForkRequest(request: JsonRpcRequest): DecodedThreadF
     excludeTurns: optionalBoolean(params, "excludeTurns") ?? false,
     ...(ephemeral !== undefined ? { ephemeral } : {}),
     ...(attachToSource ? { attachToSource } : {}),
-    ...(runtimeWorkspaceRoots.length ? { runtimeWorkspaceRoots } : {}),
+    ...(Array.isArray(runtimeWorkspaceRoots)
+      ? { runtimeWorkspaceRoots: runtimeWorkspaceRoots as string[] }
+      : {}),
     ...optionalField(params, "approvalPolicy"),
     ...optionalField(params, "sandbox"),
     ...optionalField(params, "serviceTier"),
@@ -206,24 +201,19 @@ export function threadForkResult(
   input: {
     model: string;
     cwd: string;
-    runtimeWorkspaceRoots?: unknown;
+    runtimeWorkspaceRoots?: string[];
     approvalPolicy?: string;
     sandbox: JsonObject;
     serviceTier?: string;
   },
 ): JsonObject {
-  const roots = workspaceRoots(input.runtimeWorkspaceRoots);
-  const cwd = input.cwd.trim();
   return {
     thread,
     model: input.model,
     modelProvider: "codexhost",
     serviceTier: input.serviceTier ?? null,
     cwd: input.cwd,
-    runtimeWorkspaceRoots:
-      roots.length || thread.workspaceKind === "projectless" || !cwd || cwd === "~"
-        ? roots
-        : [input.cwd],
+    runtimeWorkspaceRoots: input.runtimeWorkspaceRoots ?? [],
     instructionSources: [],
     approvalPolicy: input.approvalPolicy ?? "never",
     approvalsReviewer: "user",

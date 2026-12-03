@@ -29,7 +29,6 @@ function external(id: string, timestamp: number, archived = false): StoredThread
     cwd: "/private-workspace",
     title: "private-title",
     archived,
-    isPinned: false,
     transportModelId: "codexhost/pi-native",
     ephemeral: false,
     historyMode: "legacy",

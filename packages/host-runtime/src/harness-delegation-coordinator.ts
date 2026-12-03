@@ -74,26 +74,6 @@ type ResolvedStart = DelegationStartInput & { harnessId: RoutedHarnessId };
 
 const IMPLICIT_DEDUPLICATION_MS = 30_000;
 const NATIVE_REF_TIMEOUT_MS = 10_000;
-const DELEGATION_TITLE_MAX_LENGTH = 120;
-const DELEGATION_TITLE_ELLIPSIS = "...";
-const ANSI_CSI_PATTERN = /\u001B\[[0-9;]*[a-zA-Z]/gu;
-const C0_AND_DEL_CONTROL_CHARACTERS = /[\u0000-\u001F\u007F]/gu;
-const CONSECUTIVE_WHITESPACE = /\s+/gu;
-
-function cleanDelegationTitle(value: string): string {
-  return value
-    .replace(ANSI_CSI_PATTERN, "")
-    .replace(C0_AND_DEL_CONTROL_CHARACTERS, " ")
-    .replace(CONSECUTIVE_WHITESPACE, " ")
-    .trim();
-}
-
-export function sanitizeDelegationTitle(task: string): string {
-  const trimmed = cleanDelegationTitle(task);
-  if (trimmed.length <= DELEGATION_TITLE_MAX_LENGTH) return trimmed;
-  const cutLength = Math.max(0, DELEGATION_TITLE_MAX_LENGTH - DELEGATION_TITLE_ELLIPSIS.length);
-  return `${trimmed.slice(0, cutLength)}${DELEGATION_TITLE_ELLIPSIS}`;
-}
 
 type ParentMetadata = {
   cwd?: string;
@@ -232,7 +212,6 @@ export class HarnessDelegationCoordinator {
   readonly #listOfficial: (input: ThreadListInput) => Promise<DelegationThreadListResult>;
   readonly #sharedParentMetadata: ReadSharedParent | undefined;
   readonly #officialThreadMetadata: (threadId: string) => Promise<ParentMetadata | null>;
-  readonly #projectExists: ((projectId: string) => Promise<boolean>) | undefined;
   readonly #activeOfficialParents: () => string[];
   readonly #activeOfficialThreads: () => string[];
   readonly #externalThreadBusy: (thread: ExternalThread) => boolean;
@@ -280,7 +259,6 @@ export class HarnessDelegationCoordinator {
     listOfficial(input: ThreadListInput): Promise<DelegationThreadListResult>;
     sharedParentMetadata?: ReadSharedParent;
     officialThreadMetadata(threadId: string): Promise<ParentMetadata | null>;
-    projectExists?(projectId: string): Promise<boolean>;
     activeOfficialParents(): string[];
     activeOfficialThreads?: () => string[];
     externalThreadBusy(thread: ExternalThread): boolean;
@@ -309,7 +287,6 @@ export class HarnessDelegationCoordinator {
     this.#listOfficial = input.listOfficial;
     this.#sharedParentMetadata = input.sharedParentMetadata;
     this.#officialThreadMetadata = input.officialThreadMetadata;
-    this.#projectExists = input.projectExists;
     this.#activeOfficialParents = input.activeOfficialParents;
     this.#activeOfficialThreads = input.activeOfficialThreads ?? input.activeOfficialParents;
     this.#externalThreadBusy = input.externalThreadBusy;
@@ -391,12 +368,12 @@ export class HarnessDelegationCoordinator {
           : "--cwd is required when an external client starts work without a parent Thread",
       );
     const parentThreadId = await this.#resolveParent(input.parentThreadId);
+    const title = delegationTitle(input);
     if (input.harnessId === "codex") {
       const inheritedParent = input.cwd
         ? undefined
         : await this.#parentMetadata(parentThreadId, "codex");
       const selectedCwd = input.cwd ?? inheritedParent?.cwd ?? process.cwd();
-      const title = delegationTitle(input, inheritedParent?.title);
       const startInput = { ...input, parentThreadId, cwd: selectedCwd, title };
       // The official owner resolves preferences only after checking the original request digest.
       const result = await this.#startOfficial(
@@ -423,7 +400,6 @@ export class HarnessDelegationCoordinator {
     const targetHarnessId = input.harnessId;
     const parent = await this.#parentMetadata(parentThreadId, targetHarnessId);
     const selectedCwd = input.cwd ?? parent.cwd ?? process.cwd();
-    const title = delegationTitle(input, parent.title);
     const adapter = this.#adapters.get(targetHarnessId);
     if (!adapter) {
       throw new DelegationControlError(
@@ -480,10 +456,6 @@ export class HarnessDelegationCoordinator {
     const childThreadId = hostThreadIdSchema.parse(randomUUID());
     const turnId = hostTurnIdSchema.parse(randomUUID());
     const createRequestId = input.requestId ? `delegation:${input.requestId}` : randomUUID();
-    const inheritedProjectId =
-      parent.projectId && (await this.#projectExists?.(parent.projectId))
-        ? parent.projectId
-        : undefined;
     let record = await this.#repository.createProvisional(
       createExternalThreadRecordInput({
         hostThreadId: childThreadId,
@@ -494,7 +466,6 @@ export class HarnessDelegationCoordinator {
         transportModelId,
         ephemeral: false,
         historyMode: "paginated",
-        ...(inheritedProjectId ? { projectId: inheritedProjectId } : {}),
         ...(role ? roleThreadStartup(role) : {}),
       }),
     );

@@ -159,20 +159,10 @@ export interface HostTextInput {
   text: string;
 }
 
-export interface HostImageInput {
-  type: "image";
-  mimeType: string;
-  base64Data: string;
-  /** Original filesystem path when the image arrived as a Desktop `localImage` input. */
-  sourcePath?: string;
-}
-
-export type HostTurnInput = HostTextInput | HostImageInput;
-
 export interface TurnStartCommand {
   type: "turn.start";
   turnId: HostTurnId;
-  input: HostTurnInput[];
+  input: HostTextInput[];
 }
 
 /**
@@ -347,7 +337,6 @@ export interface HostAgentMessageItem {
   type: "agentMessage";
   itemId: HostItemId;
   text: string;
-  durationMs?: number;
   /**
    * Omit when the Harness cannot distinguish progress from its final answer; the
    * Host then treats the message that ends a succeeded Turn as its final answer.
@@ -367,7 +356,6 @@ export interface HostReasoningItem {
   type: "reasoning";
   itemId: HostItemId;
   text: string;
-  durationMs?: number;
 }
 
 export interface HostContextCompactionItem {
@@ -504,13 +492,12 @@ export type HistoricalTurnOutcome =
 export interface HostTurnSnapshot {
   nativeTurnRef: NativeTurnRef;
   checkpoint?: NativeCheckpointRef;
-  input: HostTurnInput[];
+  input: HostTextInput[];
   items: HostItemSnapshot[];
   outcome: HistoricalTurnOutcome;
   model?: HarnessModelRef;
-  /** Unix epoch milliseconds of the first native record of this turn, when known. */
+  /** Native wall-clock timestamps; omit when unavailable. */
   startedAtMs?: number;
-  /** Unix epoch milliseconds of the last native record of this turn, when known. */
   completedAtMs?: number;
 }
 
@@ -590,13 +577,7 @@ export interface TurnStartedEvent {
 export interface AutonomousTurnStartedEvent {
   type: "turn.autonomous.started";
   turnId: HostTurnId;
-  input: HostTurnInput[];
-  /**
-   * Unix epoch milliseconds when the native autonomous work actually began, when the
-   * adapter can observe it. Replayed/buffered turns must carry this so projected
-   * durations reflect native time instead of replay time.
-   */
-  startedAtMs?: number;
+  input: HostTextInput[];
 }
 
 /** A native autonomous Turn observed only after it commits. It does not acquire
@@ -655,12 +636,6 @@ export interface TurnCompletedEvent {
   /** Native operation completed without a history Turn; project without persisting an identity. */
   ephemeral?: true;
   outcome: TurnOutcome;
-  /**
-   * Unix epoch milliseconds when the native turn actually ended, when the adapter can
-   * observe it. Buffered/replayed turns must carry this so projected durations reflect
-   * native time instead of replay time.
-   */
-  completedAtMs?: number;
 }
 
 export interface InteractionClosedEvent {

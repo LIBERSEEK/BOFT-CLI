@@ -108,7 +108,6 @@ export const brokerSessionImportResolveParamsSchema = z
   .object({ nativeSessionId: harnessSessionImportIdSchema })
   .strict();
 
-export const brokerSessionImportCandidatesSchema = z.array(harnessSessionImportCandidateSchema);
 export const brokerSessionImportPageSchema = z
   .object({
     candidates: z
@@ -306,7 +305,7 @@ const eventKeys = new Map<string, ReadonlySet<string>>([
   ["item.detached", new Set(["type", "turnId", "itemId"])],
   ["item.background.started", new Set(["type", "turnId", "item"])],
   ["interaction.closed", new Set(["type", "interactionId", "turnId", "reason"])],
-  ["turn.completed", new Set(["type", "turnId", "nativeTurnRef", "outcome", "completedAtMs"])],
+  ["turn.completed", new Set(["type", "turnId", "nativeTurnRef", "outcome"])],
   ["session.faulted", new Set(["type", "error"])],
 ]);
 const interactionKeys = new Map<string, ReadonlySet<string>>([

@@ -141,16 +141,14 @@ describe("Thread Usage contracts", () => {
     ).toBe(false);
   });
 
-  it("accepts remaining API credits without a used percent", () => {
+  it("requires usedPercent when API credits include a remaining amount", () => {
     expect(
-      threadUsageInspectionSchema.parse({
+      threadUsageInspectionSchema.safeParse({
         threadId: "thread-usage",
         usage: null,
         accountCredits: { remaining: 12.5, unit: "USD", periodType: "unknown" },
-      }),
-    ).toMatchObject({
-      accountCredits: { remaining: 12.5, unit: "USD", periodType: "unknown" },
-    });
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects remaining credits without a unit", () => {
@@ -158,7 +156,7 @@ describe("Thread Usage contracts", () => {
       threadUsageInspectionSchema.safeParse({
         threadId: "thread-usage",
         usage: null,
-        accountCredits: { remaining: 12.5, periodType: "unknown" },
+        accountCredits: { usedPercent: 0, remaining: 12.5, periodType: "unknown" },
       }).success,
     ).toBe(false);
   });
@@ -169,6 +167,7 @@ describe("Thread Usage contracts", () => {
       usage: null,
       accountCreditsSupported: true,
       accountCredits: {
+        usedPercent: 0,
         remaining: 12.5,
         unit: "USD",
         periodType: "unknown",

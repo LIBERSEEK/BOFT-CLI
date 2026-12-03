@@ -9,6 +9,7 @@ import {
   inspectCodexApiUsageSource,
   inspectCodexAuthDocuments,
   inspectCodexHomeAuth,
+  inspectCodexHomeApiUsageSource,
 } from "../src/account/codex-home-auth.js";
 
 describe("Codex home auth inspection", () => {
@@ -168,6 +169,28 @@ base_url = "https://api.openai.com/v1"
       kind: "api",
       identity: CODEX_API_AUTH_IDENTITY_FALLBACK,
       siteUrl: "https://platform.openai.com",
+    });
+  });
+
+  it("only uses the configured Provider's credentials for a custom usage endpoint", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "codexhost-home-auth-"));
+    directories.push(directory);
+    await writeFile(path.join(directory, "auth.json"), JSON.stringify({ api_key: "openai-key" }));
+    await writeFile(
+      path.join(directory, "config.toml"),
+      `
+model_provider = "relay"
+[model_providers.relay]
+base_url = "https://relay.example/v1"
+env_key = "RELAY_KEY"
+`,
+    );
+    await expect(inspectCodexHomeApiUsageSource(directory, {})).resolves.toBeNull();
+    await expect(
+      inspectCodexHomeApiUsageSource(directory, { RELAY_KEY: "relay-key" }),
+    ).resolves.toEqual({
+      baseUrl: "https://relay.example/v1",
+      apiKey: "relay-key",
     });
   });
 });

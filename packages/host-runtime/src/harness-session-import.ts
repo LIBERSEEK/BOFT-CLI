@@ -201,39 +201,11 @@ export class HarnessSessionImporter {
       return { ok: false, error: fixedError(-32081, "Session mappings could not be read") };
     }
     const existing = this.#mappedRecord(records, nativeSessionId);
-    if (
-      !existing &&
-      this.#repository.supersededNativeSessionIds(this.#harnessId).has(nativeSessionId)
-    ) {
+    if (existing) return this.#existing(existing);
+    // A stale page or a direct request must not turn a replaced Session into a second Thread.
+    if (this.#repository.supersededNativeSessionIds(this.#harnessId).has(nativeSessionId))
       return { ok: false, error: fixedError(-32079, "Native Session is no longer available") };
-    }
     const capability = this.#capability;
-    if (existing) {
-      if (existing.state !== "ready" || !capability?.resolveCandidate)
-        return this.#existing(existing);
-      try {
-        const resolved = await capability.resolveCandidate(nativeSessionId);
-        if (!resolved.ok) return this.#existing(existing);
-        const metadata = harnessSessionImportCandidateSchema.safeParse(resolved.value.candidate);
-        const ref = nativeSessionRefSchema.safeParse(resolved.value.nativeRef);
-        if (
-          !metadata.success ||
-          !ref.success ||
-          ref.data.harnessId !== this.#harnessId ||
-          ref.data.nativeSessionId !== nativeSessionId ||
-          metadata.data.nativeSessionId !== nativeSessionId ||
-          metadata.data.cwd === existing.cwd
-        ) {
-          return this.#existing(existing);
-        }
-        return this.#existing(
-          await this.#repository.setCwd(existing.hostThreadId, metadata.data.cwd),
-        );
-      } catch (error) {
-        this.#diagnose(error);
-        return this.#existing(existing);
-      }
-    }
     if (!capability?.resolveCandidate) return { ok: false, error: this.#unavailable() };
 
     let source;

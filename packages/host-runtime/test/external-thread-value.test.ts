@@ -1,5 +1,5 @@
 import type { StoredThreadRecordV1 } from "@codexhost/mapping-store";
-import { encodeGrokTransportModel } from "@codexhost/protocol-core";
+import { encodeExternalTransportSelection } from "@codexhost/protocol-core";
 import {
   harnessIdSchema,
   harnessModelRefSchema,
@@ -33,17 +33,16 @@ function grokRecord(subagent?: StoredThreadRecordV1["subagent"]): StoredThreadRe
     cwd: "/workspace",
     title: "List repo root files",
     archived: false,
-    transportModelId: encodeGrokTransportModel(
+    transportModelId: encodeExternalTransportSelection(grokHarnessId, {
       model,
-      harnessPermissionModeIdSchema.parse("ask"),
-      harnessThinkingOptionIdSchema.parse("high"),
-    ),
+      permissionModeId: harnessPermissionModeIdSchema.parse("ask"),
+      thinkingOptionId: harnessThinkingOptionIdSchema.parse("high"),
+    }),
     ephemeral: false,
     historyMode: "paginated",
     turnMappings: [],
     createdAt: "2026-09-09T00:00:00.000Z",
     updatedAt: "2026-09-09T00:00:00.000Z",
-    isPinned: false,
     ...(subagent ? { subagent } : {}),
   };
 }

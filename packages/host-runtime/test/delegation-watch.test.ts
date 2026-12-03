@@ -1,4 +1,4 @@
-import { parseThreadWatchNotice as parseStructuredThreadWatchNotice } from "@codexhost/shared-contracts";
+import { parseThreadWatchNotice } from "@codexhost/shared-contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -15,13 +15,6 @@ import {
 } from "../src/delegation-watch.js";
 
 const POLL_MS = 1_000;
-
-function parseThreadWatchNotice(message: string) {
-  return parseStructuredThreadWatchNotice(message)?.map(({ note, ...notice }) => {
-    const remainingNote = note?.replace(/^Turn [^.]+\.\s*/, "");
-    return { ...notice, ...(remainingNote ? { note: remainingNote } : {}) };
-  });
-}
 
 /** A fake Runtime whose Threads are driven by the test. */
 function runtime(
@@ -95,11 +88,6 @@ describe("DelegationWatchService", () => {
       expect(parseThreadWatchNotice(fake.sent[0]?.message ?? "")).toEqual([
         { threadId: "child", label: "child", outcome: status },
       ]);
-      if (status === "completed") {
-        expect(parseStructuredThreadWatchNotice(fake.sent[0]?.message ?? "")?.[0]?.note).toBe(
-          "Turn turn-child.",
-        );
-      }
       expect(fake.sent[0]?.message).toContain("Read each Thread's result, then continue your task");
 
       // The terminal state stays readable, but the one-shot watch is gone.
@@ -236,7 +224,7 @@ describe("DelegationWatchService", () => {
       await vi.advanceTimersByTimeAsync(POLL_MS);
       expect(fake.sent).toHaveLength(1);
       expect(fake.sent[0]?.message).toContain("request interaction-1, Turn turn-child");
-      expect(fake.sent[0]?.message).toContain("codexhost thread answer");
+      expect(fake.sent[0]?.message).toContain("boft thread answer");
       await expect(service.watches()).resolves.toEqual({ watches: [] });
 
       // One-shot: the same Question does not notify twice.

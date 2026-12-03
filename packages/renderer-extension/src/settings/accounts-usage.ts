@@ -288,7 +288,7 @@ export function renderAccountUsage(
     return { cells: [cell], continuationCells: [] };
   }
   const credits = state.credits;
-  if (credits.remaining !== undefined && credits.unit && credits.usedPercent === undefined) {
+  if (credits.remaining !== undefined && credits.unit) {
     const cell = document.createElement("td");
     cell.colSpan = usageColumns;
     cell.className = "settings-account-usage-cell";

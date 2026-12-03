@@ -71,8 +71,6 @@ const storedThreadCoreV1Shape = {
   title: z.string().max(4_096),
   titleIsPromptFallback: z.literal(true).optional(),
   archived: z.boolean(),
-  // 兼容旧版 v1 记录：缺少置顶字段时按未置顶迁移，避免破坏既有任务历史。
-  isPinned: z.boolean().default(false),
   transportModelId: nonBlankTextSchema.max(HARNESS_TRANSPORT_MODEL_ID_MAX_LENGTH),
   ephemeral: z.boolean(),
   historyMode: z.enum(["legacy", "paginated"]),

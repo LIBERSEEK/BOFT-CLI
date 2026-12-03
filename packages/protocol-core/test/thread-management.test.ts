@@ -227,7 +227,6 @@ describe("Codex Thread list and management protocol boundary", () => {
       }),
     ).toEqual({
       threadId: "thread-1",
-      isPinned: true,
       projectId: "project-a",
       gitInfo: { branch: "main", sha: null },
       unsupportedFields: ["isPinned"],

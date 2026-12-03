@@ -96,7 +96,7 @@ describe("Account limit windows", () => {
       document,
       {
         status: "ready",
-        credits: { remaining: 12.5, unit: "USD", periodType: "unknown" },
+        credits: { usedPercent: 0, remaining: 12.5, unit: "USD", periodType: "unknown" },
         freshness: "live",
         observedAt: null,
       },

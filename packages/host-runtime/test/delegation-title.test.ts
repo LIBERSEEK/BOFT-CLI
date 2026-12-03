@@ -3,22 +3,17 @@ import { describe, expect, it } from "vitest";
 import { delegationTitle, threadWatchLabel } from "../src/delegation-title.js";
 
 describe("delegation titles", () => {
-  it("uses the normalized task name and parent title", () => {
+  it("uses only the normalized task name", () => {
     expect(
-      delegationTitle(
-        { taskName: "  summary-row\n review  ", task: "Full instructions" },
-        "  Parent   title  ",
-      ),
-    ).toBe("summary-row review · Parent title");
+      delegationTitle({ taskName: "  summary-row\n review  ", task: "Full instructions" }),
+    ).toBe("summary-row review");
   });
 
   it("keeps the first task line fallback and its Unicode-safe 120-code-unit limit", () => {
     expect(delegationTitle({ task: "\n  Review\t protocols\nFull instructions" })).toBe(
-      "Review protocols · Untitled Thread",
+      "Review protocols",
     );
-    expect(delegationTitle({ task: `${"x".repeat(119)}🐙\nDetails` })).toBe(
-      `${"x".repeat(119)} · Untitled Thread`,
-    );
+    expect(delegationTitle({ task: `${"x".repeat(119)}🐙\nDetails` })).toBe("x".repeat(119));
   });
 });
 

@@ -107,12 +107,6 @@ export interface DecodedThreadMetadataUpdateRequest extends DecodedThreadManagem
     originUrl?: string | null;
     sha?: string | null;
   };
-  /**
-   * BOFT pin update. Present when the request sets it. It stays in
-   * `unsupportedFields` because it is outside the Codex metadata contract;
-   * the Host applies it only for a pin-only request.
-   */
-  isPinned?: boolean | null;
   /** Request fields outside the current Codex metadata update contract. */
   unsupportedFields: string[];
 }
@@ -501,10 +495,6 @@ export function decodeThreadMetadataUpdateRequest(
       .filter((name) => !THREAD_METADATA_UPDATE_FIELDS.has(name))
       .sort(),
   };
-  // isPinned is a BOFT field. It remains unsupported for Codex metadata patches.
-  if (params.isPinned !== undefined) {
-    decoded.isPinned = nullableBoolean(params.isPinned, "thread/metadata/update params.isPinned");
-  }
   // Codex treats an omitted or null field as unchanged; an empty projectId clears it.
   const projectId = nullableText(params.projectId, "thread/metadata/update params.projectId");
   if (projectId !== null) {

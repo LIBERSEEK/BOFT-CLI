@@ -68,6 +68,7 @@ export function projectCodexApiUsageToCredits(
   usage: CodexApiUsageSnapshot,
 ): AccountCreditsSnapshot {
   return {
+    usedPercent: 0,
     remaining: usage.remaining,
     unit: usage.unit,
     periodType: "unknown",
@@ -88,6 +89,7 @@ export async function inspectCodexApiAccountCredits(
   const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
   const response = await fetchImpl(codexApiUsageUrl(source.baseUrl), {
     method: "GET",
+    redirect: "error",
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${source.apiKey}`,

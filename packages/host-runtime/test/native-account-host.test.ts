@@ -543,9 +543,9 @@ describe("local Codex read-only identity startup", () => {
   });
 
   it.each([false, true])(
-    "keeps Remote Control startup separate from Desktop tool access (configure first: %s)",
+    "preserves Remote Control startup without reading, writing or replacing recorded startup (configure first: %s)",
     async (configureFirst) => {
-      nativeFixture();
+      const first = nativeFixture();
       const directory = await mkdtemp(path.join(os.tmpdir(), "codexhost-remote-startup-"));
       temporaryDirectories.add(directory);
       const startupFile = path.join(directory, "official-startup-v1.json");
@@ -564,54 +564,24 @@ describe("local Codex read-only identity startup", () => {
         remoteControl: true,
       });
       prepared.add(local);
-      const attachment = new AbortController();
       const configuration = {
         stockCodexPath: "/synthetic/desktop-codex",
         arguments: ["-c", "features.remote=true", "app-server"],
-        environment: { BROWSER_USE_ACCESS_PIPE_PATH: "/synthetic/desktop-browser" },
+        environment: {},
       };
-      const configure = (argumentsToUse: string[]) =>
-        configureStartup(local, { ...configuration, arguments: argumentsToUse }, attachment.signal);
       if (configureFirst) {
-        await configure(configuration.arguments);
-        await configure(["app-server"]);
+        await configureStartup(local, configuration);
+        await configureStartup(local, { ...configuration, arguments: ["app-server"] });
       }
-      const scope = local.officialRuntimeScope;
-      const expectedArguments = configureFirst ? configuration.arguments : arguments_;
-      const expectedExecutable = configureFirst ? configuration.stockCodexPath : "/synthetic/codex";
-      await scope.start();
+      await local.officialRuntimeScope.start();
       expect(createOwnedLoopbackBackend).toHaveBeenCalledWith(
         expect.objectContaining({
-          stockCodexPath: expectedExecutable,
-          arguments: expectedArguments,
+          arguments: configureFirst ? configuration.arguments : arguments_,
         }),
       );
-      await configure(["app-server"]);
-      expect(scope.owner.running).toBe(configureFirst);
-
-      if (!configureFirst) {
-        nativeFixture();
-        await scope.start();
-      }
-      expect(createOwnedLoopbackBackend).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          stockCodexPath: expectedExecutable,
-          arguments: expectedArguments,
-          environment: expect.objectContaining(configuration.environment),
-        }),
-      );
-      attachment.abort();
-      nativeFixture();
-      await scope.refreshBeforeRequest();
-      expect(createOwnedLoopbackBackend).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          stockCodexPath: expectedExecutable,
-          arguments: expectedArguments,
-        }),
-      );
-      expect(
-        vi.mocked(createOwnedLoopbackBackend).mock.lastCall?.[0].environment,
-      ).not.toHaveProperty("BROWSER_USE_ACCESS_PIPE_PATH");
+      await configureStartup(local, { ...configuration, arguments: ["app-server"] });
+      expect(first.stop).not.toHaveBeenCalled();
+      expect(createOwnedLoopbackBackend).toHaveBeenCalledOnce();
       expect(await readFile(startupFile, "utf8")).toBe(saved);
     },
   );

@@ -170,7 +170,7 @@ function includesExternalRecord(
   ) {
     return false;
   }
-  if (query.isPinned !== null && record.isPinned !== query.isPinned) return false;
+  if (query.isPinned === true) return false;
   if (query.sectionId !== undefined && query.sectionId !== sectionId) return false;
   return true;
 }

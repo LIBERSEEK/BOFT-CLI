@@ -445,14 +445,13 @@ export async function runHostRuntime(input: {
   const consoleOpener = consoleEntry
     ? createHostConsoleOpener({ entrypoint: consoleEntry, environment: input.environment })
     : undefined;
-  const externalUrlOpener =
-    input.environment.CODEXHOST_REMOTE_SSH_MANAGED === "1"
-      ? undefined
-      : createLauncherExternalUrlOpener(input.environment);
-  const desktopShellOpener = createHostDesktopShellOpener(input.environment);
-
   const runBody = async (): Promise<number> => {
     if (!isRemoteUnixListenerInvocation(input.arguments)) {
+      const externalUrlOpener =
+        input.environment.CODEXHOST_REMOTE_SSH_MANAGED === "1"
+          ? undefined
+          : createLauncherExternalUrlOpener(input.environment);
+      const desktopShellOpener = createHostDesktopShellOpener(input.environment);
       const webOpener = createHostWebOpener(input.environment);
       const remoteControlPlan = createRemoteControlAppServerPlan({
         arguments: input.arguments,
@@ -536,15 +535,15 @@ export async function runHostRuntime(input: {
               ...announcementOptions,
               ...(updateCoordinator ? { updateCoordinator } : {}),
               ...(consoleOpener ? { consoleOpener } : {}),
-              ...(externalUrlOpener ? { externalUrlOpener } : {}),
               ...(webOpener ? { webOpener } : {}),
-              ...(desktopShellOpener ? { desktopShellOpener } : {}),
             };
             const host = new AppServerHost({
               ...(runtimeMaintenance ? { runtimeMaintenance } : {}),
               modelPrices,
               usageStatistics,
               ...common,
+              ...(externalUrlOpener ? { externalUrlOpener } : {}),
+              ...(desktopShellOpener ? { desktopShellOpener } : {}),
               arguments: input.arguments,
               // Every Remote Control client shares this backend and Mapping Store.
               onDelegationApi: (api) => registry.register(api, { harnessCatalog: true }),
@@ -564,8 +563,6 @@ export async function runHostRuntime(input: {
                   desktopOutput,
                   diagnosticOutput,
                   onDelegationApi: (api) => registry.register(api),
-                  ...(externalUrlOpener ? { externalUrlOpener } : {}),
-                  ...(desktopShellOpener ? { desktopShellOpener } : {}),
                 }),
             });
             await listener.listen();
@@ -702,8 +699,6 @@ export async function runHostRuntime(input: {
               onDelegationApi: (api) => registry.register(api),
               ...announcementOptions,
               ...(updateCoordinator ? { updateCoordinator } : {}),
-              ...(externalUrlOpener ? { externalUrlOpener } : {}),
-              ...(desktopShellOpener ? { desktopShellOpener } : {}),
             });
           },
         });

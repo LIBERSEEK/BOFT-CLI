@@ -30,21 +30,16 @@ import { describe, expect, it, vi } from "vitest";
 import { boundDelegationToken } from "../src/bearer-token.js";
 import { runDelegationCli } from "../src/delegation-cli.js";
 import { startDelegationControlServer } from "../src/delegation-control-server.js";
+import { HarnessDelegationCoordinator } from "../src/harness-delegation-coordinator.js";
 import type { DelegationPendingQuestion, DelegationStartInput } from "../src/delegation-types.js";
 import { ExternalThreadRepository } from "../src/external-thread-repository.js";
 import { ExternalThreadRuntime, type ExternalThread } from "../src/external-thread-runtime.js";
-import {
-  HarnessDelegationCoordinator,
-  sanitizeDelegationTitle,
-} from "../src/harness-delegation-coordinator.js";
 
 async function fixture(
   adapter = new FakeHarnessAdapter(harnessIdSchema.parse("pi")),
   officialThreadCwd: (
     threadId: string,
-  ) => Promise<
-    string | undefined | { cwd?: string; title?: string; projectId?: string }
-  > = async () => undefined,
+  ) => Promise<string | undefined | { cwd?: string; title?: string }> = async () => undefined,
   environment: NodeJS.ProcessEnv = {},
   externalThreadBusy: (thread: ExternalThread) => boolean = (thread) => thread.running,
   externalQueueWaiting: (thread: ExternalThread) => boolean = () => false,
@@ -112,7 +107,6 @@ async function fixture(
       const metadata = await officialThreadCwd(threadId);
       return typeof metadata === "string" ? { cwd: metadata } : (metadata ?? {});
     },
-    projectExists: async (projectId) => projectId === "project-a",
     activeOfficialParents: () => [...activeOfficial],
     ...(activeOfficialThreads ? { activeOfficialThreads } : {}),
     externalThreadBusy,
@@ -245,19 +239,19 @@ describe("HarnessDelegationCoordinator", () => {
         threadId: string;
         title: string;
       };
-      expect(result.title).toBe("Protocol review · Main project");
+      expect(result.title).toBe("Protocol review");
       expect(await value.repository.find(result.threadId)).toMatchObject({
-        title: "Protocol review · Main project",
+        title: "Protocol review",
       });
       expect(value.delivered).toEqual(["Full instructions\nwith details"]);
-      expect(value.notifications[0]).toMatchObject({ name: "Protocol review · Main project" });
+      expect(value.notifications[0]).toMatchObject({ name: "Protocol review" });
     } finally {
       await server.close();
       await value.close();
     }
   });
 
-  it("appends the parent title without changing task delivery or retry identity", async () => {
+  it("saves only the subtask name without changing task delivery or retry identity", async () => {
     const value = await fixture();
     try {
       const parent = await value.repository.createProvisional({
@@ -278,18 +272,18 @@ describe("HarnessDelegationCoordinator", () => {
         requestId: "named-child",
       };
       const result = await value.coordinator.start(input);
-      expect(result.title).toBe("Protocol review · Project review");
+      expect(result.title).toBe("Protocol review");
       expect(await value.repository.find(result.threadId)).toMatchObject({
-        title: "Protocol review · Project review",
+        title: "Protocol review",
       });
-      expect(value.notifications[0]).toMatchObject({ name: "Protocol review · Project review" });
+      expect(value.notifications[0]).toMatchObject({ name: "Protocol review" });
       await value.repository.setTitle(parent.hostThreadId, "Renamed parent");
       expect(
         await value.coordinator.start({ ...input, taskName: "Changed display name" }),
       ).toMatchObject({ threadId: result.threadId });
       expect(value.adapter.sessions).toHaveLength(1);
       expect(await value.repository.find(result.threadId)).toMatchObject({
-        title: "Protocol review · Project review",
+        title: "Protocol review",
       });
       const next = await value.coordinator.start({
         harnessId: input.harnessId,
@@ -298,7 +292,7 @@ describe("HarnessDelegationCoordinator", () => {
         requestId: "next-child",
       });
       expect(await value.repository.find(next.threadId)).toMatchObject({
-        title: "Next task · Renamed parent",
+        title: "Next task",
       });
     } finally {
       await value.close();
@@ -313,7 +307,7 @@ describe("HarnessDelegationCoordinator", () => {
     { title: "", preview: " \n " },
     { title: "", preview: undefined },
   ])(
-    "appends the cleaned parent title without changing the parent title or preview ($title, $preview)",
+    "does not append or change the parent title or preview ($title, $preview)",
     async ({ title, preview }) => {
       const value = await fixture();
       try {
@@ -336,11 +330,7 @@ describe("HarnessDelegationCoordinator", () => {
           taskName: "删除 Skill 命令链路",
           parentThreadId: parent.hostThreadId,
         });
-        const parentLabel =
-          title?.trim().replace(/\s+/gu, " ") ||
-          preview?.trim().replace(/\s+/gu, " ") ||
-          "Untitled Thread";
-        const childTitle = `删除 Skill 命令链路 · ${parentLabel}`;
+        const childTitle = "删除 Skill 命令链路";
         expect(result.title).toBe(childTitle);
         expect(await value.repository.find(result.threadId)).toMatchObject({ title: childTitle });
         expect(value.notifications[0]).toMatchObject({ name: childTitle });
@@ -352,7 +342,7 @@ describe("HarnessDelegationCoordinator", () => {
     },
   );
 
-  it("bounds long native parent titles without changing the subtask name", async () => {
+  it("excludes long native parent titles from the subtask name", async () => {
     const value = await fixture(undefined, async () => ({ title: "🐙".repeat(150) }));
     try {
       const result = await value.coordinator.start({
@@ -362,8 +352,7 @@ describe("HarnessDelegationCoordinator", () => {
         parentThreadId: "native-parent",
       });
       const record = await value.repository.find(result.threadId);
-      expect(record?.title?.startsWith("Tool test · ")).toBe(true);
-      expect(record?.title?.length).toBeLessThanOrEqual(200);
+      expect(record?.title).toBe("Tool test");
     } finally {
       await value.close();
     }
@@ -513,12 +502,10 @@ describe("HarnessDelegationCoordinator", () => {
     }
   });
 
-  it("resolves delegated cwd and inherits only available parent projects", async () => {
+  it("resolves delegated cwd from explicit input, external and official parents, then process cwd", async () => {
     const adapter = new RecordingAdapter(harnessIdSchema.parse("pi"));
     const officialThreadCwd = vi.fn(async (threadId: string) =>
-      threadId === "official-parent"
-        ? { cwd: "/official-workspace", projectId: "deleted-project" }
-        : undefined,
+      threadId === "official-parent" ? "/official-workspace" : undefined,
     );
     const value = await fixture(adapter, officialThreadCwd);
     try {
@@ -527,25 +514,24 @@ describe("HarnessDelegationCoordinator", () => {
         createRequestId: "stored-parent-request",
         harnessId: harnessIdSchema.parse("pi"),
         cwd: "/parent-workspace",
-        projectId: "project-a",
         title: "parent",
         transportModelId: "codexhost/pi-native",
         ephemeral: false,
         historyMode: "paginated",
       });
 
-      const inherited = await value.coordinator.start({
+      await value.coordinator.start({
         harnessId: "pi",
         task: "inherit external cwd",
         parentThreadId: "stored-parent",
       });
-      const explicitCwd = await value.coordinator.start({
+      await value.coordinator.start({
         harnessId: "pi",
         task: "explicit cwd",
         cwd: "/explicit-workspace",
         parentThreadId: "stored-parent",
       });
-      const staleProject = await value.coordinator.start({
+      await value.coordinator.start({
         harnessId: "pi",
         task: "inherit official cwd",
         parentThreadId: "official-parent",
@@ -562,17 +548,6 @@ describe("HarnessDelegationCoordinator", () => {
         path.resolve("/official-workspace"),
         path.resolve(process.cwd()),
       ]);
-      for (const result of [inherited, explicitCwd]) {
-        await expect(value.repository.find(result.threadId)).resolves.toMatchObject({
-          projectId: "project-a",
-        });
-        expect(value.notifications).toContainEqual(
-          expect.objectContaining({ id: result.threadId, projectId: "project-a" }),
-        );
-      }
-      await expect(value.repository.find(staleProject.threadId)).resolves.not.toHaveProperty(
-        "projectId",
-      );
       expect(officialThreadCwd.mock.calls.map(([threadId]) => threadId)).toEqual([
         "official-parent",
         "missing-parent",
@@ -1552,33 +1527,6 @@ describe("HarnessDelegationCoordinator", () => {
       await value.close();
     }
   });
-  it("sanitizes task text when creating child Thread title", async () => {
-    const adapter = new RecordingAdapter(harnessIdSchema.parse("pi"));
-    const value = await fixture(adapter);
-    try {
-      const longSuffix = "x".repeat(150);
-      await value.coordinator.start({
-        harnessId: "pi",
-        task: `\u001B[32mdeploy\u001B[0m\n\tcoordinator\r\n${longSuffix}`,
-        cwd: "/synthetic",
-        parentThreadId: "parent-thread",
-      });
-      const records = await value.repository.list();
-      expect(records).toHaveLength(1);
-      const title = records[0]?.title ?? "";
-      expect(title).not.toContain("\n");
-      expect(title).not.toContain("\u001B");
-      expect(title).not.toContain("32m");
-      expect(title).not.toContain("0m");
-      expect(title).toBe("deploy · Untitled Thread");
-      expect(title.length).toBeLessThanOrEqual(200);
-      expect(
-        sanitizeDelegationTitle(`\u001B[32mdeploy\u001B[0m\n\tcoordinator\r\n${longSuffix}`),
-      ).toHaveLength(120);
-    } finally {
-      await value.close();
-    }
-  });
 
   it.each(["result", "messages"] as const)(
     "preserves history recovery errors when reading %s",
@@ -1893,7 +1841,7 @@ describe("HarnessDelegationCoordinator", () => {
       const result = await value.coordinator.start(input);
       expect(result).toMatchObject({ parentThreadId: "client:grok-bot", status: "running" });
       await expect(value.repository.find(result.threadId)).resolves.toMatchObject({
-        title: "triage issue 12 · grok-bot",
+        title: "triage issue 12",
       });
       expect(metadata).not.toHaveBeenCalled();
       // A retry from the same client within the window returns the same child.
@@ -2003,41 +1951,5 @@ describe("HarnessDelegationCoordinator", () => {
     } finally {
       await value.close();
     }
-  });
-});
-
-describe("sanitizeDelegationTitle", () => {
-  it("strips ANSI CSI sequences without leaving visible parameter or terminator artifacts", () => {
-    const input =
-      "\u001B[32mdeploy\u001B[0m \u001B[1;31mwith colors\u001B[0m and \u001B[2K\u001B[1Gclear";
-    const result = sanitizeDelegationTitle(input);
-    expect(result).toBe("deploy with colors and clear");
-    expect(result).not.toMatch(/32m|31m|2K|1G/);
-  });
-
-  it("replaces C0 control characters and DEL with spaces, collapses whitespace, and trims", () => {
-    const input =
-      "\u0000\u0001\u0002Hello\u001F\t\nworld\u007F\r\nfrom \u001B[31mcodexhost\u001B[0m\u0000";
-    expect(sanitizeDelegationTitle(input)).toBe("Hello world from codexhost");
-    expect(sanitizeDelegationTitle(input)).not.toContain("31m");
-  });
-
-  it("handles multi-line tasks with newlines and tabs", () => {
-    const input = "\n\tFix the login authentication flow\r\n\t  and update unit tests.\n";
-    expect(sanitizeDelegationTitle(input)).toBe(
-      "Fix the login authentication flow and update unit tests.",
-    );
-  });
-
-  it("does not truncate strings within the maximum length", () => {
-    const input = "a".repeat(120);
-    expect(sanitizeDelegationTitle(input)).toBe("a".repeat(120));
-  });
-
-  it("truncates strings exceeding maximum length and appends an ellipsis keeping total length within limit", () => {
-    const input = "a".repeat(121);
-    const sanitized = sanitizeDelegationTitle(input);
-    expect(sanitized).toBe(`${"a".repeat(117)}...`);
-    expect(sanitized).toHaveLength(120);
   });
 });

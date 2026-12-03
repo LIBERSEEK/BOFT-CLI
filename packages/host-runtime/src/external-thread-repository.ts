@@ -104,14 +104,12 @@ export interface ExternalThreadStore extends GroupRoomStore {
     mappings: StoredTurnMappingV1[],
   ): Promise<StoredThreadRecordV1>;
   setTitle: MappingStore["setTitle"];
-  setCwd: MappingStore["setCwd"];
   touch(hostThreadId: HostThreadId): Promise<StoredThreadRecordV1>;
   setTransportModelId(
     hostThreadId: HostThreadId,
     transportModelId: string,
   ): Promise<StoredThreadRecordV1>;
   setArchived(hostThreadId: HostThreadId, archived: boolean): Promise<StoredThreadRecordV1>;
-  setPinned(hostThreadId: HostThreadId, isPinned: boolean): Promise<StoredThreadRecordV1>;
   appendPendingInjectedText(
     hostThreadId: HostThreadId,
     texts: readonly string[],
@@ -434,10 +432,6 @@ export class ExternalThreadRepository {
     return this.store.setTitle(hostThreadId, title, options);
   }
 
-  setCwd(hostThreadId: HostThreadId, cwd: string): Promise<StoredThreadRecordV1> {
-    return this.store.setCwd(hostThreadId, cwd);
-  }
-
   /** A presentation hint, never a title. Call with the known beginning of history. */
   async updatePreview(
     record: StoredThreadRecordV1,
@@ -481,11 +475,6 @@ export class ExternalThreadRepository {
 
   setArchived(hostThreadId: HostThreadId, archived: boolean): Promise<StoredThreadRecordV1> {
     return this.store.setArchived(hostThreadId, archived);
-  }
-
-  /** 更新 External Thread 由 Host 持有的持久化置顶元数据。 */
-  setPinned(hostThreadId: HostThreadId, isPinned: boolean): Promise<StoredThreadRecordV1> {
-    return this.store.setPinned(hostThreadId, isPinned);
   }
 
   updateMetadata(
@@ -988,7 +977,7 @@ export function externalThreadValue(input: {
     canAcceptDirectInput: record.subagent ? false : input.loaded === false ? null : true,
     historyMode: record.historyMode,
     ...(record.roleSnapshot ? { roleSnapshot: record.roleSnapshot } : {}),
-    isPinned: record.isPinned,
+    isPinned: false,
     projectId: record.projectId ?? null,
     ...(record.projectlessWorkspace && !record.projectId
       ? {

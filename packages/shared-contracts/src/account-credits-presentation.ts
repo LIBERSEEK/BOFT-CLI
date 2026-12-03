@@ -134,7 +134,7 @@ export function groupAccountCreditsWindows(
       window: {
         label,
         ...(inlineScope ? { scopeLabel: inlineScope } : {}),
-        usedPercent: entry.usedPercent ?? 0,
+        usedPercent: entry.usedPercent,
         ...(entry.used === undefined ? {} : { used: entry.used }),
         ...(entry.limit === undefined ? {} : { limit: entry.limit }),
         ...(entry.unit === undefined ? {} : { unit: entry.unit }),

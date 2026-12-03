@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-export const CODEX_API_AUTH_IDENTITY_FALLBACK = "BANK OF TOKEN";
+export const CODEX_API_AUTH_IDENTITY_FALLBACK = "API Key";
 
 export type CodexHomeAuthKind = "api" | "chatgpt";
 
@@ -212,22 +212,9 @@ async function readOptionalUtf8(file: string): Promise<string | undefined> {
   }
 }
 
-function authJsonApiKey(authJson: string | undefined): string | undefined {
-  if (!authJson) return undefined;
-  try {
-    const auth = JSON.parse(authJson) as Record<string, unknown>;
-    return typeof auth.api_key === "string" && auth.api_key.trim()
-      ? auth.api_key.trim()
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Local API credentials for usage queries. Never include this in renderer-facing summaries. */
 export function inspectCodexApiUsageSource(input: {
   readonly configToml?: string;
-  readonly authJson?: string;
   readonly env?: NodeJS.ProcessEnv;
 }): CodexApiUsageSource | null {
   const provider = parseModelProviderAuth(input.configToml);
@@ -235,9 +222,7 @@ export function inspectCodexApiUsageSource(input: {
   if (!baseUrl) return null;
   const env = input.env ?? process.env;
   const apiKey =
-    provider?.bearerToken?.trim() ||
-    authJsonApiKey(input.authJson) ||
-    (provider?.envKey ? env[provider.envKey]?.trim() : undefined);
+    provider?.bearerToken?.trim() || (provider?.envKey ? env[provider.envKey]?.trim() : undefined);
   if (!apiKey) return null;
   return { baseUrl, apiKey };
 }
@@ -258,14 +243,9 @@ export async function inspectCodexHomeApiUsageSource(
   codexHome: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<CodexApiUsageSource | null> {
-  const root = path.resolve(codexHome);
-  const [configToml, authJson] = await Promise.all([
-    readOptionalUtf8(path.join(root, "config.toml")),
-    readOptionalUtf8(path.join(root, "auth.json")),
-  ]);
+  const configToml = await readOptionalUtf8(path.resolve(codexHome, "config.toml"));
   return inspectCodexApiUsageSource({
     ...(configToml ? { configToml } : {}),
-    ...(authJson ? { authJson } : {}),
     env,
   });
 }

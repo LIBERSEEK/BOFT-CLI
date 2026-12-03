@@ -224,7 +224,7 @@ export const accountCreditsSnapshotSchema = z
     unit: z.string().trim().min(1).max(32).optional(),
     /** Native label when the primary limit is scoped to a model or product group. */
     label: z.string().min(1).optional(),
-    usedPercent: usagePercentSchema.optional(),
+    usedPercent: usagePercentSchema,
     remaining: z.number().finite().optional(),
     scope: accountCreditsScopeSchema.optional(),
     localizations: harnessLocalizationsSchema.optional(),
@@ -235,12 +235,6 @@ export const accountCreditsSnapshotSchema = z
   })
   .strict()
   .superRefine((credits, context) => {
-    if (credits.usedPercent === undefined && credits.remaining === undefined) {
-      context.addIssue({
-        code: "custom",
-        message: "Account credits must include usedPercent or remaining",
-      });
-    }
     if (credits.remaining !== undefined && !credits.unit) {
       context.addIssue({
         code: "custom",

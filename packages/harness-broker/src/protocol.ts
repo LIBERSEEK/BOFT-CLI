@@ -7,7 +7,6 @@ export const HARNESS_BROKER_MAX_FRAME_BYTES = 8 * 1024 * 1024;
 export const HARNESS_BROKER_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 export const HARNESS_BROKER_MAX_PENDING_REQUESTS = 32;
 export const HARNESS_BROKER_REQUEST_TIMEOUT_MS = 15_000;
-/** Keeps worst-case bounded Session metadata below the Broker frame limit. */
 export const HARNESS_BROKER_SESSION_IMPORT_PAGE_SIZE = 100;
 /** A broker with no open Session and no request for this long exits until next needed. */
 export const HARNESS_BROKER_IDLE_TIMEOUT_MS = 60 * 60 * 1000;

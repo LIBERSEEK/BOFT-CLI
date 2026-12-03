@@ -3289,7 +3289,12 @@ describe("Renderer Codex Accounts page", () => {
     const inspectCodexAccountUsage = vi.fn(async ({ accountId }: { accountId: string }) => ({
       accountId,
       usage: null,
-      accountCredits: { remaining: 42.125, unit: "USD", periodType: "unknown" as const },
+      accountCredits: {
+        usedPercent: 0,
+        remaining: 42.125,
+        unit: "USD",
+        periodType: "unknown" as const,
+      },
       freshness: "live" as const,
       observedAt: "2026-09-10T03:32:00.000Z",
     }));

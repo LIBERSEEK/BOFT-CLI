@@ -70,7 +70,6 @@ it("preserves a live Claude continuation identity through refresh, reload and ex
     deleteSession: async () => undefined,
     forkSession,
     getSessionInfo: async () => ({ cwd: "/synthetic" }),
-    listSessions: async () => [],
     readSessionMessages: async ({ sessionId }) => structuredClone(histories.get(sessionId) ?? []),
     readSubagentMessages: async () => [],
     createTransport: (input) => {
@@ -99,7 +98,7 @@ it("preserves a live Claude continuation identity through refresh, reload and ex
         init: async () => ({ status: "succeeded" }),
         recap: async () => ({ status: "succeeded" }),
         runTurn: async (text, userId, onEvent) => {
-          if (typeof text !== "string") throw new Error("Unexpected image in continuation fixture");
+          if (typeof text !== "string") throw new Error("Expected a text Turn");
           histories.set(input.sessionId, [
             message(input.sessionId, "user", userId, text),
             message(input.sessionId, "assistant", "requested-answer", "Started background Bash"),

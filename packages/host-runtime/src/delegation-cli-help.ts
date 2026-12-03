@@ -23,7 +23,7 @@ Read a file explicitly linked in the latest final report, inside the Thread work
 Register a named external client for HTTP/MCP or a separate CLI identity. Normal same-user CLI calls authenticate automatically and do not need registration. Prints the client token once; it is not stored in a readable form and cannot be shown again.
 The client sets CODEXHOST_CLIENT_TOKEN (or CODEXHOST_CLIENT_TOKEN_FILE) and then uses the same delegate, thread and harness commands, or the MCP endpoint, against the external client listener (127.0.0.1:4398 unless CODEXHOST_EXTERNAL_CLIENT_PORT says otherwise).
 Names use lowercase letters, digits and hyphens; local-cli is reserved.
---scope read allows host list and info, project list, harness list and inspect, thread read, file, wait, list and watches, and events only. dispatch (default) also allows delegate start and thread send, answer, export, cancel and watch; a read client gets FORBIDDEN for those.`,
+--scope read allows host info, project list, harness list and inspect, thread read, file, wait, list and watches, and events only. dispatch (default) also allows delegate start and thread send, answer, export, cancel and watch; a read client gets FORBIDDEN for those.`,
   "client set": `boft client set <name> --scope read|dispatch
 Change a client's scope. Takes effect on its next request; the token stays the same.`,
   events: `boft events [--after <id>] [--limit <n>] [--follow true|false]
@@ -69,7 +69,7 @@ Without --interrupt, --steer true or --mailbox true, THREAD_BUSY means the curre
 --steer true and --interrupt true are mutually exclusive, and --mailbox true cannot be combined with either; such requests are rejected before sending. --steer true and --interrupt may start ahead of queued follow-ups.
 --steer true uses the same adjustment operation as Desktop: native steering where supported, otherwise stop and resend. An idle Thread starts a new Turn. Omitted or false keeps the busy rejection above.
 Success confirms acceptance, not execution in the current Turn or task completion. Use read/wait to observe the result.
---watch true registers a watch only after sending succeeds, notifying the resolved caller (CODEXHOST_THREAD_ID, then CODEX_THREAD_ID; otherwise the external client itself). The response's watch field has the same shape as delegate start: watching/alreadyTerminal, or notRegistered with a reason, including a missing caller. --watch-timeout-ms requires --watch true and defaults to 1740000 (29 min). Cross-host watches are unsupported.`,
+--watch true registers a watch only after sending succeeds, notifying the resolved caller (CODEXHOST_THREAD_ID, then CODEX_THREAD_ID; otherwise the external client itself). The response's watch field has the same shape as delegate start: watching/alreadyTerminal, or notRegistered with a reason, including a missing caller. --watch-timeout-ms requires --watch true and defaults to 1740000 (29 min).`,
   "thread cancel": `boft thread cancel <thread> [--host <hostId>] [--format json|compact|text]
 Request cancellation of the active Turn while preserving the Thread and history. Accepts thread://<id>?hostId=<encoded-host-id> or --host <remote-peer:id> for paired Peers.
 Accepted cancellation also removes all watches on that Thread; thread send --interrupt instead preserves them.
@@ -148,8 +148,8 @@ export const DELEGATION_HELP = `usage:
   boft client add|list|set|remove
   boft events
 
-Use <command> --help for its options. Use boft host list to discover paired Peers and boft harness list to discover available Harnesses.
-Outside a boft session, the CLI reads private cli-credentials.json from the local data directory automatically. The Host and its external listener must be running. No client add or token environment variable is needed; these calls share the local-cli identity. Explicit client credentials override discovery.
+Use <command> --help for its options. Use harness list to discover targets.
+Outside a BOFT CLI session, the CLI reads private cli-credentials.json from the local data directory automatically. The Host and its external listener must be running. No client add or token environment variable is needed; these calls share the local-cli identity. Explicit client credentials override discovery.
 ${COMMON_HELP}
 `;
 

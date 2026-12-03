@@ -634,9 +634,7 @@ describe("AppServerHost HarnessAdapter projection", () => {
 
     await expect(pending).resolves.toMatchObject({ harnessId: "pi", status: "running" });
     expect(fixture.adapter.sessions[0]?.cwd).toBe(path.resolve("/native-workspace"));
-    expect((await fixture.mappingStore.listThreads())[0]?.title).toBe(
-      "inherit workspace · Native project",
-    );
+    expect((await fixture.mappingStore.listThreads())[0]?.title).toBe("inherit workspace");
     fixture.adapter.sessions[0]?.succeedTurn();
     await stopFixture(fixture);
   });
@@ -1511,7 +1509,7 @@ describe("AppServerHost HarnessAdapter projection", () => {
     fixture.official.stdout.write(
       `${JSON.stringify({ id: threadStart.id, result: { thread: { id: "native-child" } } })}\n`,
     );
-    await answerOfficialChildName(fixture, "Auth review · Main review");
+    await answerOfficialChildName(fixture, "Auth review");
     const turnStart = await readJsonLine(fixture.official.stdin);
     expect(turnStart).toMatchObject({
       method: "turn/start",
@@ -2515,46 +2513,6 @@ describe("AppServerHost HarnessAdapter projection", () => {
     await expect(fixture.mappingStore.getThread(threadId)).resolves.toMatchObject({
       archived: true,
     });
-    await stopFixture(fixture);
-  });
-
-  it("persists External pin metadata and fails mixed metadata updates closed", async () => {
-    const fixture = createFixture();
-    const officialWrite = vi.fn();
-    fixture.official.stdin.on("data", officialWrite);
-    const threadId = await startPiThread(fixture);
-    writeRequest(fixture.desktopInput, {
-      id: 53,
-      method: "thread/metadata/update",
-      params: { threadId, isPinned: true },
-    });
-    await expect(
-      fixture.collector.waitFor((message) => requestId(message, 53)),
-    ).resolves.toMatchObject({ result: { thread: { id: threadId, isPinned: true } } });
-    writeRequest(fixture.desktopInput, {
-      id: 54,
-      method: "thread/metadata/update",
-      params: { threadId, isPinned: false, gitInfo: { branch: "main", sha: null } },
-    });
-    await expect(
-      fixture.collector.waitFor((message) => requestId(message, 54)),
-    ).resolves.toMatchObject({
-      error: { code: -32078, message: "External Thread metadata fields are unsupported: isPinned" },
-    });
-    writeRequest(fixture.desktopInput, {
-      id: 58,
-      method: "thread/future/manage",
-      params: { threadId, futureMetadata: true },
-    });
-    await expect(
-      fixture.collector.waitFor((message) => requestId(message, 58)),
-    ).resolves.toMatchObject({
-      error: { code: -32076, message: "External Thread does not support thread/future/manage" },
-    });
-    expect(officialWrite).not.toHaveBeenCalled();
-    const stored = await fixture.mappingStore.getThread(hostThreadIdSchema.parse(threadId));
-    expect(stored).toMatchObject({ isPinned: true });
-    expect(stored).not.toHaveProperty("gitInfo");
     await stopFixture(fixture);
   });
 

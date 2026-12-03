@@ -62,6 +62,7 @@ import {
   webOpenResultSchema,
   externalUrlOpenParamsSchema,
   externalUrlOpenResultSchema,
+  jsonObjectSchema,
 } from "@codexhost/shared-contracts";
 import {
   DELEGATION_MENTION_PATH_PREFIX,
@@ -338,6 +339,9 @@ import {
   SingleNativeCodexAccount,
   type CodexAccountControl,
 } from "./account/codex-account-control.js";
+import { projectCodexAccountAuth } from "./account/codex-account-auth-projection.js";
+import { inspectCodexApiAccountCredits } from "./account/codex-api-usage.js";
+import { inspectCodexHomeAuth, type CodexHomeAuthInspection } from "./account/codex-home-auth.js";
 
 import {
   createOwnedConnectionBackend,
@@ -1067,6 +1071,7 @@ export class AppServerHost {
   #officialRuntimeScope: OfficialRuntimeScope;
   #ownsOfficialRuntimeScope: boolean;
   #accountControl: CodexAccountControl;
+  #officialHomeAuth: CodexHomeAuthInspection | undefined;
   #nativeAccountObserver: NativeAccountObserver | undefined;
   #externalAdapters: Map<ExternalHarnessId, HarnessAdapter>;
   #pluginDescriptors: HarnessPluginDescriptor[] = [];
@@ -1381,7 +1386,13 @@ export class AppServerHost {
       ? new NativeAccountObserver({
           control: this.#accountControl,
           scope: this.#officialRuntimeScope,
-          notify: (method, params) => this.#writer.json({ method, params }),
+          notify: async (method, params) => {
+            if (method === "codexhost/account/changed") {
+              const snapshot = await this.#codexAccountSnapshot(false, true);
+              params = jsonObjectSchema.parse(snapshot);
+            }
+            return this.#writer.json({ method, params });
+          },
           diagnose: () =>
             this.#diagnose("Codex Account identity or notification could not be updated"),
         })
@@ -1403,9 +1414,13 @@ export class AppServerHost {
         if (replaced) this.#scheduleSectionReconciliation();
         return;
       }
-      const snapshot = this.#accountControl.snapshot();
-      void this.#writer
-        .json({ method: "codexhost/account/changed", params: jsonValueSchema.parse(snapshot) })
+      void this.#codexAccountSnapshot()
+        .then((snapshot) =>
+          this.#writer.json({
+            method: "codexhost/account/changed",
+            params: jsonValueSchema.parse(snapshot),
+          }),
+        )
         .catch(() => undefined);
     });
     this.#repository = new ExternalThreadRepository(
@@ -1535,7 +1550,6 @@ export class AppServerHost {
         this.#startOfficialDelegation(input, resolveConfiguration, readParent, role),
       listOfficial: (input) => this.#listDelegationThreads(input),
       officialThreadMetadata: (threadId) => this.#readThreadMetadata(threadId),
-      projectExists: (projectId) => this.#projectExists(projectId),
       sharedParentMetadata: async (threadId) => {
         const bridge = options.sharedThreads;
         if (!bridge?.options.delegateCreates) return null;
@@ -3556,16 +3570,39 @@ export class AppServerHost {
     return this.#accountControl.currentAccountId();
   }
 
-  async #codexAccountSnapshot(refresh = false) {
-    return refresh
-      ? (this.#accountControl.refresh?.() ?? this.#accountControl.snapshot())
+  async #codexAccountSnapshot(refresh = false, refreshHomeAuth = refresh) {
+    const snapshot = refresh
+      ? ((await this.#accountControl.refresh?.()) ?? this.#accountControl.snapshot())
       : this.#accountControl.snapshot();
+    if (refreshHomeAuth || !this.#officialHomeAuth) {
+      this.#officialHomeAuth = await inspectCodexHomeAuth(
+        this.#officialRuntimeScope.permanentHome,
+      ).catch(() => undefined);
+    }
+    return projectCodexAccountAuth(snapshot, this.#officialHomeAuth);
   }
 
   async #handleCodexAccountRequest(request: JsonRpcRequest): Promise<void> {
     try {
       if (request.method === "codexhost/account/usage/inspect") {
         const { accountId, refresh } = codexAccountUsageParamsSchema.parse(requestObject(request));
+        const snapshot = await this.#codexAccountSnapshot(false, true);
+        const account = snapshot.accounts.find((candidate) => candidate.accountId === accountId);
+        if (snapshot.currentAccountId === accountId && account?.authKind === "api") {
+          const accountCredits = await inspectCodexApiAccountCredits(
+            this.#officialRuntimeScope.permanentHome,
+            { env: this.#options.environment ?? process.env },
+          );
+          const result = codexAccountUsageResultSchema.parse({
+            accountId,
+            usage: null,
+            ...(accountCredits ? { accountCredits } : {}),
+            freshness: "live",
+            observedAt: new Date().toISOString(),
+          });
+          await this.#writer.json(rpcEnvelope(request, { result: jsonValueSchema.parse(result) }));
+          return;
+        }
         if (accountId !== (await this.#currentCodexAccountId()))
           throw new Error("Unknown Codex Account");
         const observation = await this.#refreshOfficialRateLimits(accountId, refresh === true);
@@ -3707,10 +3744,10 @@ export class AppServerHost {
     if (!thread) return null;
     const title =
       typeof thread.name === "string" && thread.name.trim() ? thread.name : thread.preview;
-    const projectId = storedThreadMetadataV1Schema.shape.projectId.safeParse(thread.projectId);
+    const projectId = typeof thread.projectId === "string" ? thread.projectId.trim() : undefined;
     return {
       ...(typeof thread.cwd === "string" && thread.cwd.trim() ? { cwd: thread.cwd } : {}),
-      ...(projectId.success && projectId.data ? { projectId: projectId.data } : {}),
+      ...(projectId ? { projectId } : {}),
       ...(typeof title === "string" && title.trim() ? { title } : {}),
     };
   }
@@ -4096,9 +4133,7 @@ export class AppServerHost {
     const cwd = path.resolve(input.cwd);
     const started = await this.#requestOfficial("thread/start", {
       cwd,
-      ...(parent.projectId && (await this.#projectExists(parent.projectId))
-        ? { projectId: parent.projectId }
-        : {}),
+      ...(parent.projectId ? { projectId: parent.projectId } : {}),
       ...nativeSelection,
       approvalPolicy: "never",
       sandbox: "danger-full-access",

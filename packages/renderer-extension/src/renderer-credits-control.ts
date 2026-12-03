@@ -688,7 +688,7 @@ export function mountRendererCreditsControl(composerId: string): RendererCredits
 export function composerCreditsChipVisible(
   accountCredits: AccountCreditsSnapshot | null,
 ): accountCredits is AccountCreditsSnapshot & { usedPercent: number } {
-  return accountCredits !== null && accountCredits.usedPercent !== undefined;
+  return accountCredits !== null && accountCredits.remaining === undefined;
 }
 
 export function composerAccountCredits(

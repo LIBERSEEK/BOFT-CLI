@@ -185,7 +185,6 @@ export class FakeHarnessSession implements HarnessSession {
     options: { itemId?: HostItemId; title?: string; expiresAt?: string };
   } | null = null;
   #nextRejection: HarnessError | null = null;
-  #nextCancelRejection: HarnessError | null = null;
   #state: HarnessSessionState;
   #snapshot: HostThreadSnapshot;
   #turnOrdinal = 0;
@@ -338,30 +337,6 @@ export class FakeHarnessSession implements HarnessSession {
     this.#nextRejection = error;
   }
 
-  rejectNextCancel(
-    error: HarnessError = {
-      code: "invalidRequest",
-      message: "No matching Turn",
-      retryable: false,
-    },
-  ): void {
-    this.#nextCancelRejection = error;
-  }
-
-  completeAgentMessageWithText(text: string): void {
-    const active = this.#requireActive();
-    const item = [...active.items.values()].find(
-      (candidate): candidate is HostAgentMessageItem => candidate.type === "agentMessage",
-    );
-    if (!item) throw new Error("Fake Harness Session has no Agent Message Item");
-    active.items.delete(item.itemId);
-    this.#event({
-      type: "item.completed",
-      turnId: active.command.turnId,
-      snapshot: { item: { ...item, text }, outcome: { status: "succeeded" } },
-    });
-  }
-
   rejectNextModelSelection(error: HarnessError): void {
     this.#nextModelRejection = error;
   }
@@ -437,10 +412,7 @@ export class FakeHarnessSession implements HarnessSession {
         },
       };
     }
-    const text = command.input
-      .filter((input): input is Extract<typeof input, { type: "text" }> => input.type === "text")
-      .map((input) => input.text)
-      .join("\n");
+    const text = command.input.map((input) => input.text).join("\n");
     if (text.length === 0) {
       return {
         ok: false,
@@ -481,16 +453,6 @@ export class FakeHarnessSession implements HarnessSession {
       this.requestApproval(pending.title, pending.description);
     }
     return { ok: true, value: { turnId: command.turnId } };
-  }
-
-  /** Test helper: inject a Host event as if the native session produced it. */
-  emitEvent(event: HostEvent): void {
-    this.#event(event);
-  }
-
-  /** Test helper: drop the active Turn without emitting a terminal event. */
-  abandonTurn(): void {
-    this.#active = null;
   }
 
   /** The next native steer is refused without taking its input, as when it cannot join now. */
@@ -594,6 +556,11 @@ export class FakeHarnessSession implements HarnessSession {
     active.items.delete(itemId);
     active.completedItems.push({ item, outcome: { status: "succeeded" } });
     this.#event({ type: "item.detached", turnId: active.command.turnId, itemId });
+  }
+
+  /** Emits an event outside the scripted Turn, e.g. a detached Item's later output. */
+  emitEvent(event: HostEvent): void {
+    this.#event(event);
   }
 
   appendCommandOutput(itemId: HostItemId, text: string): void {
@@ -984,11 +951,6 @@ export class FakeHarnessSession implements HarnessSession {
   }
 
   #cancel(command: TurnCancelCommand): HarnessResult<TurnCancelAccepted> {
-    if (this.#nextCancelRejection) {
-      const error = this.#nextCancelRejection;
-      this.#nextCancelRejection = null;
-      return { ok: false, error };
-    }
     const active = this.#active;
     if (!active || active.command.turnId !== command.turnId) {
       return { ok: false, error: invalidState("Turn Cancel must reference the active Turn") };

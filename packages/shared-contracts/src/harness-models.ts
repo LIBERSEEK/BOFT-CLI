@@ -287,12 +287,6 @@ export const harnessSessionCapabilitiesSchema = z
       })
       .strict()
       .optional(),
-    input: z
-      .object({
-        image: z.boolean(),
-      })
-      .strict()
-      .optional(),
     /** True only when `turn.steer` delivers input into the active Turn through a native primitive. */
     steer: z.boolean().optional(),
     /**

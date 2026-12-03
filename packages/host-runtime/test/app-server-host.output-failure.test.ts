@@ -136,7 +136,6 @@ describe("AppServerHost output failure", () => {
         },
       });
       await fixture.collector.waitFor((message) => threadStatus(message, threadId, "idle"));
-      // A projector invariant failure ends the Turn and retires the broken Session.
       expect(close).toHaveBeenCalledOnce();
       expect(
         fixture.collector.messages.filter((message) =>

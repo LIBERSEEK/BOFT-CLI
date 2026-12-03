@@ -7,7 +7,7 @@ import type {
   HostItemSnapshot,
   HostItemUpdate,
   HostQuestionInteraction,
-  HostTurnInput,
+  HostTextInput,
   HostToolOutput,
   HostTurnSnapshot,
   HistoricalTurnOutcome,
@@ -107,16 +107,9 @@ function resolvedItemDurationMs(
 
 function hasDuration(
   item: HostItem,
-): item is Extract<
-  HostItem,
-  { type: "commandExecution" | "toolExecution" | "mcpToolCall" | "reasoning" | "agentMessage" }
-> {
+): item is Extract<HostItem, { type: "commandExecution" | "toolExecution" | "mcpToolCall" }> {
   return (
-    item.type === "commandExecution" ||
-    item.type === "toolExecution" ||
-    item.type === "mcpToolCall" ||
-    item.type === "reasoning" ||
-    item.type === "agentMessage"
+    item.type === "commandExecution" || item.type === "toolExecution" || item.type === "mcpToolCall"
   );
 }
 
@@ -558,21 +551,15 @@ function collabAgentStatus(
   }
 }
 
-/** Echo image inputs and restore text attachment paths as Desktop thumbnails. */
-function projectUserInput(input: readonly HostTurnInput[]): JsonObject[] {
+/**
+ * A Harness receives a turn's images only as the attachment paths in its text. Restore them as
+ * native `localImage` input, from which Desktop draws thumbnails instead of file chips.
+ */
+function projectUserInput(input: readonly HostTextInput[]): JsonObject[] {
   return [
-    ...input.map((part) =>
-      part.type === "image"
-        ? {
-            type: "inputImage",
-            imageUrl: `data:${part.mimeType};base64,${part.base64Data}`,
-          }
-        : { type: "text", text: part.text, text_elements: [] },
-    ),
-    ...input.flatMap((part) =>
-      part.type === "text"
-        ? desktopImageAttachmentPaths(part.text).map((path) => ({ type: "localImage", path }))
-        : [],
+    ...input.map(({ text }) => ({ type: "text", text, text_elements: [] })),
+    ...input.flatMap(({ text }) =>
+      desktopImageAttachmentPaths(text).map((path) => ({ type: "localImage", path })),
     ),
   ];
 }
@@ -590,18 +577,8 @@ function projectUserMessage(
   };
 }
 
-function projectReasoningPreview(
-  itemId: HostItemId,
-  summary: string[],
-  durationMs: number | null = null,
-): JsonObject {
-  return {
-    id: reasoningPreviewItemId(itemId),
-    type: "reasoning",
-    summary,
-    content: [],
-    durationMs,
-  };
+function projectReasoningPreview(itemId: HostItemId, summary: string[]): JsonObject {
+  return { id: reasoningPreviewItemId(itemId), type: "reasoning", summary, content: [] };
 }
 
 function projectItem(
@@ -621,13 +598,11 @@ function projectItem(
         text: item.text,
         phase: item.phase ?? null,
         memoryCitation: null,
-        durationMs: item.durationMs ?? null,
       };
     case "reasoning":
       return projectReasoningPreview(
         item.itemId,
         reasoningSummaryParts(reasoningDisplayText(item.text), true),
-        item.durationMs ?? null,
       );
     case "contextCompaction":
       return { id: item.itemId, type: "contextCompaction" };
@@ -825,7 +800,7 @@ export function projectHistoricalTurn(
     return item.type === "reasoning"
       ? [
           projectItem(item, outcome, cwd, true, input.threadId ?? ""),
-          projectReasoningTranscriptItem(item, outcome, cwd, item.durationMs ?? null),
+          projectReasoningTranscriptItem(item, outcome, cwd),
         ]
       : [
           {
@@ -1655,7 +1630,7 @@ export class CodexTurnProjector {
     );
   }
 
-  #completeTurn(event: TurnCompletedEvent, emittedAtMs: number): CodexTurnProjection {
+  #completeTurn(event: TurnCompletedEvent, completedAtMs: number): CodexTurnProjection {
     this.#requireStarted();
     for (const interaction of this.#interactions.values()) {
       const hasOwner =
@@ -1670,9 +1645,6 @@ export class CodexTurnProjector {
     );
     if (active.length > 0) throw new Error("Host Turn completed with active Items");
     this.#completed = true;
-    // A replayed or buffered Turn carries its native completion time; only fall
-    // back to the emission wall clock when the adapter could not observe it.
-    const completedAtMs = event.completedAtMs ?? emittedAtMs;
     this.#terminalOutcome = event.outcome;
     const completedAt = Math.floor(completedAtMs / 1000);
     const error = turnError(event.outcome);
@@ -1758,7 +1730,7 @@ export class CodexTurnProjector {
           : []),
         {
           method: "turn/completed",
-          emittedAtMs,
+          emittedAtMs: completedAtMs,
           params: { threadId: this.#threadId, turn },
         },
       ],
@@ -1883,11 +1855,7 @@ export class CodexTurnProjector {
   #openReasoningPreview(projected: ProjectedItem): JsonObject | null {
     // Reads must agree with the already streamed preview, not settle its title early.
     return projected.item.type === "reasoning" && projected.outcome === null
-      ? projectReasoningPreview(
-          projected.item.itemId,
-          [...projected.reasoningSummary],
-          projected.item.durationMs ?? null,
-        )
+      ? projectReasoningPreview(projected.item.itemId, [...projected.reasoningSummary])
       : null;
   }
 
