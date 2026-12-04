@@ -17,7 +17,7 @@ const acknowledged = { result: { acknowledged: true } };
 const release = () =>
   Response.json({
     tag_name: `v${version}`,
-    html_url: `https://github.com/BytePioneer-AI/codex-host/releases/tag/v${version}`,
+    html_url: `https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v${version}`,
     published_at: "2026-11-22T00:00:00Z",
     draft: false,
     prerelease: false,

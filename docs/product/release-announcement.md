@@ -4,7 +4,7 @@
 
 ## 内容来源
 
-- 公告取自**当前运行版本**对应的 GitHub Release（`v<版本>`），不是最新版。草稿、预发布、不存在的 Release，以及正文里没有主题的 Release，都不弹。开发版本（如 `0.24.0-dev`）没有对应的 Release，同样不弹。
+- 公告取自 [LIBERSEEK/BOFT-CLI](https://github.com/LIBERSEEK/BOFT-CLI/releases) 中与**当前运行版本**对应的 GitHub Release（`v<版本>`）。草稿、预发布、不存在的 Release，以及正文里没有主题的 Release，都不弹。开发版本（如 `0.24.0-dev`）没有对应的 Release，同样不弹。
 - 正文按 [`codexhost-release`](../../.agents/skills/codexhost-release/references/release-guide.md) 模板写作：以第一条 `---` 为界，前面是中文，后面是英文。每种语言只取第一个 `## ` 标题之前的部分：
   - 第一段是总结；
   - 每个 `### <图标> <标题>` 开始一个主题，标题下面是说明；

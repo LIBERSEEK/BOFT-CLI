@@ -8,13 +8,13 @@ import type { ArtifactSource } from "./artifact.js";
 import { parseReleaseAnnouncementMarkdown } from "./release-announcement.js";
 import { requireSemanticVersion } from "./status.js";
 
-export const CODEXHOST_LATEST_RELEASE_URL =
-  "https://api.github.com/repos/LIBERSEEK/BOFT-CLI/releases/latest";
+const RELEASES_API_URL = "https://api.github.com/repos/LIBERSEEK/BOFT-CLI/releases";
+export const CODEXHOST_LATEST_RELEASE_URL = `${RELEASES_API_URL}/latest`;
 
 const SHA256_DIGEST_PATTERN = /^sha256:([0-9a-f]{64})$/u;
 // The organization login may be shown as LiberSeek or LIBERSEEK. Both identify this repository.
 const RELEASE_NOTES_URL_PATTERN =
-  /^https:\/\/github\.com\/(LiberSeek|LIBERSEEK)\/BOFT-CLI\/releases\/tag\/(v[0-9A-Za-z.+-]+)$/u;
+  /^https:\/\/github\.com\/(?:LiberSeek|LIBERSEEK)\/BOFT-CLI\/releases\/tag\/(v[0-9A-Za-z.+-]+)$/u;
 const DOWNLOAD_URL_PREFIXES = [
   "https://github.com/LiberSeek/BOFT-CLI/releases/download/",
   "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/",
@@ -113,7 +113,7 @@ export function parseLatestGitHubRelease(value: unknown): CodexhostLatestRelease
   }
   const version = requireSemanticVersion(release.tag_name.slice(1));
   const notesMatch = RELEASE_NOTES_URL_PATTERN.exec(release.html_url);
-  if (!notesMatch || notesMatch[2] !== release.tag_name) {
+  if (!notesMatch || notesMatch[1] !== release.tag_name) {
     throw new Error("GitHub Release notes URL does not match its tag");
   }
   const releaseNotes =
@@ -183,7 +183,7 @@ export async function fetchGitHubReleaseAnnouncement(
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
     const response = await requestGitHubRelease(
-      `https://api.github.com/repos/BytePioneer-AI/codex-host/releases/tags/${encodeURIComponent(tag)}`,
+      `${RELEASES_API_URL}/tags/${encodeURIComponent(tag)}`,
       { ...options, signal },
     );
     if (!response.ok) return null;

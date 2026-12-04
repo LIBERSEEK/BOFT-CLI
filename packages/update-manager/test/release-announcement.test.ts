@@ -29,7 +29,7 @@ Desktop and Web share one set of plugins, and Widgets and Pages work on both; in
 const markdown = `${zh}\n\n---\n\n${en}`;
 const version = "0.24.0";
 const publishedAt = "2026-11-22T00:00:00Z";
-const url = `https://github.com/BytePioneer-AI/codex-host/releases/tag/v${version}`;
+const url = `https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v${version}`;
 
 test.each([
   {
@@ -118,6 +118,14 @@ test.each([
     status: 200,
     available: false,
   },
+  {
+    name: "upstream repository link",
+    overrides: {
+      html_url: `https://github.com/BytePioneer-AI/codex-host/releases/tag/v${version}`,
+    },
+    status: 200,
+    available: false,
+  },
   { name: "missing", overrides: {}, status: 404, available: false },
 ])("reads the exact tag's $name response", async ({ overrides, status, available }) => {
   const fetch = vi.fn(async () =>
@@ -136,7 +144,7 @@ test.each([
   );
   const announcement = await fetchGitHubReleaseAnnouncement(version, { fetch });
   expect(fetch).toHaveBeenCalledWith(
-    `https://api.github.com/repos/BytePioneer-AI/codex-host/releases/tags/v${version}`,
+    `https://api.github.com/repos/LIBERSEEK/BOFT-CLI/releases/tags/v${version}`,
     expect.objectContaining({ redirect: "error", signal: expect.any(AbortSignal) }),
   );
   if (available) expect(announcement).toMatchObject({ version, publishedAt, url });

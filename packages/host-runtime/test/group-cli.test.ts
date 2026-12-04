@@ -159,11 +159,11 @@ it("posts through both credential paths, supports repeated --to and stdin, and r
 it("explains commands without a Host and rejects conflicting post input before connecting", async () => {
   expect(await cli({}, ["group", "--help"])).toMatchObject({
     code: 0,
-    output: expect.stringContaining("codexhost group list"),
+    output: expect.stringContaining("boft group list"),
   });
   expect(await cli({}, ["group", "--help"])).toMatchObject({
     code: 0,
-    output: expect.stringContaining("codexhost group member rebind"),
+    output: expect.stringContaining("boft group member rebind"),
   });
   expect(await cli({}, ["group", "list", "--help"])).toMatchObject({
     code: 0,
@@ -171,7 +171,7 @@ it("explains commands without a Host and rejects conflicting post input before c
   });
   expect(await cli({}, ["group", "member", "--help"])).toMatchObject({
     code: 0,
-    output: expect.stringContaining("codexhost group member rebind"),
+    output: expect.stringContaining("boft group member rebind"),
   });
   expect(await cli({}, ["group", "member", "rebind", "--help"])).toMatchObject({
     code: 0,

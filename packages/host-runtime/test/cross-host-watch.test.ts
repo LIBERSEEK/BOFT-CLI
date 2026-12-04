@@ -372,10 +372,10 @@ describe("cross-host thread watch", () => {
         threadId: "remote-t2",
         label: "Remote Review",
         outcome: "needsInput",
-        note: expect.stringContaining(`codexhost thread read ${remoteLink2}`),
+        note: expect.stringContaining(`boft thread read ${remoteLink2}`),
       },
     ]);
-    expect(parsedNeedsInput?.[0]?.note).toContain(`codexhost thread answer ${remoteLink2}`);
+    expect(parsedNeedsInput?.[0]?.note).toContain(`boft thread answer ${remoteLink2}`);
 
     const clientEvents = (await eventLog.read("ci-bot", 0)).events;
     expect(clientEvents[0]).toMatchObject({

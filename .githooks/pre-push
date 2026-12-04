@@ -10,7 +10,7 @@ case "$remote_name" in
     exit 1
     ;;
   public)
-    allowed_branch='ce'
+    allowed_branch='master'
     allowed_prefix='refs/heads/ce/'
     allowed_extra_prefix='refs/heads/upstream/'
     ;;
