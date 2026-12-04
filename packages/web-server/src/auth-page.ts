@@ -61,7 +61,8 @@ export function signInDocument(request: IncomingMessage, notice?: SignInNotice):
   });
   return `<!doctype html>
 <html lang="${copy.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CodexHost</title>
+<title>BOFT CLI</title>
+<link rel="icon" type="image/png" sizes="128x128" href="/assets/boft-icon.png">
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#151517;--muted:#6b6b72;--line:#e3e3e8;--accent:#151517;--accent-fg:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#151517;--fg:#f2f2f5;--muted:#9a9aa3;--line:#2c2c31;--accent:#f2f2f5;--accent-fg:#151517}}
@@ -74,7 +75,7 @@ button{margin-top:12px;width:100%;padding:12px;border:0;border-radius:12px;backg
 .err{color:#d92d20}
 </style></head>
 <body><main>
-<h1>CodexHost</h1>
+<h1>BOFT CLI</h1>
 <p>${copy.prompt}</p>
 <p id="error" class="err" role="alert"${notice === undefined ? " hidden" : ""}>${noticeText}</p>
 <form id="form"><input id="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${copy.placeholder}" aria-label="${copy.placeholder}" autofocus><button type="submit">${copy.submit}</button></form>

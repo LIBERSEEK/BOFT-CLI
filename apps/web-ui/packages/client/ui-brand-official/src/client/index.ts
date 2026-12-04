@@ -1,8 +1,8 @@
-/** CodexHost occupants for the generic browser-brand slots. */
+/** Product branding for the browser sidebar and welcome screen. */
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-sidebar/client";
-import { CodexHostMark, CodexHostName } from "./Brand.tsx";
+import { BoftMark, CodexHostName } from "./Brand.tsx";
 
 /** Required service: the UI slot registry. */
 export const inject = ["slots"];
@@ -14,14 +14,14 @@ export const inject = ["slots"];
 export function apply(ctx: ClientContext): void {
   ctx.slots.inject("sidebar.brand.mark", () =>
     ctx.slots.inject("sidebar.brand.name", function* () {
-      yield ctx.slots.register({ name: "sidebar.brand.mark", priority: 1 }, CodexHostMark);
+      yield ctx.slots.register({ name: "sidebar.brand.mark", priority: 1 }, BoftMark);
       yield ctx.slots.register({ name: "sidebar.brand.name", priority: 1 }, CodexHostName);
     }),
   );
   ctx.slots.inject("conversation.hero.brand.mark" as "sidebar.brand.mark", () =>
     ctx.slots.register(
       { name: "conversation.hero.brand.mark" as "sidebar.brand.mark", priority: 1 },
-      CodexHostMark,
+      BoftMark,
     ),
   );
 }

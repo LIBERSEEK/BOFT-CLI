@@ -21,7 +21,7 @@ const output = values.output === undefined ? root : resolve(values.output);
 const { plugins } = JSON.parse(readFileSync(resolve(root, "import-manifest.json"), "utf8")) as {
   plugins: string[];
 };
-process.env.DSH_CLIENT_TITLE = "CodexHost";
+process.env.DSH_CLIENT_TITLE = "BOFT CLI";
 const directories = new Map<string, string>();
 for (const file of globSync("packages/*/*/package.json", { cwd: root })) {
   const manifest = JSON.parse(readFileSync(resolve(root, file), "utf8")) as { name: string };
