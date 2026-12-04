@@ -46,7 +46,6 @@ import {
   type HostItemSnapshot,
   type HostQuestionInteraction,
   type HostReasoningItem,
-  type HostTextInput,
   type HostThreadSnapshot,
   type HostUsage,
   type InspectHarnessInput,
