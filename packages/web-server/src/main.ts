@@ -444,13 +444,11 @@ const assetOptions: WebAssetOptions =
         packedRoot: PACKED_WEB,
         plugins: [],
         globals: CLIENT_GLOBALS,
-        title: "CodexHost",
       }
     : {
         repoRoot: devWebUi ?? resolve(REPO_ROOT, "apps/web-ui"),
         plugins: CLIENT_PLUGINS,
         globals: { ...CLIENT_GLOBALS, __CODEXHOST_DEV_WEB_UI__: devWebUi !== undefined },
-        title: "CodexHost",
       };
 let builtInAssets: WebAssets | undefined = values["safe-mode"]
   ? undefined

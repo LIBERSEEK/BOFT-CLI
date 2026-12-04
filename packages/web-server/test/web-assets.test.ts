@@ -10,7 +10,7 @@ import { CLIENT_RUNTIME_VERSIONS_FILE } from "../src/client-runtime-versions.ts"
 
 const BUILTIN = "@fixture/builtin";
 const ADDON = "@fixture/addon";
-const SHELL = "<html><head><title>T</title></head><body></body></html>";
+const SHELL = "<html><head><title>BOFT CLI</title></head><body></body></html>";
 const BUNDLE = `window.__ModuleLoader__.load({id: "${ADDON}", factory: require => ({apply() { return require("react"); }})});\n`;
 
 /** Compare fixture code independently of the native combo separators and source-map trailer. */
@@ -60,7 +60,7 @@ function fixture(t: TestContext): { root: string; directory: string; options: We
   return {
     root,
     directory,
-    options: { repoRoot: root, plugins: [BUILTIN], globals: {}, title: "T" },
+    options: { repoRoot: root, plugins: [BUILTIN], globals: {} },
   };
 }
 
@@ -117,7 +117,7 @@ for (const mode of ["source", "packed"] as const) {
       const packedRoot = join(root, "distribution/web");
       new WebAssets(options).exportPlugins(packedRoot);
       write(join(packedRoot, "index.html"), SHELL);
-      base = { packedRoot, plugins: [BUILTIN], globals: {}, title: "T" };
+      base = { packedRoot, plugins: [BUILTIN], globals: {} };
     }
     const assets = new WebAssets({ ...base, externalPlugins: [{ id: ADDON, directory }] });
     assert.deepEqual(
@@ -376,7 +376,7 @@ function packOptions(root: string, options: WebAssetOptions): WebAssetOptions {
   const packedRoot = join(root, "distribution/web");
   new WebAssets(options).exportPlugins(packedRoot);
   write(join(packedRoot, "index.html"), SHELL);
-  return { packedRoot, plugins: options.plugins, globals: {}, title: "T" };
+  return { packedRoot, plugins: options.plugins, globals: {} };
 }
 
 for (const mode of ["source", "packed"] as const) {

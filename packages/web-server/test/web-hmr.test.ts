@@ -65,7 +65,7 @@ async function until(condition: () => boolean, label: string): Promise<void> {
 it("only reloads rebuilt shell documents; plugin events belong to the official transport", async (t) => {
   const { root, bundle, shell } = fixture();
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const assets = new WebAssets({ repoRoot: root, plugins: [PLUGIN], globals: {}, title: "T" });
+  const assets = new WebAssets({ repoRoot: root, plugins: [PLUGIN], globals: {} });
   const hmr = new WebShellReload(assets, 20);
   const server = createServer((request, response) => {
     hmr.connect(request, response);
@@ -96,6 +96,6 @@ it("only reloads rebuilt shell documents; plugin events belong to the official t
   );
   await until(() => frames.length === 1, "the shell frame");
   assert.deepEqual(frames[0], { type: "shell" });
-  assert.match(assets.index().body.toString(), /b\.js/u);
+  assert.match(assets.index().body.toString(), /<title>x<\/title>.*b\.js/su);
   response.destroy();
 });

@@ -105,7 +105,6 @@ const assets = new WebAssets({
   repoRoot: frontendRoot,
   plugins: CLIENT_PLUGINS,
   globals: CLIENT_GLOBALS,
-  title: "CodexHost",
 });
 const plugins = assets.exportPlugins(join(out, "web"));
 

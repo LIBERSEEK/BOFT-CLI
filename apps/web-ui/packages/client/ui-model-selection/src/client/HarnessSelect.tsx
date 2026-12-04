@@ -1,9 +1,12 @@
 /** Native Harness identity picker beside the independent model/effort control, with Roles as peers. */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   harnessIconSources,
   IconCheckOutlineRegular,
+  IconChevronRightOutlineMedium,
+  IconChevronUpOutlineMedium,
   IconDataOutlineRegular,
+  IconSettingsOutlineMedium,
   RemotePluginIcon,
   RoleAvatar,
   IconWarningOutlineRegular,
@@ -117,6 +120,7 @@ export function HarnessSelect({
   const deferRemoteIcon = iconHost?.isRemoteSession === true && iconHostId === undefined;
   const [open, setOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const morePanelId = useId();
   const [toast, setToast] = useState<{ text: string; seq: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const currentId = state.current?.provider;
@@ -413,36 +417,39 @@ export function HarnessSelect({
       )}
       {layout.more.length > 0 && (
         <>
-          <button
-            type="button"
-            className={css.moreToggle}
-            aria-expanded={moreOpen}
-            onClick={() => setMoreOpen((prev) => !prev)}
-          >
-            <span className={css.moreArrow} aria-hidden="true">
-              {moreOpen ? "▾" : "▸"}
-            </span>
-            <span>{t("harness.moreAgents", { count: layout.more.length })}</span>
-          </button>
-          {moreOpen && (
-            <div className={css.morePanel}>
-              <div className={css.group}>
-                {layout.more.map((entry) => renderEntryRow(entry, rowMode))}
-              </div>
-              {openConnections !== undefined && (
-                <button
-                  type="button"
-                  className={css.manageLink}
-                  onClick={() => {
-                    close();
-                    openConnections();
-                  }}
-                >
-                  {t("harness.manage")} →
-                </button>
-              )}
-            </div>
-          )}
+          <div id={morePanelId} className={moreOpen ? css.group : undefined} hidden={!moreOpen}>
+            {moreOpen && layout.more.map((entry) => renderEntryRow(entry, rowMode))}
+          </div>
+          <div className={css.moreRow}>
+            <button
+              type="button"
+              role="menuitem"
+              className={css.moreToggle}
+              aria-expanded={moreOpen}
+              aria-controls={morePanelId}
+              onClick={() => setMoreOpen((prev) => !prev)}
+            >
+              <span className={css.rowIcon}>
+                {moreOpen ? <IconChevronUpOutlineMedium /> : <IconChevronRightOutlineMedium />}
+              </span>
+              <span>{t("harness.moreAgents", { count: layout.more.length })}</span>
+            </button>
+            {openConnections !== undefined && (
+              <button
+                type="button"
+                role="menuitem"
+                className={`${css.rowActionButton} ${css.moreSettings}`}
+                aria-label={t("harness.manageAgents")}
+                title={t("harness.manageAgents")}
+                onClick={() => {
+                  close();
+                  openConnections();
+                }}
+              >
+                <IconSettingsOutlineMedium size={16} />
+              </button>
+            )}
+          </div>
         </>
       )}
       {layout.showHideUnusedCta && openConnections !== undefined && (

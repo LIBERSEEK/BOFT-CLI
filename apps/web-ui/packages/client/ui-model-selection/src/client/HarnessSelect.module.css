@@ -350,20 +350,28 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.moreRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+  padding-right: 4px;
+}
+
 .moreToggle {
   display: flex;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 30px;
-  margin-top: 2px;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font:
-    500 12px/1 system-ui,
+    500 13px/20px system-ui,
     sans-serif;
   cursor: pointer;
   text-align: left;
@@ -377,44 +385,26 @@
   outline: none;
 }
 
-.moreArrow {
-  width: 12px;
+.moreToggle .rowIcon,
+.moreSettings {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.moreSettings {
   flex: none;
-  text-align: center;
-  opacity: 0.75;
+  width: 32px;
+  height: 32px;
 }
 
-.morePanel {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 6px;
-  margin-top: 2px;
-}
+@media (pointer: coarse) {
+  .moreToggle {
+    min-height: 44px;
+  }
 
-.manageLink {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 28px;
-  margin-top: 2px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--dsw-alias-link, #6d9fff);
-  font:
-    500 11px/1 system-ui,
-    sans-serif;
-  cursor: pointer;
-  text-align: left;
-  touch-action: manipulation;
-}
-
-.manageLink:hover,
-.manageLink:focus-visible {
-  background: var(--dsw-alias-interactive-bg-hover);
-  outline: none;
+  .moreSettings {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .hideUnusedCta {

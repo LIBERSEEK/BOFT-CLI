@@ -76,8 +76,6 @@ export interface WebAssetOptions {
   clients?: ClientAssets;
   /** Global configuration objects injected before the shell runs. */
   globals: Readonly<Record<string, unknown>>;
-  /** Document title. */
-  title: string;
 }
 
 export interface AssetResponse {
@@ -356,7 +354,6 @@ export class WebAssets {
     const body = scriptTag(THEME_SCRIPT);
     const html = template
       .replace("<head>", `<head>\n${head.join("\n")}`)
-      .replace(/<title>[^<]*<\/title>/u, `<title>${this.options.title}</title>`)
       .replace("<body>", `<body>${body}`);
     return Buffer.from(html);
   }
