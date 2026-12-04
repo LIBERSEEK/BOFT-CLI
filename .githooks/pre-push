@@ -9,15 +9,10 @@ case "$remote_name" in
     echo "Push blocked: upstream is fetch-only (${remote_url})." >&2
     exit 1
     ;;
-  public)
+  origin)
     allowed_branch='master'
     allowed_prefix='refs/heads/ce/'
     allowed_extra_prefix='refs/heads/upstream/'
-    ;;
-  origin)
-    allowed_branch='ee'
-    allowed_prefix='refs/heads/ee/'
-    allowed_extra_prefix=''
     ;;
   *)
     exit 0
