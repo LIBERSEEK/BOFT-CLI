@@ -810,22 +810,22 @@ export function apply(ctx: Context): void {
     yield ctx.slots.register(
       {
         name: "sidebar.workspaces.session.row.action",
-        id: "archive",
-        order: 100,
-        locale: NS,
-        inject: archiveInjected,
-      },
-      ArchiveSessionRowButton,
-    );
-    yield ctx.slots.register(
-      {
-        name: "sidebar.workspaces.session.row.action",
         id: "pin",
-        order: 200,
+        order: 100,
         locale: NS,
         inject: pinInjected,
       },
       PinSessionRowButton,
+    );
+    yield ctx.slots.register(
+      {
+        name: "sidebar.workspaces.session.row.action",
+        id: "archive",
+        order: 200,
+        locale: NS,
+        inject: archiveInjected,
+      },
+      ArchiveSessionRowButton,
     );
   });
   // The surfaces the actions raise live in the frame-wide layer: they must

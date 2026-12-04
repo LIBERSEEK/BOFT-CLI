@@ -996,6 +996,7 @@ export function SessionNodeItem({
                   onClose={() => {
                     setMenuOpen(false);
                   }}
+                  className={css.sessionMenu}
                   portal
                   autoFocus
                   phoneSidebarTitle={title}

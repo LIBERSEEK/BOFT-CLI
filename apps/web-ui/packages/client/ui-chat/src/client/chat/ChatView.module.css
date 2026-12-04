@@ -188,36 +188,36 @@
 }
 
 .runningIcon {
+  position: relative;
   display: inline-flex;
   flex: none;
-  width: calc(16px + var(--dsh-content-font-delta, 0px));
-  height: calc(16px + var(--dsh-content-font-delta, 0px));
+  width: calc(14px + var(--dsh-content-font-delta, 0px));
+  height: calc(14px + var(--dsh-content-font-delta, 0px));
   /* The fixed footprint contains the animation's layout and paint. */
   contain: strict;
   overflow: hidden;
 }
 
-.runningIconMotion {
-  display: inline-flex;
-  width: 100%;
-  height: 100%;
-  transform-origin: 50% 60%;
+.runningWhaleAnimated {
+  display: none;
+  position: absolute;
+  inset: 0;
 }
 
-@keyframes runningIconSway {
-  0%,
-  100% {
-    transform: translateY(0.5px) rotate(-20deg);
-  }
+@supports (mask-mode: alpha) and (mask-image: url("")) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .runningWhaleAnimated {
+      display: block;
+      background: currentColor;
+      /* DeepSeek Harness running-whale@2x.png, revision 841f76d (MIT). */
+      mask: url("/assets/running-whale.daa68053.png") center / 100% 100% no-repeat;
+      mask-mode: alpha;
+      will-change: transform;
+    }
 
-  50% {
-    transform: translateY(-0.6px) rotate(20deg);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .runningIconMotion {
-    animation: runningIconSway 1.6s ease-in-out infinite;
+    .runningWhaleStill {
+      display: none;
+    }
   }
 }
 

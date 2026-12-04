@@ -805,6 +805,12 @@
   gap: 2px;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .sessionRow .sessionMenu {
+    display: none;
+  }
+}
+
 /* On touch these remain in flow with a 44px menu target. Fine-pointer
    actions are overlaid below, so hiding them also frees the title width. */
 .rowActions {
