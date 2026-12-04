@@ -731,6 +731,7 @@
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-tertiary);
+  pointer-events: none;
 }
 
 .timeStatus {
