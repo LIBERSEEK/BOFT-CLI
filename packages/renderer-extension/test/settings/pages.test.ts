@@ -4244,7 +4244,8 @@ describe("Renderer Updates page", () => {
     expect(visibleText(panels[0] as FakeElement)).toContain("请给我们一个 Star");
     expect(visibleText(panels[0] as FakeElement)).not.toContain("LIBERSEEK");
     expect(visibleText(content)).toContain("GitHub 开源仓库");
-    const repository = descendants(content).find(
+    const linkCard = elementWithClass(content, "settings-about-links-card");
+    const repository = descendants(linkCard).find(
       ({ tagName, href }) => tagName === "a" && href === "https://github.com/LIBERSEEK/BOFT-CLI",
     );
     expect(repository).toMatchObject({ target: "_blank", rel: "noopener noreferrer" });

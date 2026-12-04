@@ -347,7 +347,9 @@ export interface RendererSettingsMessages {
     readonly fullNotes: string;
   };
   readonly updateStarCallout: string;
-  readonly updateStarLink: string;
+  readonly githubStar: string;
+  readonly githubStarred: string;
+  readonly githubStarring: string;
   readonly macosSigningTitle: string;
   readonly macosSigningDescription: string;
   readonly macosSigningStatusEnabled: string;
@@ -744,7 +746,6 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   }),
   updateStarCallout:
     "If BOFT CLI has helped you, please Star it on GitHub. It means a lot to us 👉",
-  updateStarLink: "GitHub",
   aboutTagline: "An Extension for running third-party Agent Harnesses in Codex.",
   aboutLead: "Codex provides an excellent desktop development experience.",
   aboutExtensionIntro:
@@ -759,6 +760,9 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
       description: "DeepSeek's native Harness, with full streaming and tool fidelity.",
     }),
   ]),
+  githubStar: "Star",
+  githubStarred: "Starred",
+  githubStarring: "Starring…",
   macosSigningTitle: "Keep macOS permissions after updates",
   macosSigningDescription:
     "Avoid re-granting notification or microphone permissions on updates (verified once on this Mac).",
@@ -1144,7 +1148,6 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
     fullNotes: "查看完整更新说明",
   }),
   updateStarCallout: "如果 BOFT CLI 帮到了你，请在 GitHub 点个 Star，这对我们意义重大 👉",
-  updateStarLink: "GitHub",
   aboutTagline: "在 Codex 中运行第三方 Agent Harness 的 Extension。",
   aboutLead: "Codex 提供了优秀的桌面开发交互体验。",
   aboutExtensionIntro: "BOFT CLI 在基础上，通过 Extension 加入了更多引人入胜的 Agent。",
@@ -1158,6 +1161,9 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
       description: "深度求索原生 Harness，保留完整流式与工具能力。",
     }),
   ]),
+  githubStar: "Star",
+  githubStarred: "已 Star",
+  githubStarring: "正在 Star…",
   macosSigningTitle: "更新后保留系统权限",
   macosSigningDescription: "避免每次更新后重新授予通知、麦克风等权限（仅需本机验证一次）。",
   macosSigningStatusEnabled: "已开启",

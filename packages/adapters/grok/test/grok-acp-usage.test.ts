@@ -3,13 +3,21 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { harnessPermissionModeIdSchema } from "@codexhost/shared-contracts";
+import { acpFixtureCommand } from "./acp-fixture.js";
+
 import { GrokAcpTransport, type GrokTransportEvent } from "../src/acp-transport.js";
 
-// The executable fixture uses a POSIX shebang, which Windows cannot launch directly.
-describe.skipIf(process.platform === "win32")("Grok live ACP usage wire", () => {
-  it.each(["grok-4.7", "magpie/group/codex-grok", "magpie/relay/Opus 5.5"])(
-    "preserves Model ID %j on the CLI and ACP wire while receiving native notifications",
-    async (modelId) => {
+describe("Grok live ACP usage wire", () => {
+  it.each([
+    ["legacy", "grok-4.7"],
+    ["legacy", "magpie/group/codex-grok"],
+    ["legacy", "magpie/relay/Opus 5.5"],
+    ["unified", "grok-4.7"],
+    ["invalid", "grok-4.7"],
+    ["rejected", "grok-4.7"],
+  ])(
+    "handles %s Model acknowledgments for %j without changing its CLI or ACP arguments",
+    async (format, modelId) => {
       const root = await mkdtemp(path.join(os.tmpdir(), "grok-acp-usage-"));
       const command = path.join(root, "fixture.mjs");
       await writeFile(
@@ -17,6 +25,7 @@ describe.skipIf(process.platform === "win32")("Grok live ACP usage wire", () => 
         `#!${process.execPath}
 import { createInterface } from 'node:readline';
 const modelId = ${JSON.stringify(modelId)};
+const format = ${JSON.stringify(format)};
 if (process.argv[process.argv.indexOf('--model') + 1] !== modelId) throw new Error('Startup Model ID changed');
 const send = (value) => process.stdout.write(JSON.stringify({jsonrpc:'2.0',...value})+'\\n');
 createInterface({input:process.stdin}).on('line', line => {
@@ -24,7 +33,21 @@ createInterface({input:process.stdin}).on('line', line => {
  if(request.method==='initialize') send({id:request.id,result:{protocolVersion:1,agentCapabilities:{},authMethods:[]}});
  else if(request.method==='session/new') send({id:request.id,result:{sessionId:'fixture'}});
  else if(request.method==='_x.ai/session/usage' && request.params.sessionId==='fixture') send({id:request.id,result:{usage:{costUsdTicks:100000000}}});
- else if(request.method==='session/set_model') send({id:request.id,result:{_meta:{model:request.params.modelId===modelId && request.params.reasoningEffort==='high' && request.params._meta?.contextWindow===500000?{Ok:request.params.modelId}:{Err:'Model configuration changed'}}}});
+ else if(request.method==='session/set_model') {
+  const params = request.params;
+  if (params.modelId !== modelId || params.reasoningEffort !== 'high' || params._meta?.contextWindow !== 500000) {
+   throw new Error('Model configuration changed');
+  }
+  const state = {currentModelId:params.modelId};
+  const acknowledgments = {
+   legacy: {model:{Ok:params.modelId}},
+   unified: {modelState:state},
+   invalid: {modelState:{currentModelId:''}},
+   rejected: {model:{Err:'rejected'},modelState:state},
+  };
+  const meta = acknowledgments[format];
+  send({id:request.id,result:{_meta:meta}});
+ }
  else if(request.method==='session/prompt') {
   const update = (sessionId, value) => send({method:'_x.ai/session_notification',params:{sessionId,update:value}});
   update('foreign', {sessionUpdate:'response_completed',usage:{output_tokens:999}});
@@ -38,7 +61,7 @@ createInterface({input:process.stdin}).on('line', line => {
       );
       const transport = new GrokAcpTransport({
         cwd: root,
-        command,
+        command: await acpFixtureCommand(command),
         environment: { HOME: root, GROK_HOME: root },
         commandTimeoutMs: 3000,
         closeTimeoutMs: 100,
@@ -50,14 +73,19 @@ createInterface({input:process.stdin}).on('line', line => {
           modelId,
         });
         expect(await transport.getUsage()).toEqual({ costUsdTicks: 100000000 });
+        if (format === "invalid" || format === "rejected") {
+          await expect(transport.setModel(modelId, "high", 500000)).rejects.toThrow(
+            "rejected Model",
+          );
+          return;
+        }
         await transport.setModel(modelId, "high", 500000);
         const events: GrokTransportEvent[] = [];
         await transport.runTurn(
           "fixture",
           (event) => events.push(event),
           async () => ({ outcome: { outcome: "cancelled" } }),
-          async () => ({ outcome: "cancelled" as const }),
-          async () => ({}),
+          async () => ({ outcome: "cancelled" }),
         );
         expect(events).toEqual([
           { type: "tool.input.delta", text: '{"command":' },
