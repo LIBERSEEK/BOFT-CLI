@@ -399,6 +399,7 @@ export class AntigravitySession implements HarnessSession {
   #unsavedPromptWindows: AntigravityPromptWindow[] = [];
   #promptWindowWrites: Promise<void> = Promise.resolve();
   #toolOwners = new Map<string, ActiveTurn>();
+  #settledToolCallIds = new Set<string>();
   #pending = new Map<string, PendingInteraction>();
   #usage: AntigravitySessionUsageTracker | undefined;
   #usageWork: Promise<void> | undefined;
@@ -916,6 +917,8 @@ export class AntigravitySession implements HarnessSession {
         this.#handleToolEvent(owner, event);
         return;
       }
+      if (event.type === "tool.call") this.#settledToolCallIds.delete(event.toolCallId);
+      else if (this.#settledToolCallIds.has(event.toolCallId)) return;
     }
     if (
       ((event.type === "agent.text" || event.type === "agent.thought") && event.text.trim()) ||
@@ -1721,6 +1724,14 @@ export class AntigravitySession implements HarnessSession {
   #isCurrent(turn: ActiveTurn): boolean {
     return this.#active === turn && !turn.ended;
   }
+  #markToolSettled(toolCallId: string): void {
+    this.#settledToolCallIds.delete(toolCallId);
+    this.#settledToolCallIds.add(toolCallId);
+    if (this.#settledToolCallIds.size > 256) {
+      const oldest = this.#settledToolCallIds.values().next().value;
+      if (oldest !== undefined) this.#settledToolCallIds.delete(oldest);
+    }
+  }
   #handleToolEvent(
     turn: ActiveTurn,
     event: Extract<AntigravityAcpEvent, { type: "tool.call" | "tool.update" }>,
@@ -1732,6 +1743,7 @@ export class AntigravitySession implements HarnessSession {
       (turn.ended && !turn.detachedToolCallIds.has(event.toolCallId))
     )
       return;
+    this.#settledToolCallIds.delete(event.toolCallId);
     this.#toolOwners.set(event.toolCallId, turn);
     turn.hasToolCalls = true;
     if (event.status === "completed" || event.status === "failed")
@@ -1746,6 +1758,7 @@ export class AntigravitySession implements HarnessSession {
       }
       turn.detachedToolCallIds.delete(event.toolCallId);
       this.#toolOwners.delete(event.toolCallId);
+      this.#markToolSettled(event.toolCallId);
     }
   }
 
@@ -1894,8 +1907,10 @@ export class AntigravitySession implements HarnessSession {
     this.#closeInteractions("cancelled", turn, outcome.status === "succeeded");
     turn.tracker?.finishPending(outcome);
     for (const [toolCallId, owner] of this.#toolOwners) {
-      if (owner === turn && !turn.detachedToolCallIds.has(toolCallId))
+      if (owner === turn && !turn.detachedToolCallIds.has(toolCallId)) {
         this.#toolOwners.delete(toolCallId);
+        this.#markToolSettled(toolCallId);
+      }
     }
     turn.ended = true;
     this.#active = undefined;
