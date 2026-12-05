@@ -750,10 +750,23 @@ export const en = {
   "extensions.installing": "Installing…",
   "extensions.update": "Update",
   "extensions.updating": "Updating…",
+  "extensions.retryUpdate": "Retry update",
   "extensions.updateAvailable": "Update available",
   "extensions.updateVersionCue": "Update v{version}",
   "extensions.installedUpdatesAvailable": "Plugin updates available",
   "extensions.updateToVersion": "Update to v{version}",
+  "extensions.updateFailedNotice": "Last update failed: {message}",
+  "extensions.updateInterruptedNotice":
+    "Previous update was interrupted when the app closed. Click Retry update to try again.",
+  "extensions.error.downloadTimeout": "Download timed out. Check your network and try again.",
+  "extensions.error.downloadUnavailable":
+    "The download server is temporarily unavailable. Please try again later.",
+  "extensions.error.versionNotReady":
+    "The new version is still syncing to the registry. Please try again shortly.",
+  "extensions.error.catalogUnavailable":
+    "The plugin catalog is temporarily unavailable. Check your network and try again.",
+  "extensions.error.checksumMismatch":
+    "The downloaded package failed integrity verification. Please try again.",
   "extensions.installedBadge": "Installed",
   "extensions.installedDisabledBadge": "Installed · Off",
   "extensions.incompatibleBadge": "Incompatible",
@@ -799,6 +812,11 @@ export const en = {
   "extensions.filter.web": "CH Web",
   "extensions.filter.desktop": "Codex Desktop",
   "extensions.filter.backend": "Backend",
+  "extensions.sort.label": "Sort plugins",
+  "extensions.sort.recommended": "Recommended",
+  "extensions.sort.downloads": "Most installed",
+  "extensions.sort.newest": "Newest",
+  "extensions.sort.updated": "Recently updated",
   "extensions.platform.label": "Supported platforms",
   "extensions.platform.both": "Codex Desktop & CH Web",
   "extensions.platform.desktopOnly": "Codex Desktop Only",
@@ -953,6 +971,8 @@ export const en = {
   "pwa.hideInstructions": "Hide guide",
   "pwa.summary.ios":
     "Add to your Home Screen in Safari for a standalone window, better keyboard fit, and notifications.",
+  "pwa.summary.iosInsecure":
+    "Add to your Home Screen in Safari for a standalone window; push notifications and offline recovery require HTTPS.",
   "pwa.summary.android":
     "Install from your browser, or use the Android APK when it is attached to the release.",
   "pwa.summary.browser": "Install as an app window from your browser for quick access.",
@@ -970,6 +990,10 @@ export const en = {
     "Tap the Share button at the bottom of Safari, then select “Add to Home Screen”.",
   "pwa.guide.ios.step3":
     "Launch BOFT CLI from your Home Screen for a standalone window, better keyboard fit, and notifications.",
+  "pwa.guide.ios.step3Insecure":
+    "Launch BOFT CLI from your Home Screen for a standalone window and better keyboard fit.",
+  "pwa.guide.iosInsecureNote":
+    "This HTTP LAN address can be added to your Home Screen and opened as a standalone window. Push notifications and offline recovery require an HTTPS address from Connect devices.",
   "pwa.guide.android":
     "In Chrome or Edge, tap Install app here when available, or choose Install app from the browser menu.",
   "pwa.guide.androidApk": "Prefer a dedicated app without a store?",
@@ -1076,7 +1100,7 @@ export const en = {
   "voice.cancel": "Cancel recording",
   "voice.discard": "Discard",
   "voice.error.browser-unsupported":
-    "This page cannot record audio. Open it over HTTPS or localhost.",
+    "Browsers block microphone access on HTTP pages (not an app restriction). Open CodexHost over HTTPS (such as Tailscale HTTPS or Relay) or localhost, or use your phone keyboard's built-in dictation.",
   "voice.error.shell-unsupported":
     "This desktop app version cannot record audio. Update and restart CodexHost.",
   "voice.error.recording-unsupported": "This browser does not support audio recording.",
@@ -1604,10 +1628,18 @@ export const zh: Record<ImportLocaleKey, string> = {
   "extensions.installing": "正在安装…",
   "extensions.update": "更新",
   "extensions.updating": "正在更新…",
+  "extensions.retryUpdate": "重试更新",
   "extensions.updateAvailable": "可更新",
   "extensions.updateVersionCue": "可更新 v{version}",
   "extensions.installedUpdatesAvailable": "有插件可更新",
   "extensions.updateToVersion": "更新到 v{version}",
+  "extensions.updateFailedNotice": "上次更新失败：{message}",
+  "extensions.updateInterruptedNotice": "上次更新因应用退出而中断，请点击「重试更新」再次尝试。",
+  "extensions.error.downloadTimeout": "下载超时，请检查网络后重试。",
+  "extensions.error.downloadUnavailable": "下载服务暂时不可用，请稍后重试。",
+  "extensions.error.versionNotReady": "新版本尚未同步完成，请稍后重试。",
+  "extensions.error.catalogUnavailable": "插件目录暂时不可用，请检查网络后重试。",
+  "extensions.error.checksumMismatch": "安装包完整性校验未通过，请重试。",
   "extensions.installedBadge": "已安装",
   "extensions.installedDisabledBadge": "已安装 · 未启用",
   "extensions.incompatibleBadge": "不兼容",
@@ -1652,6 +1684,11 @@ export const zh: Record<ImportLocaleKey, string> = {
   "extensions.filter.web": "CH Web",
   "extensions.filter.desktop": "Codex Desktop",
   "extensions.filter.backend": "后台",
+  "extensions.sort.label": "排序方式",
+  "extensions.sort.recommended": "推荐",
+  "extensions.sort.downloads": "最多安装",
+  "extensions.sort.newest": "最新上架",
+  "extensions.sort.updated": "最近更新",
   "extensions.platform.label": "适用平台",
   "extensions.platform.both": "Codex Desktop · CH Web",
   "extensions.platform.desktopOnly": "仅 Codex Desktop",
@@ -1798,6 +1835,8 @@ export const zh: Record<ImportLocaleKey, string> = {
   "pwa.instructions": "查看添加步骤",
   "pwa.hideInstructions": "收起步骤",
   "pwa.summary.ios": "通过 Safari 添加到主屏幕，以独立窗口获得贴合键盘与消息通知体验。",
+  "pwa.summary.iosInsecure":
+    "可通过 Safari 添加到主屏幕以独立窗口运行；推送通知与离线恢复需 HTTPS。",
   "pwa.summary.android": "可在浏览器中安装，或直接前往 GitHub Releases 下载轻量原生 APK。",
   "pwa.summary.browser": "从浏览器安装为独立窗口，日常使用更便捷。",
   "pwa.prompting": "请在浏览器弹窗中确认安装。",
@@ -1810,6 +1849,9 @@ export const zh: Record<ImportLocaleKey, string> = {
   "pwa.guide.ios.step1": "确认当前正在 Safari 浏览器中打开本页面。",
   "pwa.guide.ios.step2": "点击 Safari 底部「分享」按钮，在菜单中选择「添加到主屏幕」。",
   "pwa.guide.ios.step3": "从主屏幕打开 BOFT CLI，即可获得独立窗口、贴合键盘与消息通知体验。",
+  "pwa.guide.ios.step3Insecure": "从主屏幕打开 BOFT CLI，即可以独立窗口获得更贴合的键盘体验。",
+  "pwa.guide.iosInsecureNote":
+    "当前为局域网 HTTP 地址，可正常添加到主屏幕并以独立窗口打开；推送通知与离线恢复需从「连接设备」改用 HTTPS 地址。",
   "pwa.guide.android":
     "使用 Chrome 或 Edge 打开后，点击此处「安装应用」或在浏览器菜单中选择「安装应用」。",
   "pwa.guide.androidApk": "也可以直接安装轻量客户端（无需应用商店）：",
@@ -1906,7 +1948,8 @@ export const zh: Record<ImportLocaleKey, string> = {
   "voice.copy": "复制",
   "voice.cancel": "取消录音",
   "voice.discard": "丢弃",
-  "voice.error.browser-unsupported": "当前页面不允许录音，请用 HTTPS 或 localhost 打开。",
+  "voice.error.browser-unsupported":
+    "浏览器安全限制禁止 HTTP 页面访问麦克风（非应用限制）。请改用 HTTPS 地址（如 Tailscale HTTPS 或加密中转）或 localhost，也可直接使用手机键盘自带听写。",
   "voice.error.shell-unsupported": "当前桌面端版本不支持录音，请更新并重启 CodexHost。",
   "voice.error.recording-unsupported": "当前浏览器不支持录音。",
   "voice.error.permission-denied":

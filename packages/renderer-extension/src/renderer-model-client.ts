@@ -11,9 +11,11 @@ import {
   GROUPS_INSPECT_CWD_METHOD,
   GROUPS_LIST_METHOD,
   GROUPS_POST_MESSAGE_METHOD,
+  GROUPS_READ_MEMORY_METHOD,
   GROUPS_READ_MESSAGES_METHOD,
   GROUPS_REMOVE_MEMBER_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,
+  GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_UPDATE_METHOD,
   HOST_EXTENSIONS_RPC,
   ROLES_CATALOG_METHOD,
@@ -885,9 +887,19 @@ export function createRendererModelClient(
     },
     async listHostExtensions() {
       const schema = hostExtensionsRpcSchemas[HOST_EXTENSIONS_RPC.list];
-      return schema.result.parse(
-        await manager.sendRequest(HOST_EXTENSIONS_RPC.list, schema.params.parse({})),
-      );
+      try {
+        return schema.result.parse(
+          await manager.sendRequest(
+            HOST_EXTENSIONS_RPC.list,
+            schema.params.parse({ includeOperations: true }),
+          ),
+        );
+      } catch (error) {
+        if (!isInvalidParams(error)) throw error;
+        return schema.result.parse(
+          await manager.sendRequest(HOST_EXTENSIONS_RPC.list, schema.params.parse({})),
+        );
+      }
     },
     async snapshotHostExtensions() {
       const schema = hostExtensionsRpcSchemas[HOST_EXTENSIONS_RPC.snapshot];
@@ -938,11 +950,18 @@ export function createRendererModelClient(
     },
     async updateHostExtension(input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.update>) {
       const schema = hostExtensionsRpcSchemas[HOST_EXTENSIONS_RPC.update];
-      return extensionsChanged(
-        schema.result.parse(
-          await manager.sendRequest(HOST_EXTENSIONS_RPC.update, schema.params.parse(input)),
-        ),
-      );
+      const parsed = schema.params.parse(input);
+      try {
+        return extensionsChanged(
+          schema.result.parse(await manager.sendRequest(HOST_EXTENSIONS_RPC.update, parsed)),
+        );
+      } catch (error) {
+        if (parsed.expectedVersion === undefined || !isInvalidParams(error)) throw error;
+        const { expectedVersion: _omitted, ...legacyParams } = parsed;
+        return extensionsChanged(
+          schema.result.parse(await manager.sendRequest(HOST_EXTENSIONS_RPC.update, legacyParams)),
+        );
+      }
     },
     async enableHostExtension(input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.enable>) {
       const schema = hostExtensionsRpcSchemas[HOST_EXTENSIONS_RPC.enable];
@@ -1209,6 +1228,8 @@ const ALLOWED_DESKTOP_SURFACE_METHODS: ReadonlySet<string> = new Set([
   GROUPS_REMOVE_MEMBER_METHOD,
   GROUPS_POST_MESSAGE_METHOD,
   GROUPS_READ_MESSAGES_METHOD,
+  GROUPS_READ_MEMORY_METHOD,
+  GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
   ROLES_LIST_METHOD,
   ROLES_GET_METHOD,
