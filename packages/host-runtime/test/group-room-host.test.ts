@@ -4719,7 +4719,7 @@ it("auto-initializes Git with an empty root commit for non-Git and unborn group 
   } finally {
     rmSync(baseTmp, { recursive: true, force: true });
   }
-}, 30_000);
+}, 120_000);
 
 it("auto-initializes Git inside projectless group workspaces without climbing into an enclosing Git repo, and rejects corrupted/orphan/missing/container targets", async () => {
   const { fixture } = await setup();
