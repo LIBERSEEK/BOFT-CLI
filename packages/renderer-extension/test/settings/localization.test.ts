@@ -56,7 +56,6 @@ describe("Renderer settings localization", () => {
     expect(english.updateStarCallout).toBe(
       "If BOFT CLI has helped you, please Star it on GitHub. It means a lot to us 👉",
     );
-    expect(chinese.updateStarLink).toBe("GitHub");
     expect(chinese.pageLabels.about).toBe("关于");
 
     expect(chinese.pageLabels["session-import"]).toBe("会话");

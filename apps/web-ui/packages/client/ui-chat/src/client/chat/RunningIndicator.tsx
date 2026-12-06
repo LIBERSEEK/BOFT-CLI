@@ -1,25 +1,23 @@
-/** Tail arc and held square for the running Chat status. */
+/** Official DeepSeek Harness whale-tail mark for the running Chat status. */
 import css from "./ChatView.module.css";
+
+const REST_PATH =
+  "M8.844 13.742C8.967 12.328 8.45 10.4 8.45 9.65C8.45 8.94 8.88 8.43 9.6 8.43C11.285 8.43 12.106 8.281 12.685 8.104C13.71 7.791 14.585 6.768 15.055 5.945C15.137 5.803 14.99 5.641 14.829 5.671C13.829 5.86 12.828 5.376 11.827 4.978C10.659 4.514 9.491 4.707 8.935 4.876C8.805 4.915 8.658 4.819 8.636 4.686C8.468 3.643 7.405 2.615 5.498 2.238C4.54 2.048 3.748 1.574 3.347 1.202C3.252 1.113 3.088 1.125 3.03 1.242C2.628 2.059 2.168 3.82 5.248 6.115C5.82 6.494 6.31 6.785 6.574 7.637C6.72 8.104 6.157 9.168 6.061 9.368C5.157 11.27 5.089 12.19 4.926 13.742";
 
 /** Render the decorative running mark; the status text supplies its accessible label. */
 export function RunningIndicator() {
   return (
     <span className={css.runningIcon} aria-hidden="true">
-      <span className={css.runningIconMotion}>
-        <svg
-          width="100%"
-          height="100%"
-          viewBox="2 2 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M16.1 5.3C11.8 2.9 6.6 5 5.1 9.4c-1.8 5.4 1.7 10.2 6.9 10.3 4.8.2 8-3.8 7.2-8.3-.4 3.2-2 5.1-4.2 5.8" />
-          <rect x="9.5" y="9.1" width="4.6" height="4.6" rx="1" transform="rotate(-10 11.8 11.4)" />
-        </svg>
-      </span>
+      <span className={css.runningWhaleAnimated} />
+      <svg
+        className={css.runningWhaleStill}
+        width="100%"
+        height="100%"
+        viewBox="0 0 16 16"
+        fill="none"
+      >
+        <path d={REST_PATH} stroke="currentColor" strokeWidth={1} />
+      </svg>
     </span>
   );
 }
