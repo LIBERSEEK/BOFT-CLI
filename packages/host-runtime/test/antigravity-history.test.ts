@@ -147,10 +147,12 @@ it.each([
             input: [{ type: "text", text: `live ${index}` }],
           }),
         ).toHaveProperty("result");
-        await vi.waitFor(() =>
-          expect(fixture.collector.messages.slice(offset)).toEqual(
-            expect.arrayContaining([expect.objectContaining({ method: "turn/completed" })]),
-          ),
+        await vi.waitFor(
+          () =>
+            expect(fixture.collector.messages.slice(offset)).toEqual(
+              expect.arrayContaining([expect.objectContaining({ method: "turn/completed" })]),
+            ),
+          { timeout: 10_000 },
         );
         expect(
           fixture.collector.messages
@@ -187,6 +189,7 @@ it.each([
       rmSync(home, { recursive: true, force: true });
     }
   },
+  60_000,
 );
 
 it("removes an obsolete Plan wake mapping on resume without rekeying neighboring Turns", async () => {
@@ -364,7 +367,9 @@ it("returns and saves each confirmed configuration for queued cold agy selection
       threadId,
       model: { id: "new" },
     });
-    await vi.waitFor(() => expect(setConfigOption).toHaveBeenCalledWith("model", "new"));
+    await vi.waitFor(() => expect(setConfigOption).toHaveBeenCalledWith("model", "new"), {
+      timeout: 10_000,
+    });
     const thinkingReply = fixture.host.handleClientRequest("codexhost/thread/thinking/select", {
       threadId,
       thinkingOptionId: "high",

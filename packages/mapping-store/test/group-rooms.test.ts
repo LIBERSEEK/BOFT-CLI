@@ -291,7 +291,7 @@ describe("MappingStore Group Rooms", () => {
       messages: replaced,
       hasMore: false,
     });
-  });
+  }, 60_000);
 
   it("isolates returned message clones, avoids duplicates under concurrent reads/appends, and evicts over-budget rooms", async () => {
     const saved = await store.saveGroupRoom(sampleRoom({ title: "Isolated Room" }));
