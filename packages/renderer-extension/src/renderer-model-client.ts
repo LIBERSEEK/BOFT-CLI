@@ -14,6 +14,7 @@ import {
   GROUPS_READ_MEMORY_METHOD,
   GROUPS_READ_MESSAGES_METHOD,
   GROUPS_REMOVE_MEMBER_METHOD,
+  GROUPS_STOP_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,
   GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_UPDATE_METHOD,
@@ -306,6 +307,9 @@ export type NativeInferenceTarget = ThreadInspectionParams | { cwd: string };
 export interface RendererModelClient extends Partial<RendererSessionImportClient> {
   watchThreadTree?(receive: (snapshot: ThreadTreeSnapshot) => void): () => void;
   hasDesktopThread?(id: string): Promise<boolean>;
+  readDesktopThreadRoute?(
+    id: string,
+  ): Promise<{ exists: boolean; attachedToThreadId?: string | null }>;
   getHarnessPreferences?(scope?: string): Promise<HarnessPreferenceSnapshot>;
   patchHarnessPreferences?(input: HarnessPreferencePatch): Promise<HarnessPreferenceSnapshot>;
   subscribeHarnessPreferences?(listener: () => void): () => void;
@@ -678,6 +682,21 @@ export function createRendererModelClient(
     async hasDesktopThread(threadId: string) {
       const result = await manager.sendRequest("thread/read", { threadId, includeTurns: false });
       return isRecord(result) && isRecord(result.thread) && result.thread.id === threadId;
+    },
+    async readDesktopThreadRoute(threadId: string) {
+      const result = await manager.sendRequest("thread/read", { threadId, includeTurns: false });
+      if (!isRecord(result) || !isRecord(result.thread) || result.thread.id !== threadId) {
+        return { exists: false };
+      }
+      const { thread } = result;
+      const attachedToThreadId =
+        typeof thread.attachedToThreadId === "string" && thread.attachedToThreadId.trim().length > 0
+          ? thread.attachedToThreadId
+          : null;
+      return {
+        exists: true,
+        ...(attachedToThreadId ? { attachedToThreadId } : {}),
+      };
     },
     subscribeHarnessPreferences(listener: () => void) {
       return (
@@ -1222,6 +1241,7 @@ const ALLOWED_DESKTOP_SURFACE_METHODS: ReadonlySet<string> = new Set([
   GROUPS_GET_METHOD,
   GROUPS_CREATE_METHOD,
   GROUPS_UPDATE_METHOD,
+  GROUPS_STOP_METHOD,
   GROUPS_DELETE_METHOD,
   GROUPS_ADD_MEMBER_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,

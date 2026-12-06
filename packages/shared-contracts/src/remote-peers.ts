@@ -11,6 +11,7 @@ export const REMOTE_PEERS_METHODS = {
   reconnect: "codexhost/remote-peers/reconnect",
   test: "codexhost/remote-peers/test",
   syncMesh: "codexhost/remote-peers/syncMesh",
+  syncLinks: "codexhost/remote-peers/syncLinks",
   enableRelay: "codexhost/remote-peers/enableRelay",
   listDirs: "codexhost/remote-peers/listDirs",
   createDir: "codexhost/remote-peers/createDir",
@@ -255,6 +256,31 @@ export type RemotePeerPairingReport = z.infer<typeof remotePeerPairingReportSche
 export const remotePeerBroadcastModeSchema = z.enum(["address", "ssh", "outbound-only"]);
 export type RemotePeerBroadcastMode = z.infer<typeof remotePeerBroadcastModeSchema>;
 
+export const remotePeerSyncLinkModeSchema = z.enum(["address", "ssh"]);
+export type RemotePeerSyncLinkMode = z.infer<typeof remotePeerSyncLinkModeSchema>;
+
+export const remotePeerSyncLinkSchema = z
+  .object({
+    targetPeerId: remotePeerIdSchema,
+    introducedHost: z.union([z.literal("local"), remotePeerIdSchema]),
+    mode: remotePeerSyncLinkModeSchema.optional(),
+    origin: z.string().min(1).max(2048).optional(),
+  })
+  .refine((link) => link.targetPeerId !== link.introducedHost, {
+    message: "targetPeerId and introducedHost must differ",
+  })
+  .refine((link) => !(link.introducedHost === "local" && link.mode === "ssh"), {
+    message: "Local host cannot be introduced via SSH mode",
+  });
+export type RemotePeerSyncLink = z.infer<typeof remotePeerSyncLinkSchema>;
+
+export const REMOTE_PEER_SYNC_LINKS_MAX_BATCH = 256;
+
+export const remotePeerSyncLinksParamsSchema = z.object({
+  links: z.array(remotePeerSyncLinkSchema).max(REMOTE_PEER_SYNC_LINKS_MAX_BATCH),
+});
+export type RemotePeerSyncLinksParams = z.infer<typeof remotePeerSyncLinksParamsSchema>;
+
 export const remotePeerSyncMeshParamsSchema = z.object({
   peerIds: z.array(remotePeerIdSchema).max(64).optional(),
   includeSelf: z.boolean().optional(),
@@ -364,6 +390,8 @@ export const remotePeerCapabilitiesSchema = z.object({
   groupMemberSidebarVisibility: z.literal(1).optional(),
   /** Peer supports `codexhost/groups/memory/read` and `codexhost/groups/memory/update`. */
   groupSharedMemory: z.literal(1).optional(),
+  /** Peer supports optional leader mode (`leaderMemberId` in `codexhost/groups/update`). */
+  groupLeaderMode: z.literal(1).optional(),
   /** Peer supports per-room `memoryMaxBytes` in `codexhost/groups/create` and `codexhost/groups/update`. */
   groupSharedMemoryMaxBytes: z.literal(1).optional(),
 });

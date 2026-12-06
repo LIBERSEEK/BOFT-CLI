@@ -9,14 +9,17 @@ import type { GroupMember, GroupMessage } from "@codexhost/shared-contracts";
 import type {
   ISessions,
   SessionEventLikeEntry,
+  SessionEventWindow,
   SessionReference,
 } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { GroupPendingInteractionKind } from "./derive.ts";
 import {
-  deriveLiveActivityFromEvents,
   isSameLiveActivity,
+  LiveActivityTracker,
   type GroupMemberLiveActivity,
+  type LiveTrackerApplyKind,
+  type TrackedLatestTurnInfo,
 } from "./live-activity.ts";
 
 declare module "@deepseek-ai/dsh-api-session-controller/client" {
@@ -54,6 +57,12 @@ export interface GroupLiveSnapshot {
   readonly entries: readonly GroupLiveMemberEntry[];
 }
 
+export interface GroupLiveMetaSnapshot {
+  readonly roomId: string | null;
+  readonly hasEntries: boolean;
+  readonly needsYouMemberIds: readonly string[];
+}
+
 export interface GroupLiveStopGuard {
   readonly roomId?: string | null | undefined;
   readonly threadId?: string | undefined;
@@ -61,6 +70,11 @@ export interface GroupLiveStopGuard {
   readonly turnKey?: string | null | undefined;
   readonly turnEpoch?: number | undefined;
 }
+
+export type GroupLiveClickTurnStatus =
+  | { readonly status: "open"; readonly turnKey: string }
+  | { readonly status: "closed" }
+  | { readonly status: "unknown" };
 
 export interface GroupLiveStopToken {
   readonly roomId: string;
@@ -98,10 +112,21 @@ interface TrackedMemberSlot {
   lastOpenActivity: GroupMemberLiveActivity | null;
   activity: GroupMemberLiveActivity;
   ref: SessionReference | null;
+  tracker: LiveActivityTracker;
+  lastEventRevision: number | null;
+  dirtyDelta: boolean;
   unsubscribeEvents: (() => void) | null;
   graceTimer: ReturnType<typeof setTimeout> | null;
   inGracePeriod: boolean;
   suppressGrace: boolean;
+}
+
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 function inspectLatestTurn(entries: readonly SessionEventLikeEntry[]): LatestTurnInfo | null {
@@ -193,10 +218,36 @@ function latestSeqOf(messages: readonly GroupMessage[]): number {
   return max;
 }
 
-function readEventEntries(ref: SessionReference | null): readonly SessionEventLikeEntry[] | null {
+export interface SessionLatestTurnInfo {
+  readonly turnKey: string;
+  readonly closed: boolean;
+}
+
+/** Read the latest turn identity and completion status from a live SessionReference. */
+export function inspectSessionLatestTurn(
+  ref: SessionReference | null,
+): SessionLatestTurnInfo | null {
+  const entries = readEventEntries(ref);
+  if (entries === null) return null;
+  const latest = inspectLatestTurn(entries);
+  if (latest === null) return null;
+  return { turnKey: latest.turnKey, closed: latest.closed };
+}
+
+function readEventWindow(ref: SessionReference | null): SessionEventWindow | null {
   if (ref === null) return null;
   try {
-    return ref.binding.eventSource.getSnapshot().entries;
+    return ref.binding.eventSource.getSnapshot();
+  } catch {
+    return null;
+  }
+}
+
+function readEventEntries(ref: SessionReference | null): readonly SessionEventLikeEntry[] | null {
+  const window = readEventWindow(ref);
+  if (window === null) return null;
+  try {
+    return window.entries;
   } catch {
     return null;
   }
@@ -223,13 +274,20 @@ function fallbackActivity(
 
 export class GroupLiveObserver {
   private readonly listeners = new Set<() => void>();
+  private readonly metaListeners = new Set<() => void>();
   private readonly slots = new Map<string, TrackedMemberSlot>();
   private roomId: string | null = null;
   private snapshot: GroupLiveSnapshot = { roomId: null, entries: [] };
+  private metaSnapshot: GroupLiveMetaSnapshot = {
+    roomId: null,
+    hasEntries: false,
+    needsYouMemberIds: [],
+  };
   private disposed = false;
   private nextSlotGeneration = 1;
   private throttleTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingThrottledFlush = false;
+  private pendingSnapshotPublish = false;
 
   constructor(
     private readonly sessions: ISessions | undefined,
@@ -265,6 +323,15 @@ export class GroupLiveObserver {
   };
 
   getSnapshot = (): GroupLiveSnapshot => this.snapshot;
+
+  subscribeMeta = (listener: () => void): (() => void) => {
+    this.metaListeners.add(listener);
+    return () => {
+      this.metaListeners.delete(listener);
+    };
+  };
+
+  getMetaSnapshot = (): GroupLiveMetaSnapshot => this.metaSnapshot;
 
   sync(input: GroupLiveObserverSyncInput): void {
     if (this.disposed) return;
@@ -332,8 +399,10 @@ export class GroupLiveObserver {
           const remainingNewMessages = newMessages.length - consumedPrior;
 
           if (remainingNewMessages > 0) {
-            const entries = readEventEntries(slot.ref);
-            const turnInfo = entries === null ? null : inspectLatestTurn(entries);
+            const hasAttachedWindow = this.syncSlotTracker(slot) !== "detached";
+            const turnInfo: TrackedLatestTurnInfo | null = hasAttachedWindow
+              ? slot.tracker.getLatestTurn()
+              : null;
             const latestNewMsg = newMessages.reduce((best, msg) =>
               msg.seq > best.seq ? msg : best,
             );
@@ -346,11 +415,10 @@ export class GroupLiveObserver {
               latestCreatedAtMs < turnInfo.startedAtMs;
 
             const currentOpenIsStreaming =
-              entries !== null &&
+              hasAttachedWindow &&
               turnInfo !== null &&
               !turnInfo.closed &&
-              deriveLiveActivityFromEvents(entries, slot.pendingKind, slot.firstObservedAtMs)
-                ?.phase === "streaming";
+              slot.tracker.derive(slot.pendingKind, slot.firstObservedAtMs)?.phase === "streaming";
 
             if (
               !messagePredatesOpenTurn &&
@@ -364,7 +432,9 @@ export class GroupLiveObserver {
               slot.suppressGrace = false;
               slot.hasSeenOpenTurn = false;
               slot.lastOpenActivity = null;
-              slot.turnEpoch += 1;
+              if (turnInfo.closed) {
+                slot.turnEpoch += 1;
+              }
               slot.settledTurnKey = turnInfo.turnKey;
               slot.settledHidden = slot.pendingKind === undefined;
               messageSettledCurrentTurn = true;
@@ -410,6 +480,10 @@ export class GroupLiveObserver {
           continue;
         }
 
+        if (!slot.suppressGrace && slot.ref !== null) {
+          this.flushPendingOpenTextBeforeRetire(slot);
+        }
+
         if (this.shouldKeepGrace(slot)) {
           this.enterGracePeriod(slot);
           changed = true;
@@ -445,6 +519,9 @@ export class GroupLiveObserver {
         lastOpenActivity: null,
         activity: fallbackActivity(target.pendingKind, startedAtMs),
         ref: null,
+        tracker: new LiveActivityTracker(),
+        lastEventRevision: null,
+        dirtyDelta: false,
         unsubscribeEvents: null,
         graceTimer: null,
         inGracePeriod: false,
@@ -473,6 +550,52 @@ export class GroupLiveObserver {
     }
   }
 
+  /**
+   * Synchronously inspect the member's click-time Turn identity from the currently retained
+   * event source (or any already-live Session mounted elsewhere in the client) without creating
+   * a new scope or performing async session loads (preventing a later Turn from being
+   * misattributed to the click).
+   */
+  inspectMemberClickTurn(memberId: string, threadId: string): GroupLiveClickTurnStatus {
+    if (this.disposed || this.roomId === null) return { status: "unknown" };
+    const slot = this.slots.get(memberId);
+    if (slot !== undefined && slot.threadId === threadId) {
+      const hasAttachedWindow = this.syncSlotTracker(slot) !== "detached";
+      const latestTurn = hasAttachedWindow ? slot.tracker.getLatestTurn() : null;
+      if (latestTurn !== null) {
+        return latestTurn.closed
+          ? { status: "closed" }
+          : { status: "open", turnKey: latestTurn.turnKey };
+      }
+      if (slot.activity.turnClosed) return { status: "closed" };
+      if (slot.lastObservedTurnKey !== null) {
+        return { status: "open", turnKey: slot.lastObservedTurnKey };
+      }
+    }
+    const sessions = this.sessions;
+    if (sessions !== undefined && typeof sessions.retainInfo === "function") {
+      const retainedCount = sessions.retainInfo(threadId as SessionId).getSnapshot().referenceCount;
+      if (retainedCount > 0) {
+        let tempRef: SessionReference | null = null;
+        try {
+          tempRef = sessions.retain(threadId as SessionId, { source: "groupLivePreview" });
+          void tempRef.ready.catch(() => undefined);
+          const latestTurn = inspectSessionLatestTurn(tempRef);
+          if (latestTurn !== null) {
+            return latestTurn.closed
+              ? { status: "closed" }
+              : { status: "open", turnKey: latestTurn.turnKey };
+          }
+        } catch {
+          /* fall through to unknown */
+        } finally {
+          tempRef?.release();
+        }
+      }
+    }
+    return { status: "unknown" };
+  }
+
   /** Capture the current room/thread/slot/turn identity before issuing an async cancel(). */
   getMemberStopToken(memberId: string, threadId: string): GroupLiveStopToken | null {
     if (this.disposed || this.roomId === null) return null;
@@ -486,6 +609,28 @@ export class GroupLiveObserver {
       turnKey: slot.lastObservedTurnKey,
       turnEpoch: slot.turnEpoch,
     };
+  }
+
+  /**
+   * Check whether a previously captured stop token still matches the member's active turn.
+   * When clicked before initial history arrived (`turnKey === null`), loading that first open
+   * turn (`turnEpoch <= 1` and not closed) is treated as initial observation rather than replacement.
+   */
+  isMemberStopTokenCurrent(token: GroupLiveStopToken | null): boolean {
+    if (this.disposed || token === null || this.roomId !== token.roomId) return false;
+    const slot = this.slots.get(token.memberId);
+    if (slot === undefined || !slot.activeTarget) return false;
+    if (slot.threadId !== token.threadId) return false;
+    if (slot.generation !== token.slotGeneration) return false;
+    const hasAttachedWindow = this.syncSlotTracker(slot) !== "detached";
+    const latestTurn = hasAttachedWindow ? slot.tracker.getLatestTurn() : null;
+    if (slot.activity.turnClosed || latestTurn?.closed === true) return false;
+    if (token.turnKey === null) {
+      return slot.turnEpoch <= 1;
+    }
+    if (slot.turnEpoch !== token.turnEpoch) return false;
+    if (slot.lastObservedTurnKey !== token.turnKey) return false;
+    return true;
   }
 
   /** Bypass post-turn streaming grace when the user explicitly stops a member Turn. */
@@ -521,7 +666,9 @@ export class GroupLiveObserver {
       this.throttleTimer = null;
     }
     this.pendingThrottledFlush = false;
+    this.pendingSnapshotPublish = false;
     this.listeners.clear();
+    this.metaListeners.clear();
   }
 
   private activeRetainCount(): number {
@@ -552,16 +699,98 @@ export class GroupLiveObserver {
     }
   }
 
+  private syncSlotTracker(slot: TrackedMemberSlot): LiveTrackerApplyKind | "replace" | "detached" {
+    const window = readEventWindow(slot.ref);
+    if (window === null) return "detached";
+    const revision = window.revision;
+    if (slot.lastEventRevision !== null && revision === slot.lastEventRevision) {
+      return "noop";
+    }
+    if (
+      slot.lastEventRevision !== null &&
+      typeof revision === "number" &&
+      revision === slot.lastEventRevision + 1 &&
+      window.change !== undefined
+    ) {
+      const change = window.change;
+      slot.lastEventRevision = revision;
+      switch (change.kind) {
+        case "prepend": {
+          // If the window already includes the latest turn's start, prepending older history
+          // cannot change the latest turn. Otherwise the window started mid-turn and prepending
+          // may supply the missing `turn/start`, so rehydrate from the full window.
+          if (slot.tracker.getLatestTurn() !== null) {
+            return "noop";
+          }
+          const entries = readEventEntries(slot.ref);
+          if (entries === null) return "detached";
+          slot.tracker.resetFromEntries(entries);
+          return "replace";
+        }
+        case "append": {
+          let highest: LiveTrackerApplyKind = "noop";
+          for (const entry of change.entries) {
+            const kind = slot.tracker.applyEntry(entry);
+            if (kind === "lifecycle") highest = "lifecycle";
+            else if (kind === "delta" && highest === "noop") highest = "delta";
+          }
+          return highest;
+        }
+        case "settle-assistant": {
+          const settled = slot.tracker.settleAssistant(String(change.attemptId), change.entry);
+          if (settled === "rehydrate") {
+            const entries = readEventEntries(slot.ref);
+            if (entries === null) return "detached";
+            slot.tracker.resetFromEntries(entries);
+            return "lifecycle";
+          }
+          return settled;
+        }
+        case "replace": {
+          const entries = readEventEntries(slot.ref);
+          if (entries === null) return "detached";
+          slot.tracker.resetFromEntries(entries);
+          return "replace";
+        }
+      }
+    }
+    const entries = readEventEntries(slot.ref);
+    if (entries === null) return "detached";
+    slot.tracker.resetFromEntries(entries);
+    slot.lastEventRevision = typeof revision === "number" ? revision : null;
+    return "replace";
+  }
+
   private handleEventSourceChange(memberId: string): void {
     if (this.disposed) return;
     const slot = this.slots.get(memberId);
     if (slot === undefined) return;
+    const changeKind = this.syncSlotTracker(slot);
+    if (changeKind === "detached" || changeKind === "noop") return;
+    if (!slot.activeTarget && slot.inGracePeriod) return;
+
+    if (changeKind === "delta" && this.throttleMs() > 0) {
+      if (this.throttleTimer !== null) {
+        slot.dirtyDelta = true;
+        this.pendingThrottledFlush = true;
+        return;
+      }
+      slot.dirtyDelta = false;
+      const changed = this.recomputeSlot(slot);
+      if (changed) {
+        this.scheduleThrottledPublish();
+      }
+      return;
+    }
+
+    slot.dirtyDelta = false;
     const prev = slot.activity;
     const changed = this.recomputeSlot(slot);
     if (!changed) return;
 
-    // Throttle high-frequency text streaming deltas; flush phase/tool/lifecycle transitions immediately.
+    // Throttle high-frequency text streaming deltas on replace-only sources; flush lifecycle transitions immediately.
     const textOnlyStreamingDelta =
+      changeKind === "replace" &&
       prev.phase === "streaming" &&
       slot.activity.phase === "streaming" &&
       prev.turnClosed === slot.activity.turnClosed &&
@@ -586,9 +815,10 @@ export class GroupLiveObserver {
       return false;
     }
 
-    const entries = readEventEntries(slot.ref);
+    const attached = this.syncSlotTracker(slot) !== "detached";
+    slot.dirtyDelta = false;
 
-    if (entries === null) {
+    if (!attached) {
       if (slot.settledTurnKey !== null && slot.pendingKind === undefined) {
         slot.settledHidden = true;
         return prevHidden !== slot.settledHidden || prevGrace !== slot.inGracePeriod;
@@ -603,7 +833,7 @@ export class GroupLiveObserver {
       );
     }
 
-    const turnInfo = inspectLatestTurn(entries);
+    const turnInfo = slot.tracker.getLatestTurn();
     const prevSettledTurnKey = slot.settledTurnKey;
 
     // If the latest turn matches one whose persisted GroupMessage already arrived, suppress
@@ -627,7 +857,7 @@ export class GroupLiveObserver {
       slot.settledHidden = false;
     }
 
-    const derived = deriveLiveActivityFromEvents(entries, slot.pendingKind, slot.firstObservedAtMs);
+    const derived = slot.tracker.derive(slot.pendingKind, slot.firstObservedAtMs);
 
     if (derived !== null) {
       const isNewTurn =
@@ -666,6 +896,21 @@ export class GroupLiveObserver {
     }
 
     // Latest turn in entries is closed (`turn/end` seen) and no pending interaction.
+    // Preserve any streaming text received during the throttle cooldown before `turn/end`
+    // cleared the tracker's open-turn buffers.
+    if (turnInfo !== null && turnInfo.closed && slot.hasSeenOpenTurn) {
+      const closedSnap = slot.tracker.getClosedTurnStreamingSnapshot();
+      if (closedSnap !== null && closedSnap.turnKey === slot.lastObservedTurnKey) {
+        slot.lastOpenActivity = {
+          phase: "streaming",
+          startedAtMs:
+            closedSnap.startedAtMs ?? slot.lastOpenActivity?.startedAtMs ?? slot.firstObservedAtMs,
+          streamingText: closedSnap.streamingText,
+          turnClosed: false,
+        };
+      }
+    }
+
     if (
       slot.hasSeenOpenTurn &&
       slot.lastOpenActivity?.phase === "streaming" &&
@@ -694,6 +939,36 @@ export class GroupLiveObserver {
 
     this.removeSlot(slot.memberId);
     return true;
+  }
+
+  private flushPendingOpenTextBeforeRetire(slot: TrackedMemberSlot): void {
+    const attached = this.syncSlotTracker(slot) !== "detached";
+    slot.dirtyDelta = false;
+    if (!attached) return;
+    const turnInfo = slot.tracker.getLatestTurn();
+    if (turnInfo === null) return;
+    if (slot.settledTurnKey !== null && turnInfo.turnKey === slot.settledTurnKey) return;
+    if (!turnInfo.closed) {
+      const derived = slot.tracker.derive(undefined, slot.firstObservedAtMs);
+      if (derived !== null && derived.phase === "streaming") {
+        slot.lastObservedTurnKey = turnInfo.turnKey;
+        slot.hasSeenOpenTurn = true;
+        slot.lastOpenActivity = derived;
+      }
+      return;
+    }
+    if (slot.hasSeenOpenTurn) {
+      const closedSnap = slot.tracker.getClosedTurnStreamingSnapshot();
+      if (closedSnap !== null && closedSnap.turnKey === slot.lastObservedTurnKey) {
+        slot.lastOpenActivity = {
+          phase: "streaming",
+          startedAtMs:
+            closedSnap.startedAtMs ?? slot.lastOpenActivity?.startedAtMs ?? slot.firstObservedAtMs,
+          streamingText: closedSnap.streamingText,
+          turnClosed: false,
+        };
+      }
+    }
   }
 
   private shouldKeepGrace(slot: TrackedMemberSlot): boolean {
@@ -761,6 +1036,9 @@ export class GroupLiveObserver {
     if (slot.ref !== null) {
       const ref = slot.ref;
       slot.ref = null;
+      slot.lastEventRevision = null;
+      slot.dirtyDelta = false;
+      slot.tracker.reset();
       try {
         ref.release();
       } catch {
@@ -783,17 +1061,40 @@ export class GroupLiveObserver {
     }
   }
 
+  private flushDirtySlots(): boolean {
+    let anyChanged = false;
+    for (const slot of this.slots.values()) {
+      if (!slot.dirtyDelta) continue;
+      slot.dirtyDelta = false;
+      if (this.recomputeSlot(slot)) {
+        anyChanged = true;
+      }
+    }
+    return anyChanged;
+  }
+
   private scheduleThrottledPublish(): void {
     if (this.throttleTimer !== null) {
       this.pendingThrottledFlush = true;
+      this.pendingSnapshotPublish = true;
       return;
     }
     this.publishImmediate();
+    this.startThrottleCooldown();
+  }
+
+  private startThrottleCooldown(): void {
     this.throttleTimer = setTimeout(() => {
       this.throttleTimer = null;
-      if (this.pendingThrottledFlush && !this.disposed) {
+      if ((this.pendingThrottledFlush || this.pendingSnapshotPublish) && !this.disposed) {
+        const forcePublish = this.pendingSnapshotPublish;
         this.pendingThrottledFlush = false;
-        this.publishImmediate();
+        this.pendingSnapshotPublish = false;
+        const dirtyChanged = this.flushDirtySlots();
+        if (forcePublish || dirtyChanged) {
+          this.publishImmediate();
+          this.startThrottleCooldown();
+        }
       }
     }, this.throttleMs());
   }
@@ -804,6 +1105,8 @@ export class GroupLiveObserver {
       this.throttleTimer = null;
     }
     this.pendingThrottledFlush = false;
+    this.pendingSnapshotPublish = false;
+    this.flushDirtySlots();
     const entries = [...this.slots.values()]
       .filter((slot) => !slot.settledHidden)
       .sort(compareLiveSlots)
@@ -812,8 +1115,28 @@ export class GroupLiveObserver {
       roomId: this.roomId,
       entries,
     };
+    const nextHasEntries = entries.length > 0;
+    const nextNeedsYouIds = entries
+      .filter((entry) => entry.activity.phase === "needs-you")
+      .map((entry) => entry.member.memberId);
+    const metaChanged =
+      this.metaSnapshot.roomId !== this.roomId ||
+      this.metaSnapshot.hasEntries !== nextHasEntries ||
+      !sameStringArray(this.metaSnapshot.needsYouMemberIds, nextNeedsYouIds);
+    if (metaChanged) {
+      this.metaSnapshot = {
+        roomId: this.roomId,
+        hasEntries: nextHasEntries,
+        needsYouMemberIds: nextNeedsYouIds,
+      };
+    }
     for (const listener of this.listeners) {
       listener();
+    }
+    if (metaChanged) {
+      for (const listener of this.metaListeners) {
+        listener();
+      }
     }
   }
 }

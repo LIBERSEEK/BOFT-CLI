@@ -13,6 +13,7 @@ import {
 } from "../src/client/groups/api.ts";
 import {
   canAccessGroupSharedMemory,
+  canConfigureGroupLeaderMode,
   canConfigureGroupSharedMemoryMaxBytes,
   canToggleMemberSidebarVisibility,
   createRoomMemoryMaxBytesCoordinator,
@@ -23,6 +24,7 @@ import {
   parseGroupMemoryMaxKbInput,
   resolveGroupEditorWorktreeState,
 } from "../src/client/groups/derive.ts";
+import { GroupComposer } from "../src/client/groups/GroupComposer.tsx";
 import { GroupSidebarSection } from "../src/client/groups/GroupSidebarSection.tsx";
 import {
   en as groupsEn,
@@ -1047,5 +1049,725 @@ describe("groups mobile visibility, timeout, recovery, and remote failures", () 
     expect(cssText).toMatch(
       /:global\(\[data-phone-drawer\]\)\s*\.headingRetryButton\s*\{[\s\S]*?min-width:\s*44px;[\s\S]*?height:\s*44px;/,
     );
+  });
+
+  it("stops a room via codexhost/groups/stop and falls back to relayPaused=true on legacy hosts", async () => {
+    const baseRoom = makeRoom("room-stop-1", "Stop Test", [{ memberId: "m-1", threadId: "t-1" }], {
+      relayPaused: false,
+    });
+    const makeStore = () =>
+      new GroupStore({
+        selectGroupPanel: () => {},
+        closeGroupPanelIfActive: () => {},
+        openNativeThread: () => {},
+        isGroupPanelActive: () => true,
+        markMemberSessionsRead: () => {},
+      });
+
+    const calls: Array<{ method: string; args: Record<string, unknown> }> = [];
+    setGroupRpcTransport(async <T>(method: string, args: Record<string, unknown>) => {
+      calls.push({ method, args });
+      if (method === "codexhost/groups/stop") {
+        return {
+          room: { ...baseRoom, relayPaused: true },
+          clearedPendingMemberIds: ["m-1"],
+        } as T;
+      }
+      throw new Error(`unexpected method ${method}`);
+    });
+    const store = makeStore();
+    const stopped = await store.stopRoom(baseRoom.roomId);
+    expect(stopped.relayPaused).toBe(true);
+    expect(store.store.getSnapshot().rooms[0]?.relayPaused).toBe(true);
+    expect(calls).toEqual([{ method: "codexhost/groups/stop", args: { roomId: baseRoom.roomId } }]);
+
+    // Legacy host without codexhost/groups/stop falls back to codexhost/groups/update { relayPaused: true }.
+    const fallbackCalls: Array<{ method: string; args: Record<string, unknown> }> = [];
+    setGroupRpcTransport(async <T>(method: string, args: Record<string, unknown>) => {
+      fallbackCalls.push({ method, args });
+      if (method === "codexhost/groups/stop") {
+        throw new GroupRequestError("Client method is not available", "rpc/method-not-found");
+      }
+      if (method === "codexhost/groups/update") {
+        return { room: { ...baseRoom, relayPaused: true } } as T;
+      }
+      throw new Error(`unexpected method ${method}`);
+    });
+    const legacyStore = makeStore();
+    const fallbackRoom = await legacyStore.stopRoom(baseRoom.roomId);
+    expect(fallbackRoom.relayPaused).toBe(true);
+    expect(fallbackCalls).toEqual([
+      { method: "codexhost/groups/stop", args: { roomId: baseRoom.roomId } },
+      { method: "codexhost/groups/update", args: { roomId: baseRoom.roomId, relayPaused: true } },
+    ]);
+
+    // Legacy v0.35.1 gateway/not-found envelope also falls back to relayPaused: true.
+    const gatewayCalls: string[] = [];
+    setGroupRpcTransport(async <T>(method: string) => {
+      gatewayCalls.push(method);
+      if (method === "codexhost/groups/stop") {
+        throw new GroupRequestError(
+          "codexhost: no handler for codexhost/groups/stop",
+          "gateway/not-found",
+        );
+      }
+      if (method === "codexhost/groups/update") {
+        return { room: { ...baseRoom, relayPaused: true } } as T;
+      }
+      throw new Error(`unexpected method ${method}`);
+    });
+    const gatewayStore = makeStore();
+    const gatewayStopped = await gatewayStore.stopRoom(baseRoom.roomId);
+    expect(gatewayStopped.relayPaused).toBe(true);
+    expect(gatewayCalls).toEqual(["codexhost/groups/stop", "codexhost/groups/update"]);
+    expect(gatewayStore.store.getSnapshot().stopErrorByRoom[baseRoom.roomId]).toBeUndefined();
+
+    // Real stop failure (e.g. HTTP 500 or remote offline) does NOT fall back, records stopErrorByRoom,
+    // and clears once a subsequent retry succeeds.
+    let shouldFail = true;
+    const retryCalls: string[] = [];
+    setGroupRpcTransport(async <T>(method: string) => {
+      retryCalls.push(method);
+      if (method === "codexhost/groups/stop") {
+        if (shouldFail) throw new GroupRequestError("HTTP 500", "http");
+        return {
+          room: { ...baseRoom, relayPaused: true },
+          clearedPendingMemberIds: [],
+        } as T;
+      }
+      throw new Error(`unexpected method ${method}`);
+    });
+    const failingStore = makeStore();
+    await expect(failingStore.stopRoom(baseRoom.roomId)).rejects.toThrow("HTTP 500");
+    expect(retryCalls).toEqual(["codexhost/groups/stop"]);
+    expect(failingStore.store.getSnapshot().stopErrorByRoom[baseRoom.roomId]).toBe("HTTP 500");
+
+    shouldFail = false;
+    await failingStore.stopRoom(baseRoom.roomId);
+    expect(failingStore.store.getSnapshot().stopErrorByRoom[baseRoom.roomId]).toBeUndefined();
+  });
+
+  it("gates leader mode controls by local vs remote capability and keeps EN/ZH leader locales in sync", () => {
+    vi.stubGlobal("document", { body: {} });
+    expect(canConfigureGroupLeaderMode({ remote: undefined })).toBe(true);
+    expect(
+      canConfigureGroupLeaderMode({
+        remote: { hostId: "h1", displayName: "Modern", leaderMode: true },
+      }),
+    ).toBe(true);
+    expect(
+      canConfigureGroupLeaderMode({
+        remote: { hostId: "h2", displayName: "Legacy" },
+      }),
+    ).toBe(false);
+
+    const leaderKeys: GroupsLocaleKey[] = [
+      "editor.leaderMode",
+      "editor.leaderModeDesc",
+      "editor.leaderBadge",
+      "editor.setAsLeader",
+      "editor.leaderCurrent",
+      "editor.leaderPickHint",
+      "member.leaderBadge",
+      "member.setLeader",
+      "member.clearLeader",
+      "settings.section.routing",
+      "settings.section.room",
+      "settings.unmentioned.followsLeader",
+      "settings.unmentioned.followsLeaderHint",
+      "settings.allowAgentMentions.leader",
+      "settings.allowAgentMentions.leaderDesc",
+      "settings.allowAgentMentions.leaderOffCaution",
+      "settings.leaderMode",
+      "settings.leaderMode.off",
+      "settings.leaderMode.offHint",
+      "settings.leaderMode.member",
+      "settings.leaderMode.memberMuted",
+      "settings.leaderMode.hint",
+      "settings.leaderMode.mutedCaution",
+      "settings.leaderMode.updateFailed",
+    ];
+    for (const key of leaderKeys) {
+      expect(groupsEn[key].trim().length).toBeGreaterThan(0);
+      expect(groupsZh[key].trim().length).toBeGreaterThan(0);
+    }
+
+    const leaderRoom = makeRoom(
+      "room-leader-composer",
+      "Leader Room",
+      [
+        { memberId: "m-lead", threadId: "t-lead" },
+        { memberId: "m-peer", threadId: "t-peer" },
+      ],
+      { leaderMemberId: "m-lead" },
+    );
+    const t = createTranslator(groupsZh);
+    const withLeaderHtml = renderToStaticMarkup(
+      createElement(GroupComposer, {
+        room: leaderRoom,
+        leaderMemberId: "m-lead",
+        replyTarget: null,
+        onClearReply: () => {},
+        onSend: async () => {},
+        onChangePolicy: async () => {},
+        t: t as never,
+      }),
+    );
+    expect(withLeaderHtml).toContain('data-group-composer-leader-badge="m-lead"');
+    expect(withLeaderHtml).not.toContain('data-group-composer-leader-badge="m-peer"');
+    expect(withLeaderHtml).toContain("领队");
+
+    const clearedLeaderHtml = renderToStaticMarkup(
+      createElement(GroupComposer, {
+        room: leaderRoom,
+        leaderMemberId: null,
+        replyTarget: null,
+        onClearReply: () => {},
+        onSend: async () => {},
+        onChangePolicy: async () => {},
+        t: t as never,
+      }),
+    );
+    expect(clearedLeaderHtml).not.toContain("data-group-composer-leader-badge=");
+  });
+});
+
+describe("GroupStore leader selection queue", () => {
+  const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  afterEach(() => {
+    setGroupRpcTransport(undefined);
+  });
+
+  it("keeps per-room save order across page unmount/remount so an older queued save cannot overwrite a newer choice", async () => {
+    const room1 = makeRoom(
+      "room-1",
+      "Room 1",
+      [
+        { memberId: "m-a", threadId: "t-a" },
+        { memberId: "m-b", threadId: "t-b" },
+        { memberId: "m-c", threadId: "t-c" },
+        { memberId: "m-d", threadId: "t-d" },
+      ],
+      { leaderMemberId: "m-a" },
+    );
+    const store = makeGroupStore([room1]);
+
+    const sent: Array<{
+      roomId: string;
+      hasLeaderMemberId: boolean;
+      leaderMemberId: string | null | undefined;
+    }> = [];
+    const deferred: Array<{
+      roomId: string;
+      hasLeaderMemberId: boolean;
+      leaderMemberId: string | null | undefined;
+      resolve: (room: GroupRoom) => void;
+      reject: (err: unknown) => void;
+    }> = [];
+
+    let currentServerRoom = room1;
+    setGroupRpcTransport(async (method, params) => {
+      if (method !== "codexhost/groups/update") return {} as never;
+      const p = params as { roomId: string; leaderMemberId?: string | null };
+      const hasLeaderMemberId = Object.prototype.hasOwnProperty.call(p, "leaderMemberId");
+      const rawLeaderMemberId = p.leaderMemberId;
+      sent.push({
+        roomId: p.roomId,
+        hasLeaderMemberId,
+        leaderMemberId: rawLeaderMemberId,
+      });
+      return new Promise((resolve, reject) => {
+        deferred.push({
+          roomId: p.roomId,
+          hasLeaderMemberId,
+          leaderMemberId: rawLeaderMemberId,
+          resolve: (updated) => resolve({ room: updated }),
+          reject,
+        });
+      });
+    });
+
+    const applyServerLeader = (
+      base: GroupRoom,
+      req: { hasLeaderMemberId: boolean; leaderMemberId: string | null | undefined },
+    ): GroupRoom => {
+      if (!req.hasLeaderMemberId || req.leaderMemberId === undefined) {
+        return { ...base, rosterVersion: base.rosterVersion + 1 };
+      }
+      if (req.leaderMemberId === null) {
+        const { leaderMemberId: _removedLeader, ...rest } = base;
+        return { ...rest, rosterVersion: base.rosterVersion + 1 };
+      }
+      return {
+        ...base,
+        leaderMemberId: req.leaderMemberId,
+        rosterVersion: base.rosterVersion + 1,
+      };
+    };
+
+    // Mount 1: select B (in-flight), then select C (queued).
+    store.selectRoomLeader("room-1", "m-b");
+    store.selectRoomLeader("room-1", "m-c");
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBe("m-c");
+    expect(sent).toEqual([{ roomId: "room-1", hasLeaderMemberId: true, leaderMemberId: "m-b" }]);
+
+    // User switches to a normal conversation (unmounting GroupChatPage/Header) and returns.
+    // While B is still in-flight, user selects D -> D supersedes queued C and waits behind B.
+    store.selectRoomLeader("room-1", "m-d");
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBe("m-d");
+    expect(sent).toEqual([{ roomId: "room-1", hasLeaderMemberId: true, leaderMemberId: "m-b" }]);
+
+    // B finishes -> queue must submit D (not stale C).
+    const first = deferred.shift()!;
+    currentServerRoom = applyServerLeader(currentServerRoom, first);
+    first.resolve(currentServerRoom);
+    await flush();
+
+    expect(sent).toEqual([
+      { roomId: "room-1", hasLeaderMemberId: true, leaderMemberId: "m-b" },
+      { roomId: "room-1", hasLeaderMemberId: true, leaderMemberId: "m-d" },
+    ]);
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBe("m-d");
+
+    // Even if user switches away and returns after D is already in-flight and picks off (null),
+    // null waits strictly behind D and explicitly sends `leaderMemberId: null`.
+    store.selectRoomLeader("room-1", null);
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBeNull();
+    expect(sent).toHaveLength(2);
+
+    const second = deferred.shift()!;
+    currentServerRoom = applyServerLeader(currentServerRoom, second);
+    second.resolve(currentServerRoom);
+    await flush();
+
+    expect(sent).toEqual([
+      { roomId: "room-1", hasLeaderMemberId: true, leaderMemberId: "m-b" },
+      { roomId: "room-1", hasLeaderMemberId: true, leaderMemberId: "m-d" },
+      { roomId: "room-1", hasLeaderMemberId: true, leaderMemberId: null },
+    ]);
+
+    const third = deferred.shift()!;
+    currentServerRoom = applyServerLeader(currentServerRoom, third);
+    third.resolve(currentServerRoom);
+    await flush();
+
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBeUndefined();
+    expect(store.store.getSnapshot().rooms[0]?.leaderMemberId).toBeUndefined();
+    expect(store.store.getSnapshot().leaderErrorByRoom["room-1"]).toBeUndefined();
+  });
+
+  it("retains final save errors for inactive rooms, surfaces notice once on return, and clears on retry or room delete", async () => {
+    const room1 = makeRoom(
+      "room-1",
+      "Room 1",
+      [
+        { memberId: "m-a", threadId: "t-a" },
+        { memberId: "m-b", threadId: "t-b" },
+        { memberId: "m-c", threadId: "t-c" },
+      ],
+      { leaderMemberId: "m-a" },
+    );
+    const room2 = makeRoom("room-2", "Room 2", [{ memberId: "m-x", threadId: "t-x" }]);
+    const store = makeGroupStore([room1, room2]);
+    store.store.update((draft) => {
+      draft.activeRoomId = "room-1";
+    });
+
+    const deferred: Array<{
+      roomId: string;
+      leaderMemberId: string | null;
+      resolve: (room: GroupRoom) => void;
+      reject: (err: unknown) => void;
+    }> = [];
+
+    let serverRoom1 = room1;
+    setGroupRpcTransport(async (method, params) => {
+      if (method === "codexhost/groups/delete") return { deleted: true } as never;
+      if (method !== "codexhost/groups/update") return {} as never;
+      const p = params as { roomId: string; leaderMemberId?: string | null };
+      return new Promise((resolve, reject) => {
+        deferred.push({
+          roomId: p.roomId,
+          leaderMemberId: p.leaderMemberId ?? null,
+          resolve: (updated) => resolve({ room: updated }),
+          reject,
+        });
+      });
+    });
+
+    // Room 1: select B (in-flight) -> select C (queued), then switch to Room 2.
+    store.selectRoomLeader("room-1", "m-b");
+    store.selectRoomLeader("room-1", "m-c");
+    store.store.update((draft) => {
+      draft.activeRoomId = "room-2";
+    });
+
+    // B succeeds -> C runs and fails while Room 2 is active.
+    const reqB = deferred.shift()!;
+    serverRoom1 = {
+      ...serverRoom1,
+      leaderMemberId: "m-b",
+      rosterVersion: serverRoom1.rosterVersion + 1,
+    };
+    reqB.resolve(serverRoom1);
+    await flush();
+
+    const reqC = deferred.shift()!;
+    reqC.reject(new Error("leader C rejected"));
+    await flush();
+
+    // Room 2 has no error; Room 1 keeps C's error and rolls back to saved leader B.
+    const snapAfterFail = store.store.getSnapshot();
+    expect(snapAfterFail.leaderErrorByRoom["room-2"]).toBeUndefined();
+    expect(snapAfterFail.pendingLeaderByRoom["room-1"]).toBeUndefined();
+    expect(snapAfterFail.rooms.find((r) => r.roomId === "room-1")?.leaderMemberId).toBe("m-b");
+    const retainedError = snapAfterFail.leaderErrorByRoom["room-1"];
+    expect(retainedError?.message).toBe("leader C rejected");
+
+    // Returning to Room 1 consumes the one-shot toast notice exactly once while retaining inline error.
+    expect(store.consumeRoomLeaderErrorNotice("room-1", retainedError!.seq)).toBe(true);
+    expect(store.consumeRoomLeaderErrorNotice("room-1", retainedError!.seq)).toBe(false);
+    expect(store.store.getSnapshot().leaderErrorByRoom["room-1"]?.message).toBe(
+      "leader C rejected",
+    );
+
+    // Retrying C clears the retained error immediately; if it succeeds, error stays cleared.
+    store.selectRoomLeader("room-1", "m-c");
+    expect(store.store.getSnapshot().leaderErrorByRoom["room-1"]).toBeUndefined();
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBe("m-c");
+
+    const retryC = deferred.shift()!;
+    serverRoom1 = {
+      ...serverRoom1,
+      leaderMemberId: "m-c",
+      rosterVersion: serverRoom1.rosterVersion + 1,
+    };
+    retryC.resolve(serverRoom1);
+    await flush();
+
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBeUndefined();
+    expect(store.store.getSnapshot().leaderErrorByRoom["room-1"]).toBeUndefined();
+    expect(store.store.getSnapshot().rooms.find((r) => r.roomId === "room-1")?.leaderMemberId).toBe(
+      "m-c",
+    );
+
+    // Deleting a room with an in-flight leader update clears its queue state and ignores late failure.
+    store.selectRoomLeader("room-1", "m-a");
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBe("m-a");
+    const staleReq = deferred.shift()!;
+    await store.deleteRoom("room-1");
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBeUndefined();
+    expect(store.store.getSnapshot().leaderErrorByRoom["room-1"]).toBeUndefined();
+
+    staleReq.reject(new Error("room deleted"));
+    await flush();
+    expect(store.store.getSnapshot().leaderErrorByRoom["room-1"]).toBeUndefined();
+    expect(store.store.getSnapshot().rooms.some((r) => r.roomId === "room-1")).toBe(false);
+  });
+
+  it("does not resurrect a deleted room when a late leader-update success response arrives", async () => {
+    const room1 = makeRoom(
+      "room-1",
+      "Room 1",
+      [
+        { memberId: "m-a", threadId: "t-a" },
+        { memberId: "m-b", threadId: "t-b" },
+      ],
+      { leaderMemberId: "m-a" },
+    );
+    const room2 = makeRoom("room-2", "Room 2", [{ memberId: "m-x", threadId: "t-x" }]);
+    const store = makeGroupStore([room1, room2]);
+
+    let resolveLateUpdate: ((value: { room: GroupRoom }) => void) | undefined;
+    setGroupRpcTransport(async (method) => {
+      if (method === "codexhost/groups/delete") return { deleted: true } as never;
+      if (method === "codexhost/groups/update") {
+        return new Promise((resolve) => {
+          resolveLateUpdate = resolve as (value: { room: GroupRoom }) => void;
+        });
+      }
+      return {} as never;
+    });
+
+    store.selectRoomLeader("room-1", "m-b");
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBe("m-b");
+
+    await store.deleteRoom("room-1");
+    expect(store.store.getSnapshot().rooms.map((r) => r.roomId)).toEqual(["room-2"]);
+
+    // Late success response arrives after room-1 was deleted: must NOT re-insert room-1.
+    resolveLateUpdate?.({
+      room: { ...room1, leaderMemberId: "m-b", rosterVersion: room1.rosterVersion + 1 },
+    });
+    await flush();
+
+    expect(store.store.getSnapshot().rooms.map((r) => r.roomId)).toEqual(["room-2"]);
+    expect(store.store.getSnapshot().pendingLeaderByRoom["room-1"]).toBeUndefined();
+    expect(store.store.getSnapshot().leaderErrorByRoom["room-1"]).toBeUndefined();
+  });
+
+  it("prevents a slower concurrent refreshRooms snapshot from overwriting a newly saved leader selection", async () => {
+    const room1 = makeRoom("room-1", "Room 1", [
+      { memberId: "m-a", threadId: "t-a" },
+      { memberId: "m-b", threadId: "t-b" },
+    ]);
+    const updatedRoom1: GroupRoom = {
+      ...room1,
+      leaderMemberId: "m-b",
+      unmentionedMemberId: "m-b",
+      leaderSyncedDefaultMember: true,
+      rosterVersion: room1.rosterVersion + 1,
+    };
+    const store = makeGroupStore([room1]);
+
+    let listCallCount = 0;
+    let resolveSlowList: ((value: { rooms: GroupRoom[] }) => void) | undefined;
+    setGroupRpcTransport(async (method) => {
+      if (method === "codexhost/groups/list") {
+        listCallCount += 1;
+        if (listCallCount === 1) {
+          return new Promise((resolve) => {
+            resolveSlowList = resolve as (value: { rooms: GroupRoom[] }) => void;
+          });
+        }
+        return { rooms: [updatedRoom1] } as never;
+      }
+      if (method === "codexhost/groups/update") {
+        return { room: updatedRoom1 } as never;
+      }
+      return {} as never;
+    });
+
+    // 1. Start a slow list refresh while the room still has no leader.
+    const slowListPromise = store.refreshRooms();
+    expect(listCallCount).toBe(1);
+
+    // 2. While the slow refresh is in flight, select leader B and let the update finish first.
+    store.selectRoomLeader("room-1", "m-b");
+    await flush();
+    expect(store.store.getSnapshot().rooms[0]?.leaderMemberId).toBe("m-b");
+
+    // 3. The earlier slow list refresh resolves with stale pre-update room1 -> must NOT roll back
+    // the saved leader selection, and schedules a follow-up refresh to reconcile cleanly.
+    resolveSlowList?.({ rooms: [room1] });
+    await slowListPromise;
+    expect(store.store.getSnapshot().rooms[0]?.leaderMemberId).toBe("m-b");
+    expect(store.store.getSnapshot().rooms[0]?.rosterVersion).toBe(updatedRoom1.rosterVersion);
+
+    await flush();
+    expect(listCallCount).toBe(2);
+    expect(store.store.getSnapshot().rooms[0]?.leaderMemberId).toBe("m-b");
+  });
+
+  it("coalesces burst handleGroupsChanged pushes, preserves room references on unchanged refreshes, and trims long tail windows only while following tail", async () => {
+    vi.useFakeTimers();
+    try {
+      const room1 = makeRoom("room-1", "Room 1", [{ memberId: "m-a", threadId: "t-a" }]);
+      const store = makeGroupStore([room1]);
+      store.store.update((draft) => {
+        draft.activeRoomId = "room-1";
+      });
+
+      let listCalls = 0;
+      let getCalls = 0;
+      const makeMsg = (seq: number) => ({
+        roomId: "room-1",
+        seq,
+        messageId: `msg-${String(seq)}`,
+        senderType: "agent" as const,
+        senderMemberId: "m-a",
+        senderName: "A",
+        content: `Body ${String(seq)}`,
+        mentionedMemberIds: [],
+        hopCount: 0,
+        createdAt: "2026-06-01T10:00:00.000Z",
+      });
+      let serverMessages = Array.from({ length: 80 }, (_, i) => makeMsg(i + 1));
+
+      setGroupRpcTransport(async (method) => {
+        if (method === "codexhost/groups/list") {
+          listCalls += 1;
+          return { rooms: [structuredClone(room1)] } as never;
+        }
+        if (method === "codexhost/groups/get") {
+          getCalls += 1;
+          return {
+            room: structuredClone(room1),
+            messages: serverMessages,
+            hasMore: false,
+          } as never;
+        }
+        return {} as never;
+      });
+
+      const initialRoomRef = store.store.getSnapshot().rooms[0];
+      const sidebarMetaListener = vi.fn();
+      const prefixListener = vi.fn();
+      store.sidebarMeta.subscribe(sidebarMetaListener);
+      store.memberPrefixes.subscribe(prefixListener);
+
+      // Five rapid groups-changed notifications coalesce into a single list + get refresh.
+      for (let i = 0; i < 5; i += 1) {
+        store.handleGroupsChanged("room-1");
+      }
+      await vi.advanceTimersByTimeAsync(60);
+      expect(listCalls).toBe(1);
+      expect(getCalls).toBe(1);
+
+      // Identical room payload preserves object identity and skips sidebar/prefix notifications.
+      expect(store.store.getSnapshot().rooms[0]).toBe(initialRoomRef);
+      expect(sidebarMetaListener).not.toHaveBeenCalled();
+      expect(prefixListener).not.toHaveBeenCalled();
+
+      // While following tail, growing beyond 240 messages trims to the latest 200 and flags hasMore.
+      store.saveScrollState("room-1", { scrollTop: 9999, followingTail: true });
+      for (let batchStart = 81; batchStart <= 241; batchStart += 40) {
+        serverMessages = Array.from({ length: 40 }, (_, i) => makeMsg(batchStart + i));
+        await store.loadRoom("room-1");
+      }
+      const trimmed = store.store.getSnapshot().messagesByRoom["room-1"] ?? [];
+      expect(trimmed.length).toBe(200);
+      expect(trimmed[0]?.seq).toBe(81);
+      expect(trimmed.at(-1)?.seq).toBe(280);
+      expect(store.store.getSnapshot().hasMoreByRoom["room-1"]).toBe(true);
+
+      // When reading older history (followingTail = false), incoming tail updates never trim the top.
+      store.saveScrollState("room-1", { scrollTop: 120, followingTail: false });
+      serverMessages = Array.from({ length: 60 }, (_, i) => makeMsg(281 + i));
+      await store.loadRoom("room-1");
+      const untrimmed = store.store.getSnapshot().messagesByRoom["room-1"] ?? [];
+      expect(untrimmed.length).toBe(260);
+      expect(untrimmed[0]?.seq).toBe(81);
+
+      store.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("enforces inactive cache eviction after async loads, drops evicted scroll snapshots, honors live setFollowingTail, and invalidates stale older-page merges on trim", async () => {
+    const rooms = Array.from({ length: 9 }, (_, i) =>
+      makeRoom(`room-${String(i + 1)}`, `Room ${String(i + 1)}`, [
+        { memberId: `m-${String(i + 1)}`, threadId: `t-${String(i + 1)}` },
+      ]),
+    );
+    const makeMsg = (roomId: string, seq: number) => ({
+      roomId,
+      seq,
+      messageId: `${roomId}-msg-${String(seq)}`,
+      senderType: "agent" as const,
+      senderMemberId: "m-1",
+      senderName: "A",
+      content: `Body ${String(seq)}`,
+      mentionedMemberIds: [],
+      hopCount: 0,
+      createdAt: "2026-06-01T10:00:00.000Z",
+    });
+
+    const store = makeGroupStore(rooms);
+    const resolvers = new Map<string, () => void>();
+    setGroupRpcTransport(async (method, params) => {
+      if (method === "codexhost/groups/get") {
+        const { roomId } = params as { roomId: string };
+        const room = rooms.find((item) => item.roomId === roomId)!;
+        await new Promise<void>((resolve) => {
+          resolvers.set(roomId, resolve);
+        });
+        return {
+          room: structuredClone(room),
+          messages: [makeMsg(roomId, 1)],
+          hasMore: false,
+        } as never;
+      }
+      return {} as never;
+    });
+
+    // Save a historical scroll position on room-1, then open 8 more rooms before any response returns.
+    store.saveScrollState("room-1", { scrollTop: 640, followingTail: false });
+    for (const room of rooms) {
+      store.openRoom(room.roomId);
+    }
+    for (const room of rooms) {
+      resolvers.get(room.roomId)?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const snapAfterAsync = store.store.getSnapshot();
+    const cachedInactive = Object.keys(snapAfterAsync.messagesByRoom).filter(
+      (id) => id !== snapAfterAsync.activeRoomId,
+    );
+    expect(cachedInactive.length).toBeLessThanOrEqual(6);
+    expect(snapAfterAsync.messagesByRoom["room-1"]).toBeUndefined();
+    expect(store.getScrollState("room-1")).toBeUndefined();
+
+    // Live setFollowingTail(false) blocks tail trimming even before debounced saveScrollState runs.
+    const activeId = "room-9";
+    store.store.update((draft) => {
+      draft.activeRoomId = activeId;
+      draft.messagesByRoom = {
+        ...draft.messagesByRoom,
+        [activeId]: Array.from({ length: 240 }, (_, i) => makeMsg(activeId, 81 + i)),
+      };
+      draft.hasMoreByRoom = { ...draft.hasMoreByRoom, [activeId]: true };
+    });
+    store.saveScrollState(activeId, { scrollTop: 9000, followingTail: true });
+    store.setFollowingTail(activeId, false);
+
+    let resolveOlder: ((value: unknown) => void) | undefined;
+    setGroupRpcTransport(async (method, params) => {
+      if (method === "codexhost/groups/get") {
+        const { beforeSeq } = params as { beforeSeq?: number };
+        if (beforeSeq !== undefined) {
+          return new Promise((resolve) => {
+            resolveOlder = resolve;
+          }) as never;
+        }
+        return {
+          room: structuredClone(rooms[8]!),
+          messages: [makeMsg(activeId, 321)],
+          hasMore: true,
+        } as never;
+      }
+      return {} as never;
+    });
+
+    await store.loadRoom(activeId);
+    expect(store.store.getSnapshot().messagesByRoom[activeId]?.[0]?.seq).toBe(81);
+    expect(store.store.getSnapshot().messagesByRoom[activeId]?.at(-1)?.seq).toBe(321);
+
+    // Start loadOlderMessages for 1..80, then return to tail and let a new message trigger tail trim.
+    const olderPromise = store.loadOlderMessages(activeId);
+    store.setFollowingTail(activeId, true);
+    setGroupRpcTransport(async (method) => {
+      if (method === "codexhost/groups/get") {
+        return {
+          room: structuredClone(rooms[8]!),
+          messages: [makeMsg(activeId, 322)],
+          hasMore: true,
+        } as never;
+      }
+      return {} as never;
+    });
+    await store.loadRoom(activeId);
+    const afterTrim = store.store.getSnapshot().messagesByRoom[activeId] ?? [];
+    expect(afterTrim.length).toBe(200);
+    expect(afterTrim[0]?.seq).toBe(123);
+
+    // Late older-page response (1..80) must be discarded rather than creating a gap 81..122.
+    resolveOlder?.({
+      room: structuredClone(rooms[8]!),
+      messages: Array.from({ length: 80 }, (_, i) => makeMsg(activeId, i + 1)),
+      hasMore: false,
+    });
+    await olderPromise;
+    const afterStaleOlder = store.store.getSnapshot().messagesByRoom[activeId] ?? [];
+    expect(afterStaleOlder[0]?.seq).toBe(123);
+    expect(afterStaleOlder.at(-1)?.seq).toBe(322);
+    expect(store.store.getSnapshot().hasMoreByRoom[activeId]).toBe(true);
+
+    store.dispose();
   });
 });

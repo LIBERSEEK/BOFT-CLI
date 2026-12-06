@@ -417,6 +417,7 @@ export class PeerHostManager {
       filePreview: client.manifest?.capabilities?.attachments === 1,
       memberSidebarVisibility: client.manifest?.capabilities?.groupMemberSidebarVisibility === 1,
       sharedMemory: client.manifest?.capabilities?.groupSharedMemory === 1,
+      leaderMode: client.manifest?.capabilities?.groupLeaderMode === 1,
       sharedMemoryMaxBytes: client.manifest?.capabilities?.groupSharedMemoryMaxBytes === 1,
       host,
     };
@@ -852,7 +853,7 @@ export class PeerHostManager {
   }
 
   private syncMesh(
-    params: c.RemotePeerSyncMeshParams,
+    params: c.RemotePeerSyncMeshParams & { links?: readonly c.RemotePeerSyncLink[] | undefined },
     anchor?: PeerHostClient,
     signal?: AbortSignal,
   ) {
@@ -869,6 +870,8 @@ export class PeerHostManager {
           (ids === undefined || ids.has(client.record.peerId)),
       ),
       anchor,
+      links: params.links,
+      peerById: (peerId) => this.clients.get(peerId),
       includeSelf: params.includeSelf !== false,
       includeMesh: params.includeMesh !== false,
       selfOrigin: params.selfOrigin,
@@ -1056,6 +1059,7 @@ export class PeerHostManager {
       "remove",
       "test",
       "syncMesh",
+      "syncLinks",
       "enableRelay",
       "listSshConfigHosts",
       "testSsh",
@@ -1293,6 +1297,10 @@ export class PeerHostManager {
             undefined,
             ctx.signal,
           );
+        if (action === "syncLinks") {
+          const { links } = c.remotePeerSyncLinksParamsSchema.parse(input);
+          return this.syncMesh({ links }, undefined, ctx.signal);
+        }
         if (action === "enableRelay")
           return this.enableRelay(
             c.remotePeerEnableRelayParamsSchema.parse(input).peerId,

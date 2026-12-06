@@ -242,6 +242,7 @@ export async function prepareDelegationRuntime(input: {
       path.join(codexhostDataDirectory(input.environment), "thread-refs"),
     ),
     clientEvents: events,
+    environment: input.environment,
   });
   const token = randomBytes(32).toString("hex");
   const inventory = new HostInventory(input.environment);
@@ -250,6 +251,7 @@ export async function prepareDelegationRuntime(input: {
     api: registry,
     watchApi: registry,
     inventory,
+    environment: input.environment,
   });
   const externalServer = await startExternalClients(
     input.environment,
@@ -310,6 +312,7 @@ async function startExternalClients(
     watchApi: registry,
     events,
     inventory,
+    environment,
   });
   return startExternalClientServer({
     port,

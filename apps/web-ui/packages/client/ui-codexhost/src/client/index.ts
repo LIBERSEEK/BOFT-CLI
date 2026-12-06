@@ -23,6 +23,7 @@ import { registerThreadReferenceDiscovery } from "./thread-reference-discovery.t
 import { registerDroppedFolders } from "./dropped-folders.ts";
 import { registerThreadReferenceAction } from "./thread-reference-action.ts";
 import { registerSplitPaneSidebarAction } from "./split-pane-action.tsx";
+import { registerGitSidebar } from "./git/register-git-sidebar.ts";
 import { RolesAction, type RolesActionFace } from "./roles/RolesIcon.tsx";
 import { RolesPage, type RolesPageFace } from "./roles/RolesPage.tsx";
 import { registerRoleMentionDiscovery } from "./roles/role-mention-discovery.tsx";
@@ -88,6 +89,7 @@ import {
 import { DownloadTray, type DownloadTrayFace } from "./DownloadTray.tsx";
 import { WorkspaceDownloadManager } from "./workspace-downloads.ts";
 import { RemoteAccessAction, type RemoteAccessActionFace } from "./RemoteAccessAction.tsx";
+import { watchLocalRemoteAccessShortcut } from "./local-web-access.ts";
 import type {} from "@deepseek-ai/dsh-api-session-controller/client";
 import { SessionHarnessIcon, SessionRoleBadge } from "./SessionHarnessIcon.tsx";
 import { NativeGoalBar } from "./NativeGoalBar.tsx";
@@ -426,6 +428,7 @@ export function apply(ctx: ClientContext): void {
   });
   ctx.inject(["conversation", "uiSession"], registerThreadReferenceAction);
   ctx.inject(["conversation", "uiSession", "layout"], registerSplitPaneSidebarAction);
+  ctx.inject(["sidebarRight", "sidebarRightTabs"], registerGitSidebar);
   ctx.inject(["conversation"], (scope) => {
     const screenshot = new DesktopScreenshot(
       desktopScreenshotApi.capture,
@@ -646,6 +649,7 @@ export function apply(ctx: ClientContext): void {
           name: "sidebar.primary.action",
           id: ROLES_PANEL_ID,
           order: 30,
+          label: () => ctx.locale.bind(ROLES_NS)("panel"),
           locale: ROLES_NS,
           inject: (): RolesActionFace => ({
             openRoles: () => ctx.layout.selectPanel(ROLES_PANEL_ID),
@@ -682,6 +686,7 @@ export function apply(ctx: ClientContext): void {
     activeGroupStore = groupStore;
     scope.effect(
       () => () => {
+        groupStore.dispose();
         if (activeGroupStore === groupStore) activeGroupStore = undefined;
       },
       "ui-codexhost: bind active group store for handoff",
@@ -1226,6 +1231,7 @@ export function apply(ctx: ClientContext): void {
         name: "sidebar.primary.action",
         id: PLUGINS_PANEL_ID,
         order: 20,
+        label: () => t("settings.extensions"),
         locale: NS,
         inject: (): PluginsActionFace => ({
           openPlugins: () => ctx.layout.selectPanel(PLUGINS_PANEL_ID),
@@ -1274,19 +1280,26 @@ export function apply(ctx: ClientContext): void {
         OpsPreferencesRow,
       ),
     );
-    scope.slots.inject("sidebar.primary.action", () =>
-      scope.slots.register(
-        {
-          name: "sidebar.primary.action",
-          id: "codexhost-remote-access",
-          order: 10,
-          locale: NS,
-          inject: (): RemoteAccessActionFace => ({
-            openSection: (id) => scope.settingsNavigation.openSection(id),
-          }),
-        },
-        RemoteAccessAction,
-      ),
+    scope.effect(
+      () =>
+        watchLocalRemoteAccessShortcut(() =>
+          scope.slots.inject("sidebar.primary.action", () =>
+            scope.slots.register(
+              {
+                name: "sidebar.primary.action",
+                id: "codexhost-remote-access",
+                order: 10,
+                label: () => t("remoteAccess"),
+                locale: NS,
+                inject: (): RemoteAccessActionFace => ({
+                  openSection: (id) => scope.settingsNavigation.openSection(id),
+                }),
+              },
+              RemoteAccessAction,
+            ),
+          ),
+        ),
+      "ui-codexhost: local remote access shortcut",
     );
     scope.effect(
       () =>
