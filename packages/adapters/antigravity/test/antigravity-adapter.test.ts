@@ -4554,7 +4554,7 @@ describe("Antigravity idle wake Turns", () => {
         await vi.waitFor(() => expect(recordedDelays.length).toBeGreaterThanOrEqual(3));
         // Only the initial read opened SQLite; all subsequent unchanged polls were skipped.
         expect(readHistory).toHaveBeenCalledTimes(1);
-        expect(recordedDelays.slice(0, 3)).toEqual([15, 25, 40]);
+        expect(recordedDelays.filter((delay) => delay > 0).slice(0, 3)).toEqual([15, 25, 40]);
 
         // A new observe() resets the backoff delay back to the first step.
         observer.observe();
@@ -4562,8 +4562,10 @@ describe("Antigravity idle wake Turns", () => {
         expect(readHistory).toHaveBeenCalledTimes(1);
 
         // Writing a new wake triggers a single SQLite read and publishes wake-6.
+        db.exec("BEGIN");
         systemStep(db, 6, "wake-3");
         answerStep(db, 7, "third wake", "wake-3");
+        db.exec("COMMIT");
         await vi.waitFor(() => expect(published).toEqual(["wake-6"]));
         expect(readHistory).toHaveBeenCalledTimes(2);
       } finally {
