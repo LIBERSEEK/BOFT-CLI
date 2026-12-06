@@ -333,7 +333,7 @@ test("stage, unstage, discard (tracked + untracked), commit, and amend mutate re
       includeUntracked: true,
     });
     assert.equal(discardRes.ok, true);
-    assert.equal(await readFile(join(repo, "a.txt"), "utf8"), "base\n");
+    assert.equal((await readFile(join(repo, "a.txt"), "utf8")).replaceAll("\r\n", "\n"), "base\n");
     status = webGitStatusResultSchema.parse(
       (await call(WEB_GIT_METHODS.status, { sessionId: "s1" })).value,
     );
