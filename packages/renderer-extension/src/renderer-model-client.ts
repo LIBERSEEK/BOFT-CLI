@@ -9,17 +9,20 @@ import {
   GROUPS_DELETE_METHOD,
   GROUPS_GET_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
+  GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
   GROUPS_LIST_METHOD,
   GROUPS_POST_MESSAGE_METHOD,
   GROUPS_READ_MEMORY_METHOD,
   GROUPS_READ_MESSAGES_METHOD,
   GROUPS_REMOVE_MEMBER_METHOD,
   GROUPS_STOP_METHOD,
+  GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,
   GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_UPDATE_METHOD,
   HOST_EXTENSIONS_RPC,
   ROLES_CATALOG_METHOD,
+  ROLES_CHANGED_EVENT,
   ROLES_DELETE_METHOD,
   ROLES_GET_METHOD,
   ROLES_LIKE_METHOD,
@@ -55,6 +58,8 @@ import {
   type HarnessInstallationState,
   HARNESS_DISPLAY_GET_METHOD,
   HARNESS_DISPLAY_CHANGED_METHOD,
+  HARNESS_INSPECTION_CHANGED_METHOD,
+  harnessInspectionChangedParamsSchema,
   HARNESS_DISPLAY_CAPABILITIES_METHOD,
   harnessDisplayCapabilitiesSchema,
   HARNESS_DISPLAY_SET_METHOD,
@@ -316,6 +321,8 @@ export interface RendererModelClient extends Partial<RendererSessionImportClient
   installation?(input: HarnessInstallationParams): Promise<HarnessInstallationState>;
   getHarnessDisplayCapabilities?(): Promise<{ events: boolean }>;
   subscribeHarnessDisplaySettings?(listener: () => void): () => void;
+  /** Background availability revalidation changed this Harness's cached inspection. */
+  subscribeHarnessInspectionChanged?(listener: (harnessId: string) => void): () => void;
   getHarnessDisplaySettings?(): Promise<HarnessDisplaySettings>;
   setHarnessDisplaySettings?(input: HarnessDisplaySet): Promise<HarnessDisplaySettings>;
   getHarnessLaunchSettings?(input: HarnessLaunchSettingsGet): Promise<HarnessLaunchSettings>;
@@ -337,6 +344,9 @@ export interface RendererModelClient extends Partial<RendererSessionImportClient
   readHostExtensionCatalogScreenshot?(
     input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.catalogScreenshot>,
   ): Promise<HostExtensionsRpcResult<typeof HOST_EXTENSIONS_RPC.catalogScreenshot>>;
+  likeHostExtension?(
+    input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.like> | string,
+  ): Promise<HostExtensionsRpcResult<typeof HOST_EXTENSIONS_RPC.like>>;
   installHostExtension?(
     input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.install>,
   ): Promise<HostExtensionsRpcResult<typeof HOST_EXTENSIONS_RPC.install>>;
@@ -429,7 +439,7 @@ export interface RendererModelClient extends Partial<RendererSessionImportClient
   listCodexAccounts(): Promise<CodexAccountListResult>;
   refreshCodexAccounts(): Promise<CodexAccountListResult>;
   subscribeCodexAccounts?(listener: (state: CodexAccountChanged) => void): () => void;
-  /** Send a strictly allowlisted Group Chat, Role, thread/list, or model/list JSON-RPC request. */
+  /** Send a strictly allowlisted Group Chat, Role, thread/list, thread/tree/read, or model/list JSON-RPC request. */
   sendDesktopSurfaceRequest?<T = unknown>(
     method: string,
     params?: Record<string, unknown>,
@@ -440,6 +450,7 @@ export interface RendererModelClient extends Partial<RendererSessionImportClient
     readonly cwd?: string | undefined;
   }): Promise<{ readonly threadId: HostThreadId }>;
   subscribeGroupsChanged?(listener: (params: { roomId?: string }) => void): () => void;
+  subscribeRolesChanged?(listener: () => void): () => void;
 }
 
 export function createThreadUsageSubscriptionRelay(): {
@@ -723,6 +734,18 @@ export function createRendererModelClient(
         ) ?? (() => {})
       );
     },
+    subscribeHarnessInspectionChanged(listener: (harnessId: string) => void) {
+      return (
+        notificationTarget(source)?.addNotificationCallback?.(
+          HARNESS_INSPECTION_CHANGED_METHOD,
+          (value) => {
+            if (!isRecord(value) || value.method !== HARNESS_INSPECTION_CHANGED_METHOD) return;
+            const parsed = harnessInspectionChangedParamsSchema.safeParse(value.params);
+            if (parsed.success) listener(parsed.data.harnessId);
+          },
+        ) ?? (() => {})
+      );
+    },
     async getHarnessDisplaySettings() {
       return harnessDisplaySettingsSchema.parse(
         await manager.sendRequest(HARNESS_DISPLAY_GET_METHOD, {}),
@@ -820,7 +843,12 @@ export function createRendererModelClient(
       const params = threadInspectionParamsSchema.parse(input);
       let result: unknown;
       try {
-        result = await manager.sendRequest(THREAD_INSPECT_METHOD, params);
+        result = await manager.sendRequest(THREAD_INSPECT_METHOD, params).catch((error) => {
+          // Hosts that predate the flag reject it and always await the capabilities.
+          if (!params.awaitHistoryCapabilities || !isInvalidParams(error)) throw error;
+          const { awaitHistoryCapabilities: _, ...base } = params;
+          return manager.sendRequest(THREAD_INSPECT_METHOD, base);
+        });
       } catch (error) {
         if (!(error instanceof RendererMethodUnavailableError)) throw error;
 
@@ -981,6 +1009,15 @@ export function createRendererModelClient(
           HOST_EXTENSIONS_RPC.catalogScreenshot,
           schema.params.parse(input),
         ),
+      );
+    },
+    async likeHostExtension(
+      input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.like> | string,
+    ) {
+      const schema = hostExtensionsRpcSchemas[HOST_EXTENSIONS_RPC.like];
+      const params = typeof input === "string" ? { id: input } : input;
+      return schema.result.parse(
+        await manager.sendRequest(HOST_EXTENSIONS_RPC.like, schema.params.parse(params)),
       );
     },
     async installHostExtension(input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.install>) {
@@ -1257,6 +1294,14 @@ export function createRendererModelClient(
         listener(roomId !== undefined ? { roomId } : {});
       });
     },
+    subscribeRolesChanged(listener: () => void): () => void {
+      const notifications = notificationTarget(source);
+      if (!notifications?.addNotificationCallback) return () => {};
+      return notifications.addNotificationCallback(ROLES_CHANGED_EVENT, (notification) => {
+        if (!isRecord(notification) || notification.method !== ROLES_CHANGED_EVENT) return;
+        listener();
+      });
+    },
   });
 }
 
@@ -1275,12 +1320,16 @@ const ALLOWED_DESKTOP_SURFACE_METHODS: ReadonlySet<string> = new Set([
   GROUPS_READ_MEMORY_METHOD,
   GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
+  GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
+  GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
+  HARNESS_INSPECT_METHOD,
   ROLES_LIST_METHOD,
   ROLES_GET_METHOD,
   ROLES_SAVE_METHOD,
   ROLES_DELETE_METHOD,
   ROLES_CATALOG_METHOD,
   ROLES_LIKE_METHOD,
+  "codexhost/thread/tree/read",
   "thread/list",
   "model/list",
 ]);

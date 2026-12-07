@@ -1,4 +1,5 @@
 import { consumesNextArgument } from "./delegation-cli-options.js";
+import { roleFormatReferenceHelp } from "./role-cli.js";
 
 const MESSAGE_VIEW_HELP = `The messages view returns Turns newest first, with user messages before each Turn's final Agent reply. Intermediate commentary is omitted; terminal Turns without a final marker use their last nonempty Agent message. Running Turns contain only user input. Each Turn includes turnNumber and status, even without messages.
 --from and --to are inclusive absolute Turn numbers, starting at 1, and require --view messages. Neither: latest 10 Turns. Only --from n: n through latest. Only --to m: the latest 10 Turns ending at m. Bounds are intersected with existing Turns (to is clamped before choosing the default from); an empty range returns from=null and to=null. from>to, non-integers and values below 1 are invalid. At most 50 Turns may be returned; larger effective ranges are rejected. Text per Turn is not truncated.
@@ -18,6 +19,10 @@ Bind an existing non-removed member seat to another native Thread while preservi
 Read the shared room memory document (Markdown/plain text, per-room UTF-8 byte limit: default 4096 bytes / 4 KiB, configurable 1024–262144 bytes / 1–256 KiB) and its current memoryVersion. Readable by room members, local CLI, and read-scope external clients.`,
   "group memory update": `usage: boft group memory update <roomId> (--content <text> | --content-file <path|-> | --clear) [--expected-version <n>] [--format text|json|compact]
 Replace or clear the shared room memory document (per-room UTF-8 byte limit: default 4096 bytes / 4 KiB, configurable 1024–262144 bytes / 1–256 KiB). Pass --expected-version <n> for optimistic concurrency control (returns CONFLICT on version mismatch). Updated memory is automatically injected into every member harness on its next wake or after context compaction; the total group context budget is 16 KiB, so if the document does not fit in the remaining space, a truncated snippet with a "boft group memory read" hint is injected so harnesses can read the full document. Use --content-file - for stdin.`,
+  "role list": `usage: boft role list [--format text|json|compact]
+List local Agent Role files directly from <codexhost-data-dir>/roles/ (honoring CODEXHOST_DATA_DIR, no running Host required). Reports the roles directory path, valid Roles (slug, name, harnessId, model, filePath), and any malformed or invalid-slug .md files with error details.`,
+  "role check": `usage: boft role check [<slug-or-file>] [--format text|json|compact]
+Validate all Role .md files in <codexhost-data-dir>/roles/, or one specific Role by <slug> or .md file path. Exits 0 when every checked Role is valid, or 1 if the target is missing or any validation fails.`,
   "host list": `boft host list [--format json|compact|text]
 List paired remote Peer Hosts (remote-peer:<id>) with online status, delegation support, and known workspace paths. Peer tokens and raw URLs are never exposed.`,
   "host info": `boft host info [--refresh true|false] [--format json|compact|text]
@@ -163,6 +168,8 @@ export const DELEGATION_HELP = `usage:
   boft group member rebind <roomId> --member <@handle|memberId> --thread <threadId>
   boft group memory read <roomId>
   boft group memory update <roomId> (--content <text> | --content-file <path|-> | --clear) [--expected-version <n>]
+  boft role list [--format text|json|compact]
+  boft role check [<slug-or-file>] [--format text|json|compact]
   boft client add|list|set|remove
   boft events
 
@@ -188,6 +195,9 @@ export function delegationCliHelp(arguments_: readonly string[]): string | undef
     return `${COMMAND_HELP.events}\n\n${COMMAND_TAIL}\n`;
   if (!command || command === "--help" || command === "-h" || command === "help") {
     if (group === "delegate") return DELEGATION_HELP;
+    if (group === "role") {
+      return `${COMMAND_HELP["role list"]}\n\n${COMMAND_HELP["role check"]}\n\n${roleFormatReferenceHelp()}\n`;
+    }
     if (
       group === "host" ||
       group === "project" ||
@@ -221,6 +231,9 @@ export function delegationCliHelp(arguments_: readonly string[]): string | undef
   if (hasHelpOption(rest)) {
     const name = `${group} ${command}`;
     if (Object.hasOwn(COMMAND_HELP, name)) {
+      if (group === "role") {
+        return `${COMMAND_HELP[name as DelegationCliCommand]}\n\n${roleFormatReferenceHelp()}\n`;
+      }
       return `${COMMAND_HELP[name as DelegationCliCommand]}\n\n${COMMAND_TAIL}\n`;
     }
   }

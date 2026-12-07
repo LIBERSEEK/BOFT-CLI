@@ -350,6 +350,7 @@ const USAGE: &str = "usage:
   boft thread send|cancel|read|wait|answer|watch|watches|list|file ...
   boft thread export <thread> (rarely needed)
   boft group list|read|post|member ...
+  boft role list|check ...
   boft client add|list|set|remove ...
   boft events ...";
 
@@ -2303,7 +2304,7 @@ fn run_internal(arguments: &[String]) -> Result<(), Box<dyn Error>> {
 fn is_delegation_cli_command(command: &str) -> bool {
     matches!(
         command,
-        "project" | "harness" | "delegate" | "thread" | "client" | "events" | "group"
+        "project" | "harness" | "delegate" | "thread" | "client" | "events" | "group" | "role"
     )
 }
 
@@ -2372,6 +2373,45 @@ mod tests {
         assert!(super::is_delegation_cli_command("group"));
         assert!(!super::is_delegation_cli_command("broker"));
         assert!(super::USAGE.contains("boft group list|read|post|member ..."));
+    }
+
+    #[test]
+    fn role_dispatches_to_delegation_cli() {
+        assert!(super::is_delegation_cli_command("role"));
+        assert!(super::USAGE.contains("boft role list|check ..."));
+        let cases: &[&[&str]] = &[
+            &["role", "--help"],
+            &["role", "list", "--format", "text"],
+            &["role", "check"],
+            &["role", "check", "reviewer", "--format", "json"],
+        ];
+        for raw_args in cases {
+            let args = raw_args
+                .iter()
+                .map(|arg| (*arg).to_owned())
+                .collect::<Vec<_>>();
+            assert!(
+                crate::cli_help::subcommand_usage(&args).is_none(),
+                "launcher must not intercept {args:?}"
+            );
+            assert!(super::is_delegation_cli_command(&args[0]));
+            let command = super::delegation_cli_command(
+                Path::new("/bin/node"),
+                Path::new("/opt/codexhost/host-runtime.js"),
+                Path::new("/opt/codexhost/codexhost"),
+                &args,
+            );
+            let forwarded = command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>();
+            let mut expected = vec![
+                "/opt/codexhost/host-runtime.js".to_owned(),
+                "--codexhost-delegation-cli".to_owned(),
+            ];
+            expected.extend(args);
+            assert_eq!(forwarded, expected);
+        }
     }
 
     #[test]

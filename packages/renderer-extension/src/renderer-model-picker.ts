@@ -134,6 +134,7 @@ export interface RendererModelPickerControl {
 
 interface PickerRenderCache {
   modelButtonLabel?: HTMLSpanElement | undefined;
+  thinkingHeading?: HTMLElement | undefined;
   modelsRef?: HarnessModelCatalog["models"] | undefined;
   modelsSignature?: string | undefined;
   catalogSignature?: string | undefined;
@@ -583,7 +584,7 @@ export function mountRendererModelPicker(
   searchInput.className = SEARCH_INPUT_CLASSES;
   const header = document.createElement("div");
   header.style.position = "sticky";
-  header.style.top = "0";
+  header.style.top = "-4px";
   header.style.zIndex = "2";
   header.style.margin = "-4px";
   header.style.padding = "4px";
@@ -881,17 +882,20 @@ export function mountRendererModelPicker(
 
 function rebuildOptions(control: RendererModelPickerControl, view: RendererModelControlView): void {
   const presentation = rendererModelPickerPresentation(view);
+  const cache = getPickerCache(control);
   const focused = document.activeElement;
   const submenuHadFocus = control.modelMenu.contains(focused);
   for (const option of control.options.values()) option.row.remove();
   control.options.clear();
   control.thinkingOptions.clear();
   control.menu.replaceChildren();
+  cache.thinkingHeading = undefined;
   control.searchInput.hidden = (view.catalog?.models.length ?? 0) <= 4;
   if (control.searchInput.hidden) control.searchInput.value = "";
 
   if (presentation.showThinkingSection) {
-    control.menu.append(createHeading("Thinking"));
+    cache.thinkingHeading = createHeading("");
+    control.menu.append(cache.thinkingHeading);
     for (const option of presentation.thinkingOptions) {
       const button = document.createElement("button");
       button.type = "button";
@@ -917,7 +921,6 @@ function rebuildOptions(control: RendererModelPickerControl, view: RendererModel
   modelText.textContent = presentation.modelLabel;
   modelText.className = "min-w-0 flex-1 truncate";
   modelText.title = presentation.modelLabel;
-  const cache = getPickerCache(control);
   cache.modelButtonLabel = modelText;
   const modelChevron = document.createElement("span");
   modelChevron.textContent = "\u203a";
@@ -1085,6 +1088,9 @@ export function renderRendererModelPicker(
     if (cache.modelButtonLabel.title !== presentation.modelLabel) {
       cache.modelButtonLabel.title = presentation.modelLabel;
     }
+  }
+  if (cache.thinkingHeading) {
+    syncRendererLabelText(cache.thinkingHeading, messages.thinkingMenuTitle);
   }
 
   syncRendererLabelText(control.label, presentation.modelLabel);
