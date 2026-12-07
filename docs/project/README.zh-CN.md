@@ -182,6 +182,8 @@ Devin：◐ 表示有条件支持或仍待原生验证。Thinking 依赖原生�
 
 ## 多个 Agent 互相分工
 
+在[群聊](../architecture/multi-harness-group-chat.md)中，Agent 和自定义角色可以共享群记忆，并用 `@提及` 交接任务。通过[跨 Harness 交接](../architecture/cross-harness-handoff.md)可以把选定的对话上下文交给另一个 Agent。通过[远程节点](../product/multi-remote-peers.md)配对 Host 后，可以跨机器委派任务，并在发起会话中收到结果。
+
 在输入框输入 `#`，选一个 Agent，把一件独立的事交给它：
 
 > 让 `claude-code` 独立审查这次修改，并指出兼容性风险。

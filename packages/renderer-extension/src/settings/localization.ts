@@ -62,7 +62,6 @@ export interface RendererSettingsMessages {
   readonly desktopShellFailed: string;
   readonly loadedSessions: {
     title: string;
-    description: string;
     columns: readonly string[];
     empty: string;
     failed: string;
@@ -409,10 +408,8 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   desktopShellFailed: "The BOFT CLI window could not be opened",
   loadedSessions: {
     title: "Loaded sessions",
-    description:
-      "Local external Harnesses only. Refreshes every 10 seconds without waking sessions or resetting activity. Released sessions disappear from this list.",
     columns: ["Session", "Harness", "State", "Since last activity", "Release constraint"],
-    empty: "No loaded external sessions.",
+    empty: "No loaded sessions.",
     failed: "Could not load session status.",
     unavailable: "Local Host does not support session status or is unavailable.",
     loading: "Loading session status…",
@@ -835,10 +832,8 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   desktopShellFailed: "BOFT CLI 窗口打开失败",
   loadedSessions: {
     title: "已加载会话",
-    description:
-      "仅显示本地外部 Harness。每 10 秒刷新，不唤醒会话、不重置活动时间。释放后的会话从列表移除。",
     columns: ["会话", "Harness", "状态", "距最后活动", "暂不能释放的原因"],
-    empty: "暂无已加载的外部会话。",
+    empty: "暂无已加载会话。",
     failed: "无法加载会话状态。",
     unavailable: "本地 Host 不支持会话状态查询或当前不可用。",
     loading: "正在加载会话状态…",

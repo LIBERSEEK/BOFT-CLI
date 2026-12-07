@@ -99,10 +99,6 @@ function DesktopGroupsSidebarApp({
     () => stores.groupStore.store.getSnapshot(),
   );
 
-  useEffect(() => {
-    void stores.groupStore.loadRooms();
-  }, [stores]);
-
   const orderedRooms = useMemo(() => {
     const pinned = state.rooms.filter((r) => r.pinned);
     const unpinned = state.rooms.filter((r) => !r.pinned);
@@ -444,6 +440,7 @@ const runtime: DesktopSurfacesRuntime = {
     shadowRoot.append(mountNode, portalNode);
 
     const { stores, release } = acquireSharedStores(adapter);
+    const releaseHarnessCatalog = stores.retainHarnessCatalog();
     const root = createRoot(mountNode);
     root.render(
       <PortalContainerProvider container={portalNode}>
@@ -466,6 +463,7 @@ const runtime: DesktopSurfacesRuntime = {
       },
       unmount(): void {
         unsubScheme();
+        releaseHarnessCatalog();
         root.unmount();
         release();
         shadowRoot.replaceChildren();
