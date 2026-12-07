@@ -32,6 +32,13 @@ import {
 } from "../../thread-reference.ts";
 import { registerReferenceActivation } from "./reference-activation.ts";
 import { ReferenceChipNode, $createReferenceChipNode } from "./chip-node.tsx";
+import {
+  $appendFencedDraft,
+  $insertFencedText,
+  CODE_BLOCK_SKIP_TRIGGER_TAG,
+  CodeBlockNode,
+  registerCodeBlocks,
+} from "./code-block.ts";
 import { registerSkillReferences } from "./skill-reference.ts";
 import { refreshClaimDecoration, registerClaimDecoration } from "./claim-decor.ts";
 import { registerTextRefDecoration, rescanTextRefs, TextRefNode } from "./text-ref.ts";
@@ -77,6 +84,7 @@ export class DraftEditorRuntime {
     occurrences: [],
     selection: null,
     caret: null,
+    caretInCodeBlock: false,
   };
   /** Stable occurrence ids per chip NodeKey (undo restores keys, so ids survive it too). */
   private readonly occurrenceIds = new Map<NodeKey, number>();
@@ -90,7 +98,7 @@ export class DraftEditorRuntime {
   constructor(private readonly deps: DraftEditorRuntimeDeps) {
     this.editor = createEditor({
       namespace: "dsh-composer",
-      nodes: [ReferenceChipNode, TextRefNode],
+      nodes: [ReferenceChipNode, TextRefNode, CodeBlockNode],
       onError: (error) => {
         throw error;
       },
@@ -193,6 +201,7 @@ export class DraftEditorRuntime {
       this.editor.registerUpdateListener(() => {
         this.deps.onUpdate();
       }),
+      registerCodeBlocks(this.editor, () => this.isComposing()),
       registerSkillReferences(this.editor),
       registerClaimDecoration(this.editor, () => this.deps.activeClaimToken()),
       registerTextRefDecoration(
@@ -304,13 +313,10 @@ export class DraftEditorRuntime {
     if (undoable) this.keepUndoBaseline();
     this.editor.update(
       () => {
+        $addUpdateTag(CODE_BLOCK_SKIP_TRIGGER_TAG);
         const root = $getRoot();
         root.clear();
-        for (const line of clean.split("\n")) {
-          const paragraph = $createParagraphNode();
-          if (line !== "") paragraph.append($createTextNode(line));
-          root.append(paragraph);
-        }
+        $appendFencedDraft(root, clean);
         root.selectEnd();
       },
       { discrete: true, tag: undoable ? HISTORY_PUSH_TAG : HISTORY_MERGE_TAG },
@@ -328,6 +334,7 @@ export class DraftEditorRuntime {
     const clean = text.replace(REFERENCE_PLACEHOLDER_RE, "").replace(/\r\n?/gu, "\n");
     if (clean === "") return;
     this.applyEdit(() => {
+      if ($insertFencedText(clean)) return;
       const selection = $getSelection();
       if ($isRangeSelection(selection)) {
         selection.insertRawText(clean);
@@ -462,41 +469,12 @@ export class DraftEditorRuntime {
   restoreDraft(draft: string, occurrences: readonly DraftReference[]): void {
     this.editor.update(
       () => {
+        $addUpdateTag(CODE_BLOCK_SKIP_TRIGGER_TAG);
         const root = $getRoot();
         root.clear();
-        let paragraph = $createParagraphNode();
-        root.append(paragraph);
-        const appendText = (text: string): void => {
-          const lines = text.replace(REFERENCE_PLACEHOLDER_RE, "").split("\n");
-          for (let i = 0; i < lines.length; i += 1) {
-            const line = lines[i];
-            if (line !== "") paragraph.append($createTextNode(line));
-            if (i < lines.length - 1) {
-              paragraph = $createParagraphNode();
-              root.append(paragraph);
-            }
-          }
-        };
-        let cursor = 0;
-        for (const occurrence of occurrences) {
-          appendText(draft.slice(cursor, occurrence.offset));
-          paragraph.append(
-            new ReferenceChipNode(
-              {
-                source: occurrence.source,
-                ref: occurrence.ref,
-                label: occurrence.label,
-                ...(occurrence.appearance === undefined
-                  ? {}
-                  : { appearance: occurrence.appearance }),
-                clipboardText: occurrence.clipboardText,
-              },
-              occurrence.invalid === true,
-            ),
-          );
-          cursor = occurrence.offset + occurrence.length;
-        }
-        appendText(draft.slice(cursor));
+        $appendFencedDraft(root, draft, occurrences, (chunk) =>
+          chunk.replace(REFERENCE_PLACEHOLDER_RE, ""),
+        );
         root.selectEnd();
       },
       { discrete: true, tag: HISTORY_MERGE_TAG },

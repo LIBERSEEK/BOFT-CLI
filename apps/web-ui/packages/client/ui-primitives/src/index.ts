@@ -83,6 +83,14 @@ export type {
   ResponseAnnotationTrayLabels,
   ResponseAnnotationView,
 } from "./ResponseAnnotation.tsx";
+export {
+  fenceForCodeBody,
+  fencedCodeClose,
+  fencedCodeOpen,
+  parseFencedCodeBlocks,
+  trimCodeAdjacentNewlines,
+  type FencedCodePart,
+} from "./fenced-code.ts";
 export { projectUserText, type UserTextReferences } from "./user-text.tsx";
 
 /* ==================== Settings Form ==================== */

@@ -1,11 +1,11 @@
 /** Editable reference tokens share chip hover styling while retaining ordinary text semantics. */
 import clsx from "clsx";
-import type { EditorConfig, LexicalEditor, SerializedTextNode } from "lexical";
-import { TextNode } from "lexical";
+import type { EditorConfig, LexicalEditor, LexicalNode, SerializedTextNode } from "lexical";
+import { $createTextNode, $getRoot, HISTORY_MERGE_TAG, TextNode } from "lexical";
 import { registerLexicalTextEntity } from "@lexical/text";
 import { mergeRegister } from "@lexical/utils";
-import { $getRoot, HISTORY_MERGE_TAG } from "lexical";
 import { scanTextRefs } from "../decorations.ts";
+import { $findEnclosingCodeBlock } from "./code-block.ts";
 import css from "./composer-editor.module.css";
 
 /** JSON form of one text-ref node. */
@@ -103,9 +103,29 @@ export function registerTextRefDecoration(
     }
     return null;
   };
+  const scopedEditor = new Proxy(editor, {
+    get(target, prop, receiver) {
+      if (prop !== "registerNodeTransform") return Reflect.get(target, prop, receiver);
+      return (
+        klass: Parameters<LexicalEditor["registerNodeTransform"]>[0],
+        transform: (node: LexicalNode) => void,
+      ) =>
+        target.registerNodeTransform(klass, (node) => {
+          if ($findEnclosingCodeBlock(node) !== null) {
+            if (node instanceof TextRefNode) {
+              const plain = $createTextNode(node.getTextContent());
+              plain.setFormat(node.getFormat());
+              node.replace(plain);
+            }
+            return;
+          }
+          transform(node);
+        });
+    },
+  });
   return mergeRegister(
     ...registerLexicalTextEntity(
-      editor,
+      scopedEditor,
       getMatch,
       TextRefNode,
       (node) => new TextRefNode(node.getTextContent()),
@@ -125,6 +145,7 @@ export function rescanTextRefs(editor: LexicalEditor): void {
   editor.update(
     () => {
       for (const node of $getRoot().getAllTextNodes()) {
+        if ($findEnclosingCodeBlock(node) !== null && !(node instanceof TextRefNode)) continue;
         if (
           node instanceof TextRefNode ||
           node.getPreviousSibling() instanceof TextRefNode ||

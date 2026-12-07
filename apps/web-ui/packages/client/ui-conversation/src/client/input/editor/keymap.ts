@@ -21,6 +21,7 @@ import {
   $isRangeSelection,
   $isTextNode,
   COMMAND_PRIORITY_CRITICAL,
+  INSERT_LINE_BREAK_COMMAND,
   KEY_ARROW_DOWN_COMMAND,
   KEY_ARROW_LEFT_COMMAND,
   KEY_ARROW_RIGHT_COMMAND,
@@ -37,6 +38,7 @@ import { hasCoarsePrimaryPointer } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ArbitrateKey, ArbitrateOutcome } from "../../contract/draft-editor.ts";
 import type { DroppedDirectories } from "../../contract/slots.ts";
 import { clipboardFiles } from "../file-intake.ts";
+import { $exitCodeBlockDown, $isSelectionInCodeBlock } from "./code-block.ts";
 import { $composerLayout, $detectOffsetOfPoint } from "./projection.ts";
 
 /** The bar-supplied behavior behind each intercepted gesture. */
@@ -182,6 +184,10 @@ export function registerComposerKeymap(
         event.metaKey
       )
         return false;
+      if (key === "down" && $exitCodeBlockDown(editor)) {
+        event.preventDefault();
+        return true;
+      }
       if (!$caretAtDraftEnd(editor)) return false;
       if (!handlers.recallHistory(key === "up" ? "older" : "newer")) return false;
       event.preventDefault();
@@ -288,6 +294,21 @@ export function registerComposerKeymap(
           return true;
         // Plain Shift+Enter keeps its native line break, including during composition.
         if (event?.shiftKey === true) return false;
+        // On Apple platforms, Control+Return inside a fenced code block inserts a newline
+        // (matching Codex Desktop); plain Enter still submits and Cmd+Enter keeps accelerated send.
+        if (
+          event !== null &&
+          isApplePlatform() &&
+          event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !isComposingEvent(event, recentlyComposing) &&
+          $isSelectionInCodeBlock()
+        ) {
+          event.preventDefault();
+          editor.dispatchCommand(INSERT_LINE_BREAK_COMMAND, false);
+          return true;
+        }
         if (event !== null && isComposingEvent(event, recentlyComposing)) {
           // The IME consumes this Enter (candidate pick); neither submit nor
           // break the line. No preventDefault: the browser owns the gesture.

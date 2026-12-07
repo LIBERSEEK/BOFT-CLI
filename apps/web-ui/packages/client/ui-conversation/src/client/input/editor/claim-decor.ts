@@ -7,14 +7,15 @@
  */
 import type { LexicalEditor, TextNode as TextNodeType } from "lexical";
 import { $getRoot, $isElementNode, $isTextNode, TextNode } from "lexical";
+import { $isCodeBlockNode } from "./code-block.ts";
 
 /** Inline style carried by the claim-token node. */
 const TOKEN_STYLE = "color: var(--dsw-alias-state-business-primary)";
 
-/** The document's first text leaf, or null (empty document / leading chip). */
+/** The document's first text leaf, or null (empty document / leading chip / leading code block). */
 function firstTextLeaf(): TextNodeType | null {
   const block = $getRoot().getFirstChild();
-  if (!$isElementNode(block)) return null;
+  if (!$isElementNode(block) || $isCodeBlockNode(block)) return null;
   const leaf = block.getFirstChild();
   return $isTextNode(leaf) ? leaf : null;
 }
