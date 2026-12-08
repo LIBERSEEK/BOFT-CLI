@@ -91,6 +91,29 @@ export {
   trimCodeAdjacentNewlines,
   type FencedCodePart,
 } from "./fenced-code.ts";
+export {
+  ResponseAnnotationMarks,
+  highlightResponseRanges,
+  lastSelectionRect,
+} from "./ResponseAnnotationMarks.tsx";
+export type {
+  ResponseAnnotationMarkEntry,
+  ResponseAnnotationMarksProps,
+} from "./ResponseAnnotationMarks.tsx";
+export { SelectionActions, selectionAnswerClassName } from "./SelectionActions.tsx";
+export type { SelectionActionsLabels, SelectionAnnotationDraft } from "./SelectionActions.tsx";
+export { COMMENT_CARD_HEIGHT, SelectionCommentCard } from "./SelectionCommentCard.tsx";
+export type { SelectionCommentLabels } from "./SelectionCommentCard.tsx";
+export {
+  EXCLUDED_SELECTION,
+  captureResponseAnnotationAnchor,
+  clampMultiClickSelection,
+  isInsideAnnotationMark,
+  locateResponseAnnotation,
+  restoreResponseAnnotationRange,
+  selectedText,
+} from "./response-selection.ts";
+export type { ResponseAnnotationAnchor } from "./response-selection.ts";
 export { projectUserText, type UserTextReferences } from "./user-text.tsx";
 
 /* ==================== Settings Form ==================== */

@@ -5,7 +5,7 @@ import {
 } from "../console/pages/usage-statistics.js";
 import { consoleMessages } from "../console/messages.js";
 import { createRemoteConnectionsPage } from "./remote-connections-page.js";
-import { createMobileWebPage } from "./mobile-web-page.js";
+import { createMobileWebPage, type RendererMobileWebClient } from "./mobile-web-page.js";
 import type { RemoteConnectionsControl } from "../remote-connections-control.js";
 import type {
   ReleaseAnnouncement,
@@ -17,6 +17,9 @@ import type {
   UpdateStartResult,
   UpdateStatus,
   UpdateStatusResult,
+  WebConnectDevicesRequestParams,
+  WebConnectDevicesRequestResult,
+  WebOpenParams,
 } from "@codexhost/shared-contracts";
 
 import {
@@ -181,7 +184,10 @@ export interface RendererUpdateClient extends MacOsSigningClient, GitHubStarClie
   openConsole?(): Promise<unknown>;
   /** Opens an http(s) URL in the OS browser; absent when the Host cannot. */
   openExternalUrl?(url: string): Promise<void>;
-  openWeb?(): Promise<unknown>;
+  openWeb?(input?: WebOpenParams): Promise<unknown>;
+  requestWebConnectDevices?(
+    input: WebConnectDevicesRequestParams,
+  ): Promise<WebConnectDevicesRequestResult>;
   /** Opens or brings forward the CodexHost desktop window; local Host only. */
   openDesktopShell?(): Promise<unknown>;
 }
@@ -1268,6 +1274,7 @@ export function createDefaultRendererSettingsPages(
   getDesktopExtensionsClient: () => RendererDesktopExtensionsClient | null = () => null,
   pluginPages?: RendererSettingsPluginPagesSource,
   getDelegationClient: () => RendererDelegationClient | null = () => null,
+  getMobileWebClient: () => RendererMobileWebClient | null = getUpdateClient,
 ): readonly RendererSettingsPageDefinition[] {
   return Object.freeze([
     createConnectionsSettingsPage(messages, getDiagnostics, undefined, getRemoteConnections, () => {
@@ -1275,10 +1282,7 @@ export function createDefaultRendererSettingsPages(
       return client?.openExternalUrl?.bind(client);
     }),
     createDesktopExtensionsSettingsPage(messages, getDesktopExtensionsClient, pluginPages),
-    createMobileWebPage(messages, () => {
-      const client = getUpdateClient();
-      return client?.openWeb?.bind(client);
-    }),
+    createMobileWebPage(messages, getMobileWebClient),
     createRemoteConnectionsPage(messages, getRemoteConnections),
     createAccountsSettingsPage(messages, getAccountClient),
     createDelegationSettingsPage(messages, getDiagnostics, getDelegationClient),

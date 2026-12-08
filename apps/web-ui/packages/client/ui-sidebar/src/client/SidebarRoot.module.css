@@ -232,7 +232,7 @@
   margin-top: max(0px, var(--dsh-mac-lights-bottom, 32px) - 32px);
 }
 
-/* Logo row (figma pad (4,8,4,8)): expanded keeps the panel toggle at the
+/* Logo row: expanded keeps the panel toggle at the
    right edge; the rail gives every control the same base left anchor before
    the shared entry translation is applied. macOS hiddenInset titlebar: the row
    is marked `data-window-drag` in markup (SidebarRoot), so ui-web base.css's
@@ -250,7 +250,7 @@
   justify-content: flex-end;
   gap: 8px;
   height: 44px;
-  padding: 4px 0 4px 8px;
+  padding: 4px 0 4px 5px;
   margin-bottom: 4px;
   box-sizing: border-box;
   overflow: hidden;
@@ -289,13 +289,21 @@
   cursor: default;
 }
 
-/* Text-only brand container; owns baseline and clipping so the wordmark stays single-line. */
 .brandIdentity {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   height: 24px;
   min-width: 0;
   max-width: 100%;
+}
+
+.brandMark,
+.railMark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .brandName {
@@ -372,6 +380,11 @@
   /* Rail hovers share the panel rows' and New Session's 12px rounding. */
   border-radius: var(--dsw-radius-md);
   corner-shape: var(--dsw-corner-shape);
+}
+
+.toggle:has(.railMark):not(:hover, :focus-visible) .panelIcon,
+.toggle:is(:hover, :focus-visible) .railMark {
+  display: none;
 }
 
 /* Rail icons ride the primary ink (figma rail spec); expanded keeps the

@@ -82,6 +82,8 @@ pub(crate) fn subcommand_usage(arguments: &[String]) -> Option<&'static str> {
         ),
         "open-file" => ("boft open-file <file>", None),
         "reveal-file" => ("boft reveal-file <absolute-path>", None),
+        "file-applications" => ("boft file-applications <file>", None),
+        "open-file-with" => ("boft open-file-with <application-id> <file>", None),
         "open-loopback-url" => (
             "boft open-loopback-url\nReads a loopback root URL from stdin.",
             None,

@@ -27,6 +27,7 @@ import {
 } from "react";
 import clsx from "clsx";
 import {
+  FishLogo,
   IconNewChatOutlineMedium,
   IconNewChatOutlineRegular,
   IconPanelLeftOutlineRegular,
@@ -289,6 +290,11 @@ export function SidebarRoot({
           toggleSidebar();
         }}
       >
+        {!wide && !windowsTitlebar && (
+          <span className={css.railMark} aria-hidden="true">
+            {renderSlot("sidebar.brand.mark", { size: 24 }, { fallback: <FishLogo size={24} /> })}
+          </span>
+        )}
         <IconPanelLeftOutlineRegular
           className={css.panelIcon}
           size={wide || windowsTitlebar ? 16 : 18}
@@ -334,6 +340,13 @@ export function SidebarRoot({
           (() => {
             const identity = (
               <span className={css.brandIdentity} aria-hidden="true">
+                <span className={css.brandMark}>
+                  {renderSlot(
+                    "sidebar.brand.mark",
+                    { size: 24 },
+                    { fallback: <FishLogo size={24} /> },
+                  )}
+                </span>
                 <span className={css.brandName}>
                   {renderSlot(
                     "sidebar.brand.name",

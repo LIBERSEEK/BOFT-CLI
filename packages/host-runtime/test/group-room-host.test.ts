@@ -77,7 +77,11 @@ import {
   extractGroupTurnCompletion,
   sanitizeGroupFailureReason,
 } from "../src/group-room-host.js";
-import { groupTurnFinal, readExternalGroupFinalResult } from "../src/group-turn-text.js";
+import {
+  groupSnapshotTurnFinal,
+  groupTurnFinal,
+  readExternalGroupFinalResult,
+} from "../src/group-turn-text.js";
 import { FakeHarnessAdapter } from "@codexhost/harness-adapter/testing";
 import {
   createFixture,
@@ -7680,6 +7684,227 @@ it("rescues commentary-only turns when they contain an eligible teammate @mentio
   }
 });
 
+it("preserves prior substantive replies before trailing [[NO_REPLY]] while keeping pure silence, commentary suppression, and CLI post suppression intact", async () => {
+  expect(
+    groupTurnFinal([
+      { type: "agentMessage", phase: "final_answer", text: "Root cause identified." },
+      { type: "agentMessage", phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+    ]),
+  ).toEqual({ text: "Root cause identified.", trailingNoReply: true });
+
+  expect(
+    groupTurnFinal([
+      { type: "agentMessage", text: "Preliminary summary" },
+      { type: "agentMessage", phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+    ]),
+  ).toEqual({ text: "Preliminary summary", trailingNoReply: true });
+
+  expect(
+    groupTurnFinal([
+      { type: "agentMessage", text: "Unphased reply" },
+      { type: "agentMessage", text: `\`${GROUP_NO_REPLY_MARKER}\`` },
+    ]),
+  ).toEqual({ text: "Unphased reply", trailingNoReply: true });
+
+  expect(
+    groupTurnFinal([
+      { type: "agentMessage", phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+      { type: "agentMessage", phase: "final_answer", text: "Recovered answer" },
+    ]),
+  ).toEqual({ text: "Recovered answer" });
+
+  expect(
+    groupTurnFinal([
+      { type: "agentMessage", phase: "commentary", text: "Checking @Beta status..." },
+      { type: "agentMessage", phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+    ]),
+  ).toEqual({ text: GROUP_NO_REPLY_MARKER });
+
+  expect(
+    groupTurnFinal([{ type: "agentMessage", phase: "final_answer", text: GROUP_NO_REPLY_MARKER }]),
+  ).toEqual({ text: GROUP_NO_REPLY_MARKER });
+
+  const nativeTurnRef = {
+    harnessId: harnessIdSchema.parse("pi"),
+    nativeSessionId: "sess-trailing-nr",
+    nativeTurnKey: "native-turn-trailing-nr",
+    formatVersion: 1 as const,
+  };
+  const makeSnapshotTurn = (
+    items: Array<{ phase?: "commentary" | "final_answer"; text: string }>,
+  ) => ({
+    nativeTurnRef,
+    input: [{ type: "text" as const, text: "wake" }],
+    items: items.map((entry, idx) => ({
+      item: {
+        type: "agentMessage" as const,
+        itemId: hostItemIdSchema.parse(`item-nr-${idx}`),
+        ...(entry.phase !== undefined ? { phase: entry.phase } : {}),
+        text: entry.text,
+      },
+      outcome: { status: "succeeded" as const },
+    })),
+    outcome: { status: "succeeded" as const },
+  });
+
+  expect(
+    groupSnapshotTurnFinal(
+      makeSnapshotTurn([
+        { phase: "final_answer", text: "Snapshot substantive answer" },
+        { phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+      ]),
+    ),
+  ).toEqual({ text: "Snapshot substantive answer", trailingNoReply: true });
+  expect(
+    groupSnapshotTurnFinal(
+      makeSnapshotTurn([
+        { text: "Snapshot unphased answer" },
+        { phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+      ]),
+    ),
+  ).toEqual({ text: "Snapshot unphased answer", trailingNoReply: true });
+  expect(
+    groupSnapshotTurnFinal(
+      makeSnapshotTurn([
+        { text: "Snapshot unphased answer" },
+        { text: `\`${GROUP_NO_REPLY_MARKER}\`` },
+      ]),
+    ),
+  ).toEqual({ text: "Snapshot unphased answer", trailingNoReply: true });
+  expect(
+    groupSnapshotTurnFinal(
+      makeSnapshotTurn([
+        { phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+        { phase: "final_answer", text: "Snapshot recovered answer" },
+      ]),
+    ),
+  ).toEqual({ text: "Snapshot recovered answer" });
+  expect(
+    groupSnapshotTurnFinal(
+      makeSnapshotTurn([
+        { phase: "commentary", text: "Inspecting @Beta..." },
+        { phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+      ]),
+    ),
+  ).toEqual({ text: GROUP_NO_REPLY_MARKER });
+  expect(
+    groupSnapshotTurnFinal(
+      makeSnapshotTurn([{ phase: "final_answer", text: GROUP_NO_REPLY_MARKER }]),
+    ),
+  ).toEqual({ text: GROUP_NO_REPLY_MARKER });
+
+  const recoveredFromSnapshot = await readExternalGroupFinalResult({
+    turn: {
+      id: "turn-snap-trailing-nr",
+      status: "completed",
+      items: [{ type: "userMessage", content: [{ type: "text", text: "wake" }] }],
+    },
+    steered: false,
+    nativeTurnRef,
+    readSnapshot: async () => ({
+      ok: true,
+      value: {
+        nativeSessionRef: {
+          harnessId: harnessIdSchema.parse("pi"),
+          nativeSessionId: "sess-trailing-nr",
+          formatVersion: 1,
+        },
+        turns: [
+          makeSnapshotTurn([
+            { text: "Snapshot substantive reply" },
+            { phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+          ]),
+        ],
+      },
+    }),
+  });
+  expect(recoveredFromSnapshot).toEqual({
+    text: "Snapshot substantive reply",
+    trailingNoReply: true,
+  });
+
+  const fixture = createFixture();
+  fixtures.push(fixture);
+  await fixture.ready;
+
+  const activeTurns = new Map<string, string>();
+  const delivered: Array<{ threadId: string; context: string; turnId: string }> = [];
+  let seqTurn = 0;
+  const host = new GroupRoomHost({
+    store: fixture.mappingStore,
+    getRole: async () => null,
+    getThread: async () => null,
+    createThread: async ({ harnessId }) => ({
+      threadId: hostThreadIdSchema.parse(`thread-trailing-nr-${++seqTurn}-${harnessId}`),
+    }),
+    startTurn: async (threadId, context, claimWake) => {
+      if (!claimWake()) return null;
+      const turnId = `turn-trailing-nr-${++seqTurn}`;
+      activeTurns.set(threadId, turnId);
+      delivered.push({ threadId, context, turnId });
+      return turnId;
+    },
+    activeTurn: (threadId) => activeTurns.get(threadId),
+    changed: () => {},
+    diagnose: () => {},
+  });
+
+  try {
+    const { room } = await host.create({
+      defaultCwd: "/synthetic",
+      members: [
+        { kind: "harness", harnessId: "pi", handle: "a", displayName: "Alpha" },
+        { kind: "harness", harnessId: "pi", handle: "b", displayName: "Beta" },
+      ],
+    });
+    const [a] = room.members;
+
+    // Without CLI post: substantive prior reply is published even if trailing item is [[NO_REPLY]].
+    await host.post({
+      roomId: room.roomId,
+      content: `${formatGroupMemberMentionLink("Alpha", a!.memberId)} investigate issue`,
+    });
+    await vi.waitFor(() => expect(delivered).toHaveLength(1));
+    activeTurns.delete(a!.threadId);
+    host.turnCompleted(a!.threadId, delivered[0]!.turnId, () =>
+      groupTurnFinal([
+        { type: "agentMessage", text: "All 3 root causes found." },
+        { type: "agentMessage", phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+      ]),
+    );
+    await vi.waitFor(async () => {
+      const messages = (await host.read({ roomId: room.roomId })).messages;
+      expect(messages.some((m) => m.content === "All 3 root causes found.")).toBe(true);
+    });
+
+    // With CLI post: trailing [[NO_REPLY]] suppresses pre-CLI intermediate prose from republishing.
+    await host.post({
+      roomId: room.roomId,
+      content: `${formatGroupMemberMentionLink("Alpha", a!.memberId)} post via cli then silence`,
+    });
+    await vi.waitFor(() => expect(delivered).toHaveLength(2));
+    await host.postFromCli(
+      { roomId: room.roomId, content: "Official CLI progress update" },
+      [],
+      a!.threadId,
+    );
+    activeTurns.delete(a!.threadId);
+    host.turnCompleted(a!.threadId, delivered[1]!.turnId, () =>
+      groupTurnFinal([
+        { type: "agentMessage", text: "Let me check files first." },
+        { type: "agentMessage", phase: "final_answer", text: GROUP_NO_REPLY_MARKER },
+      ]),
+    );
+    await host.update({ roomId: room.roomId, pinned: false });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const messagesAfterCli = (await host.read({ roomId: room.roomId })).messages;
+    expect(messagesAfterCli.some((m) => m.content === "Official CLI progress update")).toBe(true);
+    expect(messagesAfterCli.some((m) => m.content === "Let me check files first.")).toBe(false);
+  } finally {
+    host.close();
+  }
+});
+
 it("tracks transient retry budgets per wake when two rooms share the same member Thread", async () => {
   const fixture = createFixture();
   fixtures.push(fixture);
@@ -7750,6 +7975,189 @@ it("tracks transient retry budgets per wake when two rooms share the same member
     host.threadIdle(sharedThreadId);
     await vi.waitFor(() => expect(delivered).toHaveLength(1));
     expect(delivered[0]!.context).toContain("room-b-fail-once");
+  } finally {
+    host.close();
+  }
+});
+
+it("records triggerSeq on agent replies without setting replyToSeq so annotation directives resolve to the triggering user message", async () => {
+  const { create, post, read, started, answer } = await setup();
+  const room = await create([
+    { kind: "harness", harnessId: "pi", handle: "pi", displayName: "Pi" },
+  ]);
+  const member = room.members[0]!;
+  const posted = await post(
+    room.roomId,
+    `${formatGroupMemberMentionLink("Pi", member.memberId)} please address annotation 1`,
+  );
+  expect(posted.message.seq).toBe(1);
+
+  const turnId = await started(member.threadId);
+  await answer(turnId, 0, 'Addressed :codex-annotation{index="1"}.');
+
+  await vi.waitFor(async () => {
+    const messages = await read(room.roomId);
+    expect(messages.some((m) => m.senderType === "agent")).toBe(true);
+  });
+  const messages = await read(room.roomId);
+  const reply = messages.find((m) => m.senderType === "agent")!;
+  expect(reply.triggerSeq).toBe(posted.message.seq);
+  expect(reply.replyToSeq).toBeUndefined();
+});
+
+it("exposes live pendingWakes on get/list without persisting them, emits drain notifications, delivers prior replies incrementally, and supports targeted memberId/memberIds/room cancelWake", async () => {
+  const fixture = createFixture();
+  fixtures.push(fixture);
+  await fixture.ready;
+  const threadA = hostThreadIdSchema.parse("thread-pending-a");
+  const threadB = hostThreadIdSchema.parse("thread-pending-b");
+  const threadC = hostThreadIdSchema.parse("thread-pending-c");
+  const activeTurns = new Map<string, string>();
+  const changedRooms: string[] = [];
+  const startedTurns: Array<{ threadId: string; context: string }> = [];
+
+  const host = new GroupRoomHost({
+    store: fixture.mappingStore,
+    getRole: async () => null,
+    createThread: async () => {
+      throw new Error("unexpected createThread");
+    },
+    getThread: async (threadId) =>
+      threadId === threadA || threadId === threadB || threadId === threadC
+        ? { threadId, harnessId: harnessIdSchema.parse("pi") }
+        : null,
+    startTurn: async (threadId, context, claimWake) => {
+      if (!claimWake()) return null;
+      startedTurns.push({ threadId, context });
+      const turnId = `turn-${startedTurns.length}`;
+      activeTurns.set(threadId, turnId);
+      return turnId;
+    },
+    activeTurn: (threadId) => activeTurns.get(threadId) ?? null,
+    changed: (roomId) => {
+      changedRooms.push(roomId);
+    },
+    diagnose: () => {},
+  });
+
+  try {
+    const { room } = await host.create({
+      title: "Pending Exposure Room",
+      defaultCwd: "/synthetic",
+      members: [
+        { kind: "existing", threadId: threadA, handle: "alpha", displayName: "Alpha" },
+        { kind: "existing", threadId: threadB, handle: "beta", displayName: "Beta" },
+        { kind: "existing", threadId: threadC, handle: "gamma", displayName: "Gamma" },
+      ],
+    });
+    const [alpha, beta, gamma] = room.members;
+
+    // Hold all three busy so wakes stay in #pending.
+    activeTurns.set(threadA, "busy-a");
+    activeTurns.set(threadB, "busy-b");
+    activeTurns.set(threadC, "busy-c");
+    changedRooms.length = 0;
+
+    const posted = await host.post({
+      roomId: room.roomId,
+      content: `${formatGroupMemberMentionLink("Alpha", alpha!.memberId)} ${formatGroupMemberMentionLink("Beta", beta!.memberId)} ${formatGroupMemberMentionLink("Gamma", gamma!.memberId)} check queue`,
+    });
+    expect(posted.room.pendingWakes).toEqual([
+      { memberId: alpha!.memberId, triggerSeq: posted.message.seq, hop: 0 },
+      { memberId: beta!.memberId, triggerSeq: posted.message.seq, hop: 0 },
+      { memberId: gamma!.memberId, triggerSeq: posted.message.seq, hop: 0 },
+    ]);
+
+    // Pending change notifications coalesce cleanly.
+    await Promise.resolve();
+    expect(changedRooms.filter((id) => id === room.roomId).length).toBeGreaterThanOrEqual(1);
+
+    // get() and list() expose pendingWakes, while persisted MappingStore remains clean.
+    const got = await host.get({ roomId: room.roomId });
+    expect(got.room?.pendingWakes).toHaveLength(3);
+    const listed = await host.list();
+    expect(listed.rooms.find((item) => item.roomId === room.roomId)?.pendingWakes).toHaveLength(3);
+    const stored = await fixture.mappingStore.getGroupRoom(room.roomId);
+    expect(stored?.pendingWakes).toBeUndefined();
+
+    // Passing empty memberIds does not clear any pending wake.
+    const emptyCancel = await host.cancelWake({ roomId: room.roomId, memberIds: [] });
+    expect(emptyCancel.clearedPendingMemberIds).toEqual([]);
+    expect(emptyCancel.room.pendingWakes).toHaveLength(3);
+
+    // Targeted memberIds cancels only Beta and Gamma while leaving Alpha queued.
+    changedRooms.length = 0;
+    const cancelledSubset = await host.cancelWake({
+      roomId: room.roomId,
+      memberIds: [beta!.memberId, gamma!.memberId],
+    });
+    expect(cancelledSubset.clearedPendingMemberIds.sort()).toEqual(
+      [beta!.memberId, gamma!.memberId].sort(),
+    );
+    expect(cancelledSubset.room.pendingWakes).toEqual([
+      { memberId: alpha!.memberId, triggerSeq: posted.message.seq, hop: 0 },
+    ]);
+    expect(changedRooms).toContain(room.roomId);
+
+    // Releasing Alpha drains its wake and emits a change notification when lastDeliveredSeq advances.
+    changedRooms.length = 0;
+    activeTurns.delete(threadA);
+    host.threadIdle(threadA);
+    await vi.waitFor(async () => {
+      const after = await host.get({ roomId: room.roomId });
+      const alphaAfter = after.room?.members.find((m) => m.memberId === alpha!.memberId);
+      expect(alphaAfter?.lastDeliveredSeq).toBe(posted.message.seq);
+      expect(after.room?.pendingWakes).toBeUndefined();
+    });
+    expect(changedRooms).toContain(room.roomId);
+
+    // Re-queue all three, cancel single memberId, then cancel remaining room wakes.
+    activeTurns.set(threadA, "busy-a-2");
+    activeTurns.set(threadB, "busy-b-2");
+    activeTurns.set(threadC, "busy-c-2");
+    await host.post({
+      roomId: room.roomId,
+      content: `${formatGroupMemberMentionLink("Alpha", alpha!.memberId)} ${formatGroupMemberMentionLink("Beta", beta!.memberId)} ${formatGroupMemberMentionLink("Gamma", gamma!.memberId)} round 2`,
+    });
+    const cancelledOne = await host.cancelWake({
+      roomId: room.roomId,
+      memberId: beta!.memberId,
+    });
+    expect(cancelledOne.clearedPendingMemberIds).toEqual([beta!.memberId]);
+    expect(cancelledOne.room.pendingWakes?.map((wake) => wake.memberId)).toEqual([
+      alpha!.memberId,
+      gamma!.memberId,
+    ]);
+
+    const cancelledAll = await host.cancelWake({ roomId: room.roomId });
+    expect(cancelledAll.clearedPendingMemberIds.sort()).toEqual(
+      [alpha!.memberId, gamma!.memberId].sort(),
+    );
+    expect(cancelledAll.room.pendingWakes).toBeUndefined();
+
+    // Mixed 1 idle (Gamma, no active turn or flight) + 1 busy (Beta): post() only projects Beta in pendingWakes.
+    activeTurns.set(threadB, "busy-b-3");
+    activeTurns.delete(threadC);
+    const mixedPost = await host.post({
+      roomId: room.roomId,
+      content: `${formatGroupMemberMentionLink("Gamma", gamma!.memberId)} ${formatGroupMemberMentionLink("Beta", beta!.memberId)} mixed wake`,
+    });
+    expect(mixedPost.awakenedMemberIds.sort()).toEqual([beta!.memberId, gamma!.memberId].sort());
+    expect(mixedPost.room.pendingWakes).toEqual([
+      { memberId: beta!.memberId, triggerSeq: mixedPost.message.seq, hop: 0 },
+    ]);
+    await vi.waitFor(async () => {
+      const afterMixed = await host.get({ roomId: room.roomId });
+      const gammaAfter = afterMixed.room?.members.find((m) => m.memberId === gamma!.memberId);
+      expect(gammaAfter?.lastDeliveredSeq).toBe(mixedPost.message.seq);
+    });
+    await Promise.resolve();
+
+    // Deleting a room with pending wakes emits changed() once without duplicate microtask notifications.
+    changedRooms.length = 0;
+    await host.delete({ roomId: room.roomId });
+    await Promise.resolve();
+    expect(changedRooms.filter((id) => id === room.roomId)).toHaveLength(1);
   } finally {
     host.close();
   }

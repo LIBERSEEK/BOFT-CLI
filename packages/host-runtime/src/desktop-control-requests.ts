@@ -12,10 +12,15 @@ import {
   CODEX_STATUS_METHOD,
   CONSOLE_OPEN_METHOD,
   DESKTOP_SHELL_OPEN_METHOD,
+  WEB_CONNECT_DEVICES_METHOD,
   WEB_OPEN_METHOD,
   EXTERNAL_URL_OPEN_METHOD,
   CREDENTIAL_IMPORTS_METHOD,
   credentialImportsParamsSchema,
+  EXTENSION_AUTO_STAR_GET_METHOD,
+  EXTENSION_AUTO_STAR_SET_METHOD,
+  extensionAutoStarGetParamsSchema,
+  extensionAutoStarSetParamsSchema,
   GITHUB_STAR_ADD_METHOD,
   GITHUB_STAR_STATUS_METHOD,
   githubStarParamsSchema,
@@ -64,6 +69,7 @@ import {
 
 import { storedPreferenceModelMigration } from "./stored-harness-preferences.js";
 import { handleRoleRequest, isRoleMethod } from "./roles-host.js";
+import { extensionGitHubStars } from "./extension-github-stars.js";
 import { githubStar } from "./github-star.js";
 import { isGroupMethod } from "./group-room-requests.js";
 import type { RoleCatalogService } from "./role-catalog.js";
@@ -95,6 +101,7 @@ import {
 } from "./release-announcement.js";
 import { handleProductTelemetryRequest, type HostProductTelemetry } from "./product-telemetry.js";
 import type { UsageStatistics } from "./usage-statistics.js";
+import { handleWebConnectDevicesRequest } from "./web-connect-devices.js";
 
 /** The Host state and handlers that Host-level Desktop control requests act on. */
 export interface DesktopControlRequestHost {
@@ -184,7 +191,30 @@ export class DesktopControlRequests {
           this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED === "1"
             ? { ghAvailable: false, starred: false }
             : await (method === GITHUB_STAR_ADD_METHOD ? githubStar.star() : githubStar.status());
-        await this.#host.writeJson(rpcEnvelope(request, { result }));
+        await this.#host.writeJson(rpcEnvelope(request, { result: jsonValueSchema.parse(result) }));
+      });
+      return true;
+    }
+    if (method === EXTENSION_AUTO_STAR_GET_METHOD || method === EXTENSION_AUTO_STAR_SET_METHOD) {
+      this.#host.dispatchReply(request, async () => {
+        const input = request.params === undefined ? {} : request.params;
+        const parsed =
+          method === EXTENSION_AUTO_STAR_SET_METHOD
+            ? extensionAutoStarSetParamsSchema.safeParse(input)
+            : extensionAutoStarGetParamsSchema.safeParse(input);
+        if (!parsed.success) {
+          await this.#host.writeJson(rpcError(request, -32602, "Invalid extension Star params"));
+          return;
+        }
+        const manager = this.#host.hostExtensions;
+        const allowGitHubStar = this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1";
+        const result =
+          !manager || !allowGitHubStar
+            ? { ghAvailable: false, enabled: null }
+            : "enabled" in parsed.data
+              ? await extensionGitHubStars.set(manager.dataDir, parsed.data.enabled)
+              : await extensionGitHubStars.state(manager.dataDir, parsed.data.repository);
+        await this.#host.writeJson(rpcEnvelope(request, { result: jsonValueSchema.parse(result) }));
       });
       return true;
     }
@@ -194,6 +224,7 @@ export class DesktopControlRequests {
           this.#host.hostExtensions,
           method,
           request.params,
+          { allowGitHubStar: this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1" },
         );
         await this.#host.writeJson(rpcEnvelope(request, reply));
       });
@@ -383,6 +414,13 @@ export class DesktopControlRequests {
           if (!(error instanceof HarnessLongContextError)) throw error;
           await this.#host.writeJson(rpcError(request, error.code, error.message));
         }
+      });
+      return true;
+    }
+    if (request.method === WEB_CONNECT_DEVICES_METHOD) {
+      this.#host.dispatchReply(request, async () => {
+        const reply = await handleWebConnectDevicesRequest(request.params, this.#host.environment);
+        await this.#host.writeJson(rpcEnvelope(request, reply));
       });
       return true;
     }
