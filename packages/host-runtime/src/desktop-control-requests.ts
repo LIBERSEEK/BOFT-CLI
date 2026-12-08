@@ -6,12 +6,21 @@ import {
 } from "@codexhost/harness-plugin-files";
 import type { ExternalHarnessId, JsonRpcRequest, JsonValue } from "@codexhost/protocol-core";
 import {
+  CODEX_INSTALLATION_METHOD,
+  CODEX_INSTALLATION_START_METHOD,
+  CODEX_INSTALLATION_STATUS_METHOD,
+  CODEX_STATUS_METHOD,
   CONSOLE_OPEN_METHOD,
   DESKTOP_SHELL_OPEN_METHOD,
+  WEB_CONNECT_DEVICES_METHOD,
   WEB_OPEN_METHOD,
   EXTERNAL_URL_OPEN_METHOD,
   CREDENTIAL_IMPORTS_METHOD,
   credentialImportsParamsSchema,
+  EXTENSION_AUTO_STAR_GET_METHOD,
+  EXTENSION_AUTO_STAR_SET_METHOD,
+  extensionAutoStarGetParamsSchema,
+  extensionAutoStarSetParamsSchema,
   GITHUB_STAR_ADD_METHOD,
   GITHUB_STAR_STATUS_METHOD,
   githubStarParamsSchema,
@@ -60,6 +69,7 @@ import {
 
 import { storedPreferenceModelMigration } from "./stored-harness-preferences.js";
 import { handleRoleRequest, isRoleMethod } from "./roles-host.js";
+import { extensionGitHubStars } from "./extension-github-stars.js";
 import { githubStar } from "./github-star.js";
 import { isGroupMethod } from "./group-room-requests.js";
 import type { RoleCatalogService } from "./role-catalog.js";
@@ -74,6 +84,11 @@ import { handleHarnessInstallation, HarnessInstallationError } from "./harness-i
 import { HarnessInstallationTasks } from "./harness-installation-tasks.js";
 import { handleHarnessLongContext, HarnessLongContextError } from "./harness-long-context.js";
 import {
+  CodexEngineError,
+  CodexInstallationTasks,
+  type CodexEngineController,
+} from "./codex-engine.js";
+import {
   handleModelPriceOverridesRequest,
   isModelPriceOverridesMethod,
   ModelPriceOverridesError,
@@ -86,6 +101,7 @@ import {
 } from "./release-announcement.js";
 import { handleProductTelemetryRequest, type HostProductTelemetry } from "./product-telemetry.js";
 import type { UsageStatistics } from "./usage-statistics.js";
+import { handleWebConnectDevicesRequest } from "./web-connect-devices.js";
 
 /** The Host state and handlers that Host-level Desktop control requests act on. */
 export interface DesktopControlRequestHost {
@@ -103,6 +119,7 @@ export interface DesktopControlRequestHost {
   readonly modelPrices: ModelPriceCatalog;
   readonly usageStatistics: UsageStatistics | undefined;
   readonly externalAdapters: ReadonlyMap<ExternalHarnessId, HarnessAdapter>;
+  readonly codexEngine?: CodexEngineController;
   pluginDescriptors(): readonly HarnessPluginDescriptor[];
   listLoadedSessions(): LoadedSession[];
   applyHarnessPreferences(snapshot: HarnessPreferenceSnapshot): void;
@@ -115,6 +132,7 @@ export interface DesktopControlRequestHost {
   readonly productTelemetry: HostProductTelemetry | undefined;
   roles: RoleStore;
   roleCatalog?: RoleCatalogService;
+  notifyRolesChanged?: () => void;
   handleGroupRequest(request: JsonRpcRequest): Promise<void>;
   handleUpdateRequest(request: JsonRpcRequest): Promise<void>;
   handleConsoleOpen(request: JsonRpcRequest): Promise<void>;
@@ -134,6 +152,7 @@ export interface DesktopControlRequestHost {
 export class DesktopControlRequests {
   readonly #host: DesktopControlRequestHost;
   readonly #installationTasks = new HarnessInstallationTasks();
+  readonly #codexInstallationTasks = new CodexInstallationTasks();
 
   constructor(host: DesktopControlRequestHost) {
     this.#host = host;
@@ -148,7 +167,12 @@ export class DesktopControlRequests {
     if (isRoleMethod(request.method)) {
       this.#host.dispatchReply(request, async () => {
         await this.#host.writeJson(
-          await handleRoleRequest(request, this.#host.roles, this.#host.roleCatalog),
+          await handleRoleRequest(
+            request,
+            this.#host.roles,
+            this.#host.roleCatalog,
+            this.#host.notifyRolesChanged,
+          ),
         );
       });
       return true;
@@ -167,7 +191,30 @@ export class DesktopControlRequests {
           this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED === "1"
             ? { ghAvailable: false, starred: false }
             : await (method === GITHUB_STAR_ADD_METHOD ? githubStar.star() : githubStar.status());
-        await this.#host.writeJson(rpcEnvelope(request, { result }));
+        await this.#host.writeJson(rpcEnvelope(request, { result: jsonValueSchema.parse(result) }));
+      });
+      return true;
+    }
+    if (method === EXTENSION_AUTO_STAR_GET_METHOD || method === EXTENSION_AUTO_STAR_SET_METHOD) {
+      this.#host.dispatchReply(request, async () => {
+        const input = request.params === undefined ? {} : request.params;
+        const parsed =
+          method === EXTENSION_AUTO_STAR_SET_METHOD
+            ? extensionAutoStarSetParamsSchema.safeParse(input)
+            : extensionAutoStarGetParamsSchema.safeParse(input);
+        if (!parsed.success) {
+          await this.#host.writeJson(rpcError(request, -32602, "Invalid extension Star params"));
+          return;
+        }
+        const manager = this.#host.hostExtensions;
+        const allowGitHubStar = this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1";
+        const result =
+          !manager || !allowGitHubStar
+            ? { ghAvailable: false, enabled: null }
+            : "enabled" in parsed.data
+              ? await extensionGitHubStars.set(manager.dataDir, parsed.data.enabled)
+              : await extensionGitHubStars.state(manager.dataDir, parsed.data.repository);
+        await this.#host.writeJson(rpcEnvelope(request, { result: jsonValueSchema.parse(result) }));
       });
       return true;
     }
@@ -177,6 +224,7 @@ export class DesktopControlRequests {
           this.#host.hostExtensions,
           method,
           request.params,
+          { allowGitHubStar: this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1" },
         );
         await this.#host.writeJson(rpcEnvelope(request, reply));
       });
@@ -369,6 +417,13 @@ export class DesktopControlRequests {
       });
       return true;
     }
+    if (request.method === WEB_CONNECT_DEVICES_METHOD) {
+      this.#host.dispatchReply(request, async () => {
+        const reply = await handleWebConnectDevicesRequest(request.params, this.#host.environment);
+        await this.#host.writeJson(rpcEnvelope(request, reply));
+      });
+      return true;
+    }
     if (request.method === DESKTOP_SHELL_OPEN_METHOD) {
       this.#host.dispatchReply(request, () => this.#host.handleDesktopShellOpen(request));
       return true;
@@ -481,6 +536,67 @@ export class DesktopControlRequests {
     }
     if (request.method === "codexhost/harness/inspect") {
       this.#host.dispatchReply(request, () => this.#host.inspectHarness(request));
+      return true;
+    }
+    if (request.method === CODEX_STATUS_METHOD) {
+      this.#host.dispatchReply(request, async () => {
+        if (!this.#host.codexEngine) {
+          await this.#host.writeJson(
+            rpcError(request, -32078, "Codex status is unavailable on this Host"),
+          );
+          return;
+        }
+        try {
+          const result = await this.#host.codexEngine.status(request.params);
+          await this.#host.writeJson(
+            rpcEnvelope(request, { result: jsonValueSchema.parse(result) }),
+          );
+        } catch (error) {
+          await this.#host.writeJson(
+            rpcError(
+              request,
+              error instanceof CodexEngineError ? error.code : -32077,
+              error instanceof CodexEngineError ? error.message : "Codex status check failed",
+            ),
+          );
+        }
+      });
+      return true;
+    }
+    if (
+      request.method === CODEX_INSTALLATION_METHOD ||
+      request.method === CODEX_INSTALLATION_START_METHOD ||
+      request.method === CODEX_INSTALLATION_STATUS_METHOD
+    ) {
+      this.#host.dispatchReply(request, async () => {
+        if (!this.#host.codexEngine) {
+          await this.#host.writeJson(
+            rpcError(request, -32078, "Codex version management is unavailable on this Host"),
+          );
+          return;
+        }
+        try {
+          const result =
+            request.method === CODEX_INSTALLATION_START_METHOD
+              ? this.#codexInstallationTasks.start(request.params, this.#host.codexEngine)
+              : request.method === CODEX_INSTALLATION_STATUS_METHOD
+                ? this.#codexInstallationTasks.status(request.params)
+                : await this.#host.codexEngine.installation(request.params);
+          await this.#host.writeJson(
+            rpcEnvelope(request, { result: jsonValueSchema.parse(result) }),
+          );
+        } catch (error) {
+          await this.#host.writeJson(
+            rpcError(
+              request,
+              error instanceof CodexEngineError ? error.code : -32077,
+              error instanceof CodexEngineError
+                ? error.message
+                : "Codex installation management failed",
+            ),
+          );
+        }
+      });
       return true;
     }
     if (

@@ -16,14 +16,25 @@ import type {} from "@deepseek-ai/dsh-client-ui-workspace/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type {} from "@deepseek-ai/dsh-client-ui-settings/client";
-import { GROUPS_CHANGED_EVENT, type AgentRole } from "@codexhost/shared-contracts";
+import {
+  GROUPS_CHANGED_EVENT,
+  REMOTE_PEERS_CHANGED_EVENT,
+  type AgentRole,
+} from "@codexhost/shared-contracts";
 import { registerHarnessDiscovery } from "./harness-discovery.tsx";
 import { registerSkillLibrary } from "./skill-library.tsx";
 import { registerThreadReferenceDiscovery } from "./thread-reference-discovery.ts";
 import { registerDroppedFolders } from "./dropped-folders.ts";
 import { registerThreadReferenceAction } from "./thread-reference-action.ts";
 import { registerSplitPaneSidebarAction } from "./split-pane-action.tsx";
-import { registerGitSidebar } from "./git/register-git-sidebar.ts";
+import { GIT_TAB_KIND, registerGitSidebar } from "./git/register-git-sidebar.ts";
+import { GitWorkbenchStore } from "./git/git-store.ts";
+import {
+  createSessionSummaryIslandController,
+  SessionFloatingSummaryIsland,
+  SessionSummaryIslandToggle,
+  type SessionSummaryIslandInjected,
+} from "./summary-island/SessionSummaryIsland.tsx";
 import { RolesAction, type RolesActionFace } from "./roles/RolesIcon.tsx";
 import { RolesPage, type RolesPageFace } from "./roles/RolesPage.tsx";
 import { registerRoleMentionDiscovery } from "./roles/role-mention-discovery.tsx";
@@ -32,10 +43,16 @@ import { GroupStore } from "./groups/store.ts";
 import { startGroupListRecovery } from "./groups/recovery.ts";
 import { GroupChatPage, type GroupChatPageFace } from "./groups/GroupChatPage.tsx";
 import {
+  openGroupGitSidebar,
+  openGroupMemorySidebar,
   openGroupWorkspaceFile,
   openGroupWorkspaceSidebar,
   resolveGroupWorkspaceSessionId,
 } from "./groups/open-file.ts";
+import {
+  GROUP_MEMORY_TAB_KIND,
+  registerGroupMemorySidebar,
+} from "./groups/register-group-memory-sidebar.tsx";
 import { GroupSidebarSection } from "./groups/GroupSidebarSection.tsx";
 import { GroupSidebarRowSlot, type GroupSidebarRowFace } from "./groups/GroupSidebarRow.tsx";
 import {
@@ -64,7 +81,7 @@ import {
   type DesktopScreenshotFace,
   type DesktopScreenshotButtonFace,
 } from "./DesktopScreenshot.tsx";
-import { VoiceInput } from "./voice-input.ts";
+import { groupVoiceKey, roomIdFromGroupVoiceKey, VoiceInput } from "./voice-input.ts";
 import {
   refreshCachedVoiceStatus,
   retainVoiceStatusWatchers,
@@ -80,12 +97,8 @@ import { VoiceSettingsRow } from "./VoiceSettingsRow.tsx";
 import { ImportIcon } from "./ImportIcon.tsx";
 import { registerMediaPreview } from "./MediaPreview.tsx";
 import { chatFileMentions } from "./file-mentions.ts";
-import {
-  DocumentDownload,
-  DocumentDownloadAction,
-  type DocumentDownloadActionFace,
-  type DocumentDownloadFace,
-} from "./DocumentDownload.tsx";
+import { DocumentDownloadAction, type DocumentDownloadActionFace } from "./DocumentDownload.tsx";
+import { DocumentOpenWith, type DocumentOpenWithFace } from "./DocumentOpenWith.tsx";
 import { DownloadTray, type DownloadTrayFace } from "./DownloadTray.tsx";
 import { WorkspaceDownloadManager } from "./workspace-downloads.ts";
 import { RemoteAccessAction, type RemoteAccessActionFace } from "./RemoteAccessAction.tsx";
@@ -130,6 +143,7 @@ import {
   type RemoteSessionBannerFace,
 } from "./RemoteSessionBanner.tsx";
 import {
+  dispatchRemotePeersServerChanged,
   OPEN_ADD_REMOTE_WORKSPACE_EVENT,
   OPEN_REMOTE_PEERS_SETTINGS_EVENT,
   type OpenAddRemoteWorkspaceDetail,
@@ -159,6 +173,7 @@ import {
   ShellZoomController,
 } from "./shell-zoom.ts";
 import { ShellZoomRow, type ShellZoomFace } from "./ShellZoomRow.tsx";
+import { installMenuCommands } from "./menu-commands.ts";
 import { ImportPage, type ImportPageFace } from "./ImportPage.tsx";
 import { HostSettingsSection, type HostSettingsSectionFace } from "./HostSettingsSection.tsx";
 import { SettingsLauncher, type SettingsLauncherFace } from "./SettingsLauncher.tsx";
@@ -307,19 +322,20 @@ export function apply(ctx: ClientContext): void {
     ctx.slots.register(
       {
         name: "sidebar.right.tab.document.actions",
-        id: "codexhost-download",
+        id: "codexhost-open-with",
         locale: NS,
-        inject: (): DocumentDownloadFace => ({
+        inject: (): DocumentOpenWithFace => ({
           downloads,
-          revealFolder: (sessionId: string, path: string) =>
+          listApplications: (path, signal) =>
+            ctx.remote.session.workspacePathApplications({ path }, signal),
+          openPath: ({ sessionId, ...request }) =>
             ctx.remote.session.openWorkspacePath({
               sessionId: sessionId as SessionId,
-              path,
-              action: "reveal",
+              ...request,
             }),
         }),
       },
-      DocumentDownload,
+      DocumentOpenWith,
     ),
   );
   ctx.slots.inject("sidebar.right.tab.document.unpreviewable", () =>
@@ -393,11 +409,132 @@ export function apply(ctx: ClientContext): void {
       );
     });
   }
+  ctx.inject(["shortcuts"], (scope) => {
+    scope.effect(
+      () => installMenuCommands(window, (commandId) => scope.shortcuts.invokeCommand(commandId)),
+      "ui-codexhost: shell menu commands",
+    );
+  });
   ctx.provide("chatMessageEditing", sentMessageEditApi);
   ctx.provide("chatFileMentions", chatFileMentions);
   ctx.provide("queueMessageEditing", queueMessageEditApi);
   ctx.provide("chatTurnDiffs", turnDiffsApi);
   let activeGroupStore: GroupStore | undefined;
+  const voice = new VoiceInput(voiceApi.transcribe, {
+    retainSession: (sessionId) => {
+      if (roomIdFromGroupVoiceKey(sessionId) !== undefined) return undefined;
+      const id = sessionId as SessionId;
+      const target = ctx.sessions.subagentAddress(id) ?? id;
+      return ctx.sessions.retain(target, { source: "controllerOperation" });
+    },
+    isSessionPresent: (sessionId) => {
+      const groupRoomId = roomIdFromGroupVoiceKey(sessionId);
+      if (groupRoomId !== undefined) {
+        const snap = activeGroupStore?.store.getSnapshot();
+        if (snap === undefined) return false;
+        if (snap.listStatus === "ready" && !snap.rooms.some((r) => r.roomId === groupRoomId)) {
+          return false;
+        }
+        return true;
+      }
+      const id = sessionId as SessionId;
+      if (ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(id)) return false;
+      const binding = ctx.sessions.binding(id);
+      if (binding?.session.getSnapshot().removed) return false;
+      const list = ctx.sessions.list.getSnapshot();
+      if (list.phase === "ready" && list.byId[id] === undefined && binding === undefined) {
+        return false;
+      }
+      return true;
+    },
+    isSessionLocked: (sessionId) => {
+      if (roomIdFromGroupVoiceKey(sessionId) !== undefined) return false;
+      const id = sessionId as SessionId;
+      if (ctx.get("conversation")?.blocks.storeFor(id).getSnapshot() !== undefined) return true;
+      const binding = ctx.sessions.binding(id);
+      const snap = binding?.session.getSnapshot();
+      if (snap === undefined || snap.removed) return true;
+      return (
+        snap.subagent?.address.mode === "continuable" && snap.subagent.parentAvailable !== true
+      );
+    },
+    subscribeSessions: (listener) => {
+      const offSessions = ctx.sessions.list.subscribe(listener);
+      const offWorkspaces = ctx.workspaces.list.subscribe(listener);
+      return () => {
+        offSessions();
+        offWorkspaces();
+      };
+    },
+  });
+  const tray = new VoiceTray();
+  void refreshCachedVoiceStatus();
+  ctx.effect(() => retainVoiceStatusWatchers(), "ui-codexhost: watch voice status");
+  ctx.effect(
+    () =>
+      ctx.on("connection/reset", () => {
+        void refreshCachedVoiceStatus({ force: true });
+      }),
+    "ui-codexhost: refresh voice status on reconnect",
+  );
+  ctx.effect(() => () => voice.dispose(), "ui-codexhost: release microphone");
+  const activeVoiceSessionId = (): string | undefined => {
+    if (ctx.layout.panelInfo.getSnapshot().activePanelId === GROUP_CHAT_PANEL_ID) {
+      const snap = activeGroupStore?.store.getSnapshot();
+      const activeRoomId = snap?.activeRoomId ?? snap?.rooms[0]?.roomId;
+      if (!activeRoomId) return undefined;
+      const key = groupVoiceKey(activeRoomId);
+      const resolved = voice.resolveActiveSessionId(key);
+      return resolved === key ? key : undefined;
+    }
+    const focused =
+      document.activeElement instanceof Element
+        ? document.activeElement.closest<HTMLElement>("[data-conversation-session]")?.dataset
+            .conversationSession
+        : undefined;
+    if (focused) return voice.resolveActiveSessionId(focused);
+    const mainSessionId = Object.values(ctx.sessions.list.getSnapshot().byId).find(
+      (item) => (item.retainedBy.mainView ?? 0) > 0,
+    )?.id;
+    return voice.resolveActiveSessionId(mainSessionId);
+  };
+  // Mod+Shift+Space starts or finishes; Escape cancels while recording or transcribing.
+  ctx.effect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const sessionId = activeVoiceSessionId();
+      if (!sessionId) return;
+      const { phase } = voice.getSnapshot(sessionId);
+      if (event.key === "Escape" && (phase === "recording" || phase === "transcribing")) {
+        event.preventDefault();
+        voice.cancel(sessionId);
+      } else if (
+        event.code === "Space" &&
+        event.shiftKey &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        voice.toggle(sessionId);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, "ui-codexhost: voice shortcuts");
+  let pendingOpenRoomId: string | undefined;
+  const openGroupRoom = (roomId: string): void => {
+    if (activeGroupStore === undefined) {
+      pendingOpenRoomId = roomId;
+      return;
+    }
+    pendingOpenRoomId = undefined;
+    const snap = activeGroupStore.store.getSnapshot();
+    if (snap.listStatus === "idle") {
+      void activeGroupStore.loadRooms().catch(() => undefined);
+    } else if (!snap.rooms.some((room) => room.roomId === roomId)) {
+      void activeGroupStore.refreshRooms().catch(() => undefined);
+    }
+    activeGroupStore.openRoom(roomId);
+  };
   ctx.provide("chatHandoff", {
     handoff: handoffApi.handoff,
     groupMemberships: (sessionId) =>
@@ -426,9 +563,61 @@ export function apply(ctx: ClientContext): void {
       }
     },
   });
+  const gitStore = new GitWorkbenchStore();
+  ctx.effect(() => () => gitStore.dispose(), "ui-codexhost: git workbench store");
   ctx.inject(["conversation", "uiSession"], registerThreadReferenceAction);
   ctx.inject(["conversation", "uiSession", "layout"], registerSplitPaneSidebarAction);
-  ctx.inject(["sidebarRight", "sidebarRightTabs"], registerGitSidebar);
+  ctx.inject(["sidebarRight", "sidebarRightTabs"], (scope) => {
+    registerGitSidebar(scope, gitStore);
+  });
+  ctx.inject(["sidebarRight", "sidebarRightTabs", "uiSession"], (scope) => {
+    const summaryController = createSessionSummaryIslandController();
+    const openGitChanges = (sessionId: SessionId): void => {
+      const sidebar = scope.sidebarRight;
+      const existingTabs = sidebar.tabsIn?.(sessionId) ?? [];
+      const soleGuideTab =
+        existingTabs.length === 1 && existingTabs[0]?.kind === "guide"
+          ? existingTabs[0]
+          : undefined;
+      sidebar.openTabIn(sessionId, GIT_TAB_KIND, {
+        params: { section: "changes" },
+        ...(soleGuideTab !== undefined ? { replaceTab: soleGuideTab.id } : {}),
+      });
+    };
+    const summaryInject: SessionSummaryIslandInjected = {
+      gitStore,
+      controller: summaryController,
+      rightSidebarExpanded: scope.sidebarRight.expanded,
+      openGitChanges,
+      openSession: (targetSessionId) => {
+        scope.layout.selectPanel(null);
+        scope.uiWorkspace.openSession(targetSessionId);
+      },
+    };
+    scope.slots.inject("conversation.session.header.utilities", () =>
+      scope.slots.register(
+        {
+          name: "conversation.session.header.utilities",
+          id: "codexhost.summary-island-toggle",
+          order: 90,
+          locale: NS,
+          inject: (): SessionSummaryIslandInjected => summaryInject,
+        },
+        SessionSummaryIslandToggle,
+      ),
+    );
+    scope.slots.inject("conversation.overlay", () =>
+      scope.slots.register(
+        {
+          name: "conversation.overlay",
+          id: "codexhost.summary-island",
+          locale: NS,
+          inject: (): SessionSummaryIslandInjected => summaryInject,
+        },
+        SessionFloatingSummaryIsland,
+      ),
+    );
+  });
   ctx.inject(["conversation"], (scope) => {
     const screenshot = new DesktopScreenshot(
       desktopScreenshotApi.capture,
@@ -468,53 +657,6 @@ export function apply(ctx: ClientContext): void {
         DesktopScreenshotPreview,
       ),
     );
-    const voice = new VoiceInput(voiceApi.transcribe, {
-      retainSession: (sessionId) => {
-        const id = sessionId as SessionId;
-        const target = scope.sessions.subagentAddress(id) ?? id;
-        return scope.sessions.retain(target, { source: "controllerOperation" });
-      },
-      isSessionPresent: (sessionId) => {
-        const id = sessionId as SessionId;
-        if (scope.workspaces.list.getSnapshot().archivedSessionIds.includes(id)) return false;
-        const binding = scope.sessions.binding(id);
-        if (binding?.session.getSnapshot().removed) return false;
-        const list = scope.sessions.list.getSnapshot();
-        if (list.phase === "ready" && list.byId[id] === undefined && binding === undefined) {
-          return false;
-        }
-        return true;
-      },
-      isSessionLocked: (sessionId) => {
-        const id = sessionId as SessionId;
-        if (scope.conversation.blocks.storeFor(id).getSnapshot() !== undefined) return true;
-        const binding = scope.sessions.binding(id);
-        const snap = binding?.session.getSnapshot();
-        if (snap === undefined || snap.removed) return true;
-        return (
-          snap.subagent?.address.mode === "continuable" && snap.subagent.parentAvailable !== true
-        );
-      },
-      subscribeSessions: (listener) => {
-        const offSessions = scope.sessions.list.subscribe(listener);
-        const offWorkspaces = scope.workspaces.list.subscribe(listener);
-        return () => {
-          offSessions();
-          offWorkspaces();
-        };
-      },
-    });
-    const tray = new VoiceTray();
-    void refreshCachedVoiceStatus();
-    scope.effect(() => retainVoiceStatusWatchers(), "ui-codexhost: watch voice status");
-    scope.effect(
-      () =>
-        scope.on("connection/reset", () => {
-          void refreshCachedVoiceStatus({ force: true });
-        }),
-      "ui-codexhost: refresh voice status on reconnect",
-    );
-    scope.effect(() => () => voice.dispose(), "ui-codexhost: release microphone");
     scope.slots.inject("conversation.input.right", () =>
       scope.slots.register(
         {
@@ -547,40 +689,6 @@ export function apply(ctx: ClientContext): void {
         VoiceNotice,
       ),
     );
-    const activeVoiceSessionId = (): string | undefined => {
-      const focused =
-        document.activeElement instanceof Element
-          ? document.activeElement.closest<HTMLElement>("[data-conversation-session]")?.dataset
-              .conversationSession
-          : undefined;
-      if (focused) return voice.resolveActiveSessionId(focused);
-      const mainSessionId = Object.values(scope.sessions.list.getSnapshot().byId).find(
-        (item) => (item.retainedBy.mainView ?? 0) > 0,
-      )?.id;
-      return voice.resolveActiveSessionId(mainSessionId);
-    };
-    // Mod+Shift+Space starts or finishes; Escape cancels while recording or transcribing.
-    scope.effect(() => {
-      const onKey = (event: KeyboardEvent) => {
-        const sessionId = activeVoiceSessionId();
-        if (!sessionId) return;
-        const { phase } = voice.getSnapshot(sessionId);
-        if (event.key === "Escape" && (phase === "recording" || phase === "transcribing")) {
-          event.preventDefault();
-          voice.cancel(sessionId);
-        } else if (
-          event.code === "Space" &&
-          event.shiftKey &&
-          (event.metaKey || event.ctrlKey) &&
-          !event.altKey
-        ) {
-          event.preventDefault();
-          voice.toggle(sessionId);
-        }
-      };
-      document.addEventListener("keydown", onKey);
-      return () => document.removeEventListener("keydown", onKey);
-    }, "ui-codexhost: voice shortcuts");
   });
   ctx.inject(["connection", "modelDirectories", "commandUi"], (scope) => {
     registerRoleMentionDiscovery(scope);
@@ -685,6 +793,13 @@ export function apply(ctx: ClientContext): void {
     });
     activeGroupStore = groupStore;
     scope.effect(
+      () =>
+        groupStore.store.subscribe(() => {
+          voice.pruneSessions();
+        }),
+      "ui-codexhost: prune voice entries for removed group rooms",
+    );
+    scope.effect(
       () => () => {
         groupStore.dispose();
         if (activeGroupStore === groupStore) activeGroupStore = undefined;
@@ -736,6 +851,7 @@ export function apply(ctx: ClientContext): void {
         }),
       "ui-codexhost: refresh groups on reconnect",
     );
+    groupStore.reconcileSessionList(scope.sessions.list.getSnapshot());
     scope.effect(
       () =>
         scope.uiWorkspace.setGroupSidebarSource(groupStore.sidebarRooms, groupStore.sidebarStatus),
@@ -744,12 +860,14 @@ export function apply(ctx: ClientContext): void {
     scope.effect(
       () =>
         scope.sessions.list.subscribe(() => {
-          const activeSessionId = Object.values(scope.sessions.list.getSnapshot().byId).find(
+          const list = scope.sessions.list.getSnapshot();
+          groupStore.reconcileSessionList(list);
+          const activeSessionId = Object.values(list.byId).find(
             (item) => (item.retainedBy.mainView ?? 0) > 0,
           )?.id;
           groupStore.reconcileActiveSession(activeSessionId);
         }),
-      "ui-codexhost: reconcile group return banner",
+      "ui-codexhost: reconcile group return banner and hidden subsessions",
     );
     const sidebarFace: GroupSidebarRowFace = {
       groupStore,
@@ -815,6 +933,7 @@ export function apply(ctx: ClientContext): void {
     const failedAutoSummaryLoads = new Set<SessionId>();
     const groupSidebarSession = createSnapshotStore<SessionId | undefined>(undefined);
     const workspaceSidebarExpanded = createSnapshotStore<boolean>(false);
+    const sharedMemorySidebarActive = createSnapshotStore<boolean>(false);
     const getActiveGroupRoom = () => {
       const snap = groupStore.store.getSnapshot();
       const activeId = snap.activeRoomId ?? snap.rooms[0]?.roomId ?? null;
@@ -892,7 +1011,12 @@ export function apply(ctx: ClientContext): void {
         groupSidebarSession.set(undefined);
       };
     }, "ui-codexhost: sync group right sidebar backing session");
-    scope.inject(["sidebarRight"], (rightScope) => {
+    scope.effect(
+      () => scope.layout.registerPanelRightbarDefault(GROUP_CHAT_PANEL_ID, "min"),
+      "ui-codexhost: default group right sidebar to minimum width",
+    );
+    scope.inject(["sidebarRight", "sidebarRightTabs"], (rightScope) => {
+      registerGroupMemorySidebar(rightScope, groupStore, GROUPS_NS);
       rightScope.effect(
         () =>
           rightScope.sidebarRight.registerPanelSession(GROUP_CHAT_PANEL_ID, groupSidebarSession),
@@ -900,20 +1024,29 @@ export function apply(ctx: ClientContext): void {
       );
       rightScope.effect(() => {
         const syncExpanded = (): void => {
-          const next =
-            scope.layout.panelInfo.getSnapshot().activePanelId === GROUP_CHAT_PANEL_ID &&
-            rightScope.sidebarRight.expanded.getSnapshot();
+          const isGroupPanel =
+            scope.layout.panelInfo.getSnapshot().activePanelId === GROUP_CHAT_PANEL_ID;
+          const expanded = rightScope.sidebarRight.expanded.getSnapshot();
+          const next = isGroupPanel && expanded;
           if (workspaceSidebarExpanded.getSnapshot() !== next) {
             workspaceSidebarExpanded.set(next);
           }
+          const nextMemoryActive =
+            next && rightScope.sidebarRight.activeTab.getSnapshot()?.kind === GROUP_MEMORY_TAB_KIND;
+          if (sharedMemorySidebarActive.getSnapshot() !== nextMemoryActive) {
+            sharedMemorySidebarActive.set(nextMemoryActive);
+          }
         };
         const unsubExpanded = rightScope.sidebarRight.expanded.subscribe(syncExpanded);
+        const unsubActiveTab = rightScope.sidebarRight.activeTab.subscribe(syncExpanded);
         const unsubPanel = scope.layout.panelInfo.subscribe(syncExpanded);
         syncExpanded();
         return () => {
           unsubExpanded();
+          unsubActiveTab();
           unsubPanel();
           workspaceSidebarExpanded.set(false);
+          sharedMemorySidebarActive.set(false);
         };
       }, "ui-codexhost: mirror group right sidebar expansion");
     });
@@ -971,6 +1104,32 @@ export function apply(ctx: ClientContext): void {
         },
         mode,
       );
+    const openGroupSharedMemory: NonNullable<GroupChatPageFace["openSharedMemory"]> = (roomId) =>
+      openGroupMemorySidebar(
+        {
+          getActiveRoom: getActiveGroupRoom,
+          getSessionCwd,
+          ensureSessionSummary,
+          selectGroupSidebarSession,
+          getCurrentSidebarSessionId: (id) => sidebarSessionByRoom.get(id),
+          getSidebarRight: () => scope.get("sidebarRight"),
+          isNavigationCancelled: isGroupSidebarCancelled,
+          subscribeNavigation: subscribeGroupNavigation,
+        },
+        roomId,
+      );
+    const openGroupWorkspaceGit: NonNullable<GroupChatPageFace["openWorkspaceGit"]> = async () => {
+      await openGroupGitSidebar({
+        getActiveRoom: getActiveGroupRoom,
+        getSessionCwd,
+        ensureSessionSummary,
+        selectGroupSidebarSession,
+        getCurrentSidebarSessionId: (id) => sidebarSessionByRoom.get(id),
+        getSidebarRight: () => scope.get("sidebarRight"),
+        isNavigationCancelled: isGroupSidebarCancelled,
+        subscribeNavigation: subscribeGroupNavigation,
+      });
+    };
 
     const loadGroupModelCatalog = async () => {
       const response = await scope.remote.session.modelCatalog(undefined);
@@ -1066,6 +1225,12 @@ export function apply(ctx: ClientContext): void {
             openFile: openGroupFile,
             workspaceSidebarExpanded,
             openWorkspaceSidebar: openGroupWorkspace,
+            openWorkspaceGit: openGroupWorkspaceGit,
+            gitStore,
+            sharedMemoryActive: sharedMemorySidebarActive,
+            openSharedMemory: openGroupSharedMemory,
+            voice,
+            voiceT: t,
           }),
         },
         GroupChatPage,
@@ -1077,7 +1242,10 @@ export function apply(ctx: ClientContext): void {
           name: "conversation.header.notice",
           id: "codexhost.group-return",
           locale: GROUPS_NS,
-          inject: (): ReturnToGroupBannerFace => ({ groupStore }),
+          inject: (): ReturnToGroupBannerFace => ({
+            groupStore,
+            sessionsList: scope.sessions.list,
+          }),
         },
         ReturnToGroupBanner,
       ),
@@ -1103,6 +1271,11 @@ export function apply(ctx: ClientContext): void {
         GroupOverlays,
       ),
     );
+    if (pendingOpenRoomId !== undefined) {
+      const targetRoomId = pendingOpenRoomId;
+      pendingOpenRoomId = undefined;
+      openGroupRoom(targetRoomId);
+    }
   });
   const hostIdOfSession = (sessionId: SessionId): string => {
     const row = ctx.sessions.list.getSnapshot().byId[sessionId];
@@ -1322,8 +1495,13 @@ export function apply(ctx: ClientContext): void {
   const remoteWorkspaceDialog = new RemoteWorkspaceDialogController();
   ctx.effect(() => {
     const onOpenAddRemoteWorkspace = (event: Event): void => {
+      event.preventDefault();
       const detail = (event as CustomEvent<OpenAddRemoteWorkspaceDetail | undefined>).detail;
-      remoteWorkspaceDialog.open(detail?.hostId);
+      remoteWorkspaceDialog.open({
+        ...(detail?.hostId === undefined ? {} : { hostId: detail.hostId }),
+        ...(detail?.preferRemote === undefined ? {} : { preferRemote: detail.preferRemote }),
+        ...(detail?.sectionId === undefined ? {} : { sectionId: detail.sectionId }),
+      });
     };
     window.addEventListener(OPEN_ADD_REMOTE_WORKSPACE_EVENT, onOpenAddRemoteWorkspace);
     return () => {
@@ -1336,12 +1514,33 @@ export function apply(ctx: ClientContext): void {
         name: "shell.overlay",
         id: "codexhost.remote-workspace-dialog",
         locale: NS,
-        inject: (): RemoteWorkspaceDialogFace => ({ controller: remoteWorkspaceDialog }),
+        inject: (): RemoteWorkspaceDialogFace => ({
+          controller: remoteWorkspaceDialog,
+          workspaces: ctx.workspaces,
+          ...(typeof ctx.uiWorkspace.listDirectory === "function"
+            ? {
+                listLocalDirectory: (path, signal) => ctx.uiWorkspace.listDirectory(path, signal),
+              }
+            : {}),
+          ...(typeof ctx.uiWorkspace.createDirectory === "function"
+            ? {
+                createLocalDirectory: (path, name) => ctx.uiWorkspace.createDirectory(path, name),
+              }
+            : {}),
+          startLocalSession: (workspaceId) => ctx.uiWorkspace.startSession(workspaceId),
+        }),
       },
       RemoteWorkspaceDialog,
     ),
   );
   const sshAuthController = new RemotePeerSshAuthController();
+  ctx.effect(
+    () =>
+      ctx.remote.$on(REMOTE_PEERS_CHANGED_EVENT, () => {
+        dispatchRemotePeersServerChanged();
+      }),
+    "ui-codexhost: remote peers server changed",
+  );
   ctx.effect(
     () =>
       ctx.remote.$on(REMOTE_PEER_SSH_AUTH_PROMPT_EVENT, (payload) => {
@@ -1603,7 +1802,7 @@ export function apply(ctx: ClientContext): void {
     "ui-codexhost: canonical CH identity",
   );
 
-  // Deep links (`?session=<id>`, used by notification clicks) and service-worker messages.
+  // Deep links (`?session=<id>` or `?room=<id>`, used by notification clicks) and service-worker messages.
   ensureServiceWorker();
   resubmitNotifications();
   const shellNotifications = getShellNotificationBridge();
@@ -1620,9 +1819,11 @@ export function apply(ctx: ClientContext): void {
               visibilityState: document.visibilityState,
               hasFocus: document.hasFocus(),
               ...(message.sessionId === undefined ? {} : { sessionId: message.sessionId }),
+              ...(message.roomId === undefined ? {} : { roomId: message.roomId }),
               isSessionInMainView: (sessionId) =>
                 (ctx.sessions.list.getSnapshot().byId[sessionId as SessionId]?.retainedBy
                   .mainView ?? 0) > 0,
+              isRoomInMainView: (roomId) => activeGroupStore?.isViewingRoom(roomId) === true,
             });
             if (!deliver) return;
             await shellNotifications
@@ -1632,6 +1833,7 @@ export function apply(ctx: ClientContext): void {
                 body: message.body,
                 ...(message.tag === undefined ? {} : { tag: message.tag }),
                 ...(message.sessionId === undefined ? {} : { sessionId: message.sessionId }),
+                ...(message.roomId === undefined ? {} : { roomId: message.roomId }),
               })
               .catch(() => undefined);
           })();
@@ -1640,8 +1842,10 @@ export function apply(ctx: ClientContext): void {
     );
     ctx.effect(
       () =>
-        shellNotifications.onClick(({ sessionId }) => {
-          if (typeof sessionId === "string" && sessionId.length > 0) face.openSession(sessionId);
+        shellNotifications.onClick(({ sessionId, roomId }) => {
+          if (typeof roomId === "string" && roomId.length > 0) openGroupRoom(roomId);
+          else if (typeof sessionId === "string" && sessionId.length > 0)
+            face.openSession(sessionId);
         }),
       "ui-codexhost: shell notification clicks",
     );
@@ -1661,17 +1865,25 @@ export function apply(ctx: ClientContext): void {
   );
   const openFromUrl = (): void => {
     const url = new URL(window.location.href);
+    const roomId = url.searchParams.get("room");
     const sessionId = url.searchParams.get("session");
-    if (sessionId === null) return;
-    url.searchParams.delete("session");
+    if (roomId === null && sessionId === null) return;
+    if (roomId !== null) url.searchParams.delete("room");
+    if (sessionId !== null) url.searchParams.delete("session");
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-    face.openSession(sessionId);
+    if (roomId !== null && roomId.length > 0) openGroupRoom(roomId);
+    else if (sessionId !== null && sessionId.length > 0) face.openSession(sessionId);
   };
   openFromUrl();
   const onMessage = (event: MessageEvent): void => {
-    const data = event.data as { type?: string; sessionId?: string } | undefined;
-    if (data?.type === "codexhost/open-session" && typeof data.sessionId === "string")
-      face.openSession(data.sessionId);
+    const data = event.data as { type?: string; sessionId?: string; roomId?: string } | undefined;
+    if (data?.type === "codexhost/open-session") {
+      if (typeof data.roomId === "string" && data.roomId.length > 0) {
+        openGroupRoom(data.roomId);
+      } else if (typeof data.sessionId === "string" && data.sessionId.length > 0) {
+        face.openSession(data.sessionId);
+      }
+    }
   };
   if (getShellNotificationBridge() === undefined && "serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", onMessage);

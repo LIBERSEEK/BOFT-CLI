@@ -6,8 +6,8 @@
  *        [--token <value>] [--trusted-proxy <ip>[,<ip>...]] [--public-url <url>] [--relay <control-host>] [--no-auth]
  *        [--dev-web-ui <apps/web-ui>]
  *
- * `--dev-web-ui` serves the Web UI from that source checkout instead of the packed copy and pushes
- * rebuilt plugin bundles to open pages (used by `npm start web -- --watch`).
+ * `--dev-web-ui` (or `CODEXHOST_DEV_WEB_UI`) serves the Web UI from that source checkout instead of
+ * the packed copy and pushes rebuilt bundles to open pages (used by `npm start web` / `npm start app`).
  */
 
 import { randomUUID } from "node:crypto";
@@ -19,6 +19,8 @@ import { servePeerAttachments } from "./peer-attachments-http.ts";
 import { matchesImageETag } from "./peer-image-http.ts";
 import { peerPairingEnabled, servePeerPairing } from "./peer-pairing-http.ts";
 import { collectPeerShareOrigins, resolvePeerSelfOrigin } from "./peer-pairing.ts";
+import { createPeerUpdateController } from "./peer-update-http.ts";
+import { PeerLatestReleaseCache } from "./peer-latest-release.ts";
 import { servePeerDelegation } from "./peer-delegation-http.ts";
 import { startPeerDelegationBridge } from "./peer-delegation-bridge.ts";
 import { attachPeerWatchNudge } from "./peer-watch-nudge.ts";
@@ -51,6 +53,7 @@ import { isHostExtensionHttpPath, serveHostExtensionHttp } from "./host-extensio
 import {
   downloadWorkspaceFile,
   issueWorkspaceDownloadTicket,
+  listWorkspaceFileApplications,
   openWorkspaceFile,
   WorkspaceDownloadTickets,
 } from "./workspace-file-actions.ts";
@@ -69,7 +72,9 @@ import { tailscaleServeState, tailscaleState } from "./tailscale-serve.ts";
 import {
   PEER_WATCH_NUDGE_METHOD,
   PRODUCT_TELEMETRY_SIGNAL_METHOD,
+  REMOTE_PEERS_CHANGED_EVENT,
   REMOTE_PEER_FILE_PROXY_PATH,
+  updateCheckResultSchema,
   type WebNetworkAccessUrl,
 } from "@codexhost/shared-contracts";
 import { isLocalConnection, RequestTrust } from "./request-trust.ts";
@@ -110,20 +115,23 @@ import { DataDir } from "./store.ts";
 import { EventHub, RpcRegistry, StreamRegistry } from "./transport.ts";
 import type { SessionListTiming } from "./session-list-timing.ts";
 import { WebAssets, type WebAssetOptions } from "./web-assets.ts";
-import { SHELL_EVENTS_PATH, WebShellReload } from "./web-hmr.ts";
+import { DEV_WEB_UI_ENV, resolveDevWebUi, SHELL_EVENTS_PATH, WebShellReload } from "./web-hmr.ts";
 import { Workspaces } from "./workspaces.ts";
 import { nativeProjectCommands } from "./ch-project-commands.ts";
 import { inspectImage, readImageFile, WebImages } from "./web-images.ts";
 import { WebFiles } from "./web-files.ts";
 import { serveFileUpload } from "./ch-file-upload-http.ts";
 import { WebRoles } from "./roles.ts";
-import { WebGroups } from "./groups.ts";
+import { remoteGroupRoomId, WebGroups } from "./groups.ts";
 import { WebGit } from "./web-git.ts";
 import {
+  GROUP_ATTACHMENT_DOWNLOAD_PATH,
   GROUP_ATTACHMENT_IMAGE_PATH,
   GROUP_ATTACHMENT_UPLOAD_PATH,
+  serveGroupAttachmentDownload,
   serveGroupAttachmentImage,
   serveGroupAttachmentUpload,
+  type RemoteGroupAttachmentsProxy,
 } from "./group-attachments-http.ts";
 import {
   PEER_ROLE_AVATAR_PREFIX,
@@ -395,8 +403,9 @@ const sessions = new ChSessions(
   displayEntries,
   preferences,
   enabledHarnesses,
-  (path, action) => openWorkspaceFile(launcher, path, action),
+  (path, action, application) => openWorkspaceFile(launcher, path, action, application),
   sharedWorkspaceSearchCache,
+  (path) => listWorkspaceFileApplications(launcher, path),
 );
 // The right Sidebar's DSH backend runs in this process; a failure disables the
 // panel without taking Web down.
@@ -441,7 +450,7 @@ const pushNotifications = chHost.realtime
       hasListeners: hasNotificationListeners,
     })
   : undefined;
-const devWebUi = values["dev-web-ui"] === undefined ? undefined : resolve(values["dev-web-ui"]);
+const devWebUi = resolveDevWebUi(values["dev-web-ui"], process.env[DEV_WEB_UI_ENV], RELEASE_WEB);
 const assetOptions: WebAssetOptions =
   PACKED && devWebUi === undefined
     ? {
@@ -568,6 +577,22 @@ async function resolvePeerEpoch(): Promise<string | undefined> {
 const peerAttachments = new RemotePeerAttachments();
 const localPeerNodeId = loadOrCreatePeerNodeId(data);
 const allowLoopbackPeers = process.env.CODEXHOST_ALLOW_LOOPBACK_PEERS === "1";
+const peerUpdateController = createPeerUpdateController({
+  chHost,
+  currentVersion: SERVER_VERSION,
+});
+const peerLatestRelease = new PeerLatestReleaseCache({
+  checkLocalUpdate: async () => {
+    const realtime = chHost.realtime;
+    if (!realtime) return null;
+    const raw = await realtime.request("codexhost/update/check", {}, 10_000);
+    if (raw === null || raw === undefined) return null;
+    return updateCheckResultSchema.parse(raw);
+  },
+  onUpdated: () => {
+    events.emit(REMOTE_PEERS_CHANGED_EVENT);
+  },
+});
 const peerManager = new PeerHostManager(
   new PeerHostStore(data),
   async () => [
@@ -578,6 +603,8 @@ const peerManager = new PeerHostManager(
   {
     allowLoopback: allowLoopbackPeers,
     localNodeId: localPeerNodeId,
+    localVersion: SERVER_VERSION,
+    latestRelease: peerLatestRelease,
     launcherPath: launcher,
     projector: (threadId) => peerAttachments.projector(threadId),
     onPeerRealtime: (hostId, realtime) => {
@@ -585,6 +612,7 @@ const peerManager = new PeerHostManager(
         onNotification: broadcastNotification,
         hasListeners: hasNotificationListeners,
         sessionId: (threadId) => remoteSessionId(hostId, threadId),
+        roomId: (roomId) => remoteGroupRoomId(hostId, roomId),
       });
       const peerWatchNudge = attachPeerWatchNudge({
         hostId,
@@ -657,7 +685,10 @@ streams.setFallback((endpoint, args, sink) => {
   return dsh ? dsh.stream(endpoint, args, sink) : false;
 });
 preferences.register(rpc);
-new WebRoles(chHost, events).register(rpc);
+const roles = new WebRoles(chHost, events, {
+  peer: (hostId) => peerManager.groupPeer(hostId),
+});
+roles.register(rpc);
 new WebGit(
   {
     fileWorkspaceRoot: (id) => sessions.fileWorkspaceRoot(id),
@@ -665,11 +696,29 @@ new WebGit(
   },
   { dataDir: data },
 ).register(rpc);
+const remoteGroupAttachments: RemoteGroupAttachmentsProxy = {
+  peerClient: (hostId) => peerManager.client(hostId),
+  uploadGroupAttachment: (peer, roomId, chunks, name, imageMediaType, contentLength) =>
+    peerAttachments.uploadGroupAttachment(
+      peer,
+      roomId,
+      chunks,
+      name,
+      imageMediaType,
+      contentLength,
+    ),
+  serveGroupImage: (peer, attachmentId, request, response) =>
+    peerAttachments.serveGroupImage(peer, attachmentId, request, response),
+  serveGroupDownload: (peer, attachmentId, name, request, response) =>
+    peerAttachments.serveGroupDownload(peer, attachmentId, name, request, response),
+};
 const groups = new WebGroups(chHost, events, {
   peers: () => peerManager.groupPeers(),
   peer: (hostId) => peerManager.groupPeer(hostId),
   subscribe: (listener) => peerManager.onGroupChange(listener),
 });
+sessions.setHiddenGroupVisibilityProvider(() => groups.sidebarVisibility());
+remoteSessions.setHiddenGroupVisibilityProvider(() => groups.sidebarVisibility());
 groups.register(rpc);
 displaySettings.register(rpc);
 settings.register(rpc);
@@ -911,6 +960,10 @@ const server = createWebServer((request, response) => {
         await servePeerPairing(request, response, peerManager, peerRoute, requestAuth.credential);
         return;
       }
+      if (peerRoute === "update") {
+        await peerUpdateController.serve(request, response);
+        return;
+      }
       const sendPeerJson = async (status: number, value: unknown): Promise<void> => {
         const contentType = "application/json; charset=utf-8";
         const compressed = await compressResponse(
@@ -940,7 +993,14 @@ const server = createWebServer((request, response) => {
         });
         return;
       }
-      if (peerRoute === "uploads" || peerRoute === "prompt" || peerRoute === "file") {
+      if (
+        peerRoute === "uploads" ||
+        peerRoute === "prompt" ||
+        peerRoute === "file" ||
+        peerRoute === "group-attachments/upload" ||
+        peerRoute === "group-attachments/image" ||
+        peerRoute === "group-attachments/download"
+      ) {
         if (!peerAttachmentsAvailable) {
           await sendPeerJson(404, { error: "Peer attachments unavailable" });
           return;
@@ -991,6 +1051,7 @@ const server = createWebServer((request, response) => {
           SERVER_VERSION,
           {
             attachments: peerAttachmentsAvailable,
+            groupAttachments: peerAttachmentsAvailable,
             workspaceFiles: peerWorkspaceFilesAvailable,
             officePreview: peerWorkspaceFilesAvailable,
             delegation: peerDelegationAvailable,
@@ -1000,6 +1061,7 @@ const server = createWebServer((request, response) => {
             groupSharedMemory: true,
             groupLeaderMode: true,
             groupSharedMemoryMaxBytes: true,
+            selfUpdate: Boolean(chHost.realtime),
             nodeId: peerManager.selfNodeId(),
             peerNodes: peerManager.peerNodes(),
             getShareOrigins: async () =>
@@ -1065,7 +1127,7 @@ const server = createWebServer((request, response) => {
         return;
       }
       if (pathname === GROUP_ATTACHMENT_UPLOAD_PATH) {
-        await serveGroupAttachmentUpload(files, request, response);
+        await serveGroupAttachmentUpload(files, request, response, remoteGroupAttachments);
         return;
       }
       if (pathname === "/api/workspace-file/download-ticket") {
@@ -1173,8 +1235,18 @@ const server = createWebServer((request, response) => {
       );
       return;
     }
-    if (request.method === "GET" && pathname === GROUP_ATTACHMENT_IMAGE_PATH) {
-      serveGroupAttachmentImage(images, request, response);
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      pathname === GROUP_ATTACHMENT_IMAGE_PATH
+    ) {
+      await serveGroupAttachmentImage(images, request, response, remoteGroupAttachments);
+      return;
+    }
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      pathname === GROUP_ATTACHMENT_DOWNLOAD_PATH
+    ) {
+      await serveGroupAttachmentDownload(files, images, request, response, remoteGroupAttachments);
       return;
     }
     if (pathname.startsWith(PEER_ROLE_AVATAR_PREFIX)) {
@@ -1415,6 +1487,7 @@ function shutdown(exitCode = 0): Promise<void> {
       sharedWorkspaceSearchCache.close();
       remoteSessions.close();
       await preferences?.close();
+      roles.close();
       groups.close();
       displaySettings.close();
     } catch (error) {

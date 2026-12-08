@@ -22,3 +22,34 @@
   display: inline-block;
   max-width: 100%;
 }
+
+/* Inline fenced Markdown code block bar inside the Lexical composer. */
+.codeBlock {
+  box-sizing: border-box;
+  min-height: calc(22px + var(--dsh-content-font-delta, 0px) + 12px);
+  margin: 4px 0;
+  padding: 6px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-markdown-code-block);
+  box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--ds-font-family-code);
+  font-size: calc(var(--dsh-content-font-size, 14px) - 1px);
+  line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+  font-variant-ligatures: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.codeBlock:first-child {
+  margin-top: 2px;
+}
+
+.codeBlock:last-child {
+  margin-bottom: 2px;
+}
+
+:global(body[data-codexhost-wallpaper]) .codeBlock {
+  background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 78%, transparent);
+}

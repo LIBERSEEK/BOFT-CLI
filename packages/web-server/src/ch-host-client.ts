@@ -17,11 +17,17 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   CLIENT_THREAD_SECTION_MUTATIONS,
+  CODEX_INSTALLATION_METHOD,
+  CODEX_INSTALLATION_START_METHOD,
+  CODEX_INSTALLATION_STATUS_METHOD,
+  CODEX_STATUS_METHOD,
   GROUPS_ADD_MEMBER_METHOD,
+  GROUPS_CANCEL_WAKE_METHOD,
   GROUPS_CREATE_METHOD,
   GROUPS_DELETE_METHOD,
   GROUPS_GET_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
+  GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
   GROUPS_LIST_METHOD,
   GROUPS_POST_MESSAGE_METHOD,
   GROUPS_READ_MEMORY_METHOD,
@@ -29,6 +35,7 @@ import {
   GROUPS_REBIND_MEMBER_METHOD,
   GROUPS_REMOVE_MEMBER_METHOD,
   GROUPS_STOP_METHOD,
+  GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,
   GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_UPDATE_METHOD,
@@ -58,6 +65,7 @@ export interface ChHostClient {
   pins(change?: ChPinChange): Promise<string[]>;
   close(): void;
   readonly realtime?: {
+    followThread?(threadId: string, signal: AbortSignal, onDisconnect: () => void): Promise<void>;
     subscribe(listener: (event: HostClientUpdate) => void, after?: ClientChannelCursor): () => void;
     request<T = unknown>(
       method: string,
@@ -129,6 +137,10 @@ const METHODS = new Set([
   "codexhost/thread/queue/send-now",
   "codexhost/harness/plugins/list",
   "codexhost/harness/inspect",
+  CODEX_STATUS_METHOD,
+  CODEX_INSTALLATION_METHOD,
+  CODEX_INSTALLATION_START_METHOD,
+  CODEX_INSTALLATION_STATUS_METHOD,
   "codexhost/thread/inspect",
   "codexhost/thread/usage/inspect",
   "codexhost/thread/ownership/list",
@@ -154,6 +166,7 @@ const METHODS = new Set([
   GROUPS_CREATE_METHOD,
   GROUPS_UPDATE_METHOD,
   GROUPS_STOP_METHOD,
+  GROUPS_CANCEL_WAKE_METHOD,
   GROUPS_DELETE_METHOD,
   GROUPS_ADD_MEMBER_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,
@@ -164,6 +177,8 @@ const METHODS = new Set([
   GROUPS_READ_MEMORY_METHOD,
   GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
+  GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
+  GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
 ]);
 
 async function requestPins(
@@ -379,6 +394,8 @@ export async function createChHostClient(
   ): Promise<T> => hostOperation(channel.request<T>(method, params, timeoutMs));
   return {
     realtime: {
+      followThread: (threadId, signal, onDisconnect) =>
+        channel.followThread(threadId, signal, onDisconnect),
       subscribe: (listener, after) => channel.subscribe(listener, after),
       request: realtimeRequest,
       snapshot: (threadId, options) => hostOperation(channel.snapshot(threadId, options)),

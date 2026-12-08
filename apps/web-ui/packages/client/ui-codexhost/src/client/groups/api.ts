@@ -3,12 +3,15 @@
  * Mirrors `ui-model-selection/src/client/roles.ts` JSON `client-request` envelope format.
  */
 import { randomUUID } from "@deepseek-ai/dsh-util-crypto";
+import type { ModelCatalog } from "@deepseek-ai/dsh-api-remotes/client";
 import {
   GROUPS_ADD_MEMBER_METHOD,
+  GROUPS_CANCEL_WAKE_METHOD,
   GROUPS_CREATE_METHOD,
   GROUPS_DELETE_METHOD,
   GROUPS_GET_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
+  GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
   GROUPS_LIST_METHOD,
   GROUPS_POST_MESSAGE_METHOD,
   GROUPS_READ_MEMORY_METHOD,
@@ -16,12 +19,19 @@ import {
   GROUPS_REBIND_MEMBER_METHOD,
   GROUPS_REMOVE_MEMBER_METHOD,
   GROUPS_STOP_METHOD,
+  GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,
   GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_UPDATE_METHOD,
+  ROLES_LIST_METHOD,
+  harnessInspectionSchema,
+  type AgentRole,
+  type HarnessPermissionMode,
   type GroupAttachment,
   type GroupsAddMemberParams,
   type GroupsAddMemberResult,
+  type GroupsCancelWakeParams,
+  type GroupsCancelWakeResult,
   type GroupsCreateParams,
   type GroupsCreateResult,
   type GroupsDeleteParams,
@@ -30,6 +40,8 @@ import {
   type GroupsGetResult,
   type GroupsInspectCwdParams,
   type GroupsInspectCwdResult,
+  type GroupsInspectMemberConfigParams,
+  type GroupsInspectMemberConfigResult,
   type GroupsListParams,
   type GroupsListResult,
   type GroupsPostMessageParams,
@@ -44,15 +56,17 @@ import {
   type GroupsRemoveMemberResult,
   type GroupsStopParams,
   type GroupsStopResult,
+  type GroupsUpdateMemberConfigParams,
+  type GroupsUpdateMemberConfigResult,
   type GroupsUpdateMemberParams,
   type GroupsUpdateMemberResult,
   type GroupsUpdateMemoryParams,
   type GroupsUpdateMemoryResult,
   type GroupsUpdateParams,
   type GroupsUpdateResult,
+  type RolesListResult,
 } from "@codexhost/shared-contracts";
 
-const METHOD_PREFIX = "codexhost/groups/";
 export const GROUP_REQUEST_TIMEOUT_MS = 15_000;
 
 export type GroupRpcTransport = <TResult>(
@@ -102,7 +116,9 @@ async function groupCall<TResult>(
   if (customTransport !== undefined) {
     return customTransport<TResult>(method, args);
   }
-  const subpath = method.startsWith(METHOD_PREFIX) ? method.slice(METHOD_PREFIX.length) : method;
+  const url = method.startsWith("codexhost/")
+    ? `api/codexhost/${method.slice("codexhost/".length)}`
+    : `api/${method}`;
   const timeoutMs = options?.timeoutMs;
   const controller =
     timeoutMs !== undefined && typeof AbortController === "function"
@@ -117,7 +133,7 @@ async function groupCall<TResult>(
           controller.abort();
         }, timeoutMs);
   try {
-    const response = await fetch(`api/codexhost/groups/${subpath}`, {
+    const response = await fetch(url, {
       method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
@@ -221,8 +237,31 @@ async function prepareImageForUpload(
   }
 }
 
-export function groupAttachmentImageUrl(attachmentId: string): string {
-  return `api/codexhost/groups/image?id=${encodeURIComponent(attachmentId)}`;
+export function isDirectGroupAttachmentId(attachmentId: string): boolean {
+  return attachmentId.startsWith("web-file:") || attachmentId.startsWith("web-image:");
+}
+
+export function canUploadGroupAttachments(room: {
+  readonly remote?: { readonly attachments?: boolean } | undefined;
+}): boolean {
+  if (!isGroupAttachmentsEnabled()) return false;
+  return room.remote === undefined || room.remote.attachments === true;
+}
+
+export function groupAttachmentImageUrl(attachmentId: string, roomId?: string): string {
+  const params = new URLSearchParams({ id: attachmentId });
+  if (roomId !== undefined) params.set("roomId", roomId);
+  return `api/codexhost/groups/image?${params.toString()}`;
+}
+
+export function groupAttachmentDownloadUrl(
+  attachmentId: string,
+  options?: { readonly roomId?: string; readonly name?: string },
+): string {
+  const params = new URLSearchParams({ id: attachmentId });
+  if (options?.roomId !== undefined) params.set("roomId", options.roomId);
+  if (options?.name !== undefined) params.set("name", options.name);
+  return `api/codexhost/groups/download?${params.toString()}`;
 }
 
 export function formatAttachmentBytes(bytes: number): string {
@@ -278,6 +317,9 @@ export const groupsApi = {
   stop(params: GroupsStopParams): Promise<GroupsStopResult> {
     return groupCall<GroupsStopResult>(GROUPS_STOP_METHOD, params, READ_CALL_OPTIONS);
   },
+  cancelWake(params: GroupsCancelWakeParams): Promise<GroupsCancelWakeResult> {
+    return groupCall<GroupsCancelWakeResult>(GROUPS_CANCEL_WAKE_METHOD, params, READ_CALL_OPTIONS);
+  },
   delete(params: GroupsDeleteParams): Promise<GroupsDeleteResult> {
     return groupCall<GroupsDeleteResult>(GROUPS_DELETE_METHOD, params);
   },
@@ -309,7 +351,82 @@ export const groupsApi = {
   updateMemory(params: GroupsUpdateMemoryParams): Promise<GroupsUpdateMemoryResult> {
     return groupCall<GroupsUpdateMemoryResult>(GROUPS_UPDATE_MEMORY_METHOD, params);
   },
+  async inspectPermissions(
+    harnessId: string,
+    cwd: string,
+    refresh: boolean,
+    hostId?: string,
+  ): Promise<readonly HarnessPermissionMode[] | undefined> {
+    const inspection = harnessInspectionSchema.parse(
+      await groupCall(
+        "codexhost/harness/inspect",
+        {
+          harnessId,
+          ...(cwd ? { cwd } : {}),
+          ...(refresh ? { refresh: true } : {}),
+          ...(hostId ? { hostId } : {}),
+        },
+        READ_CALL_OPTIONS,
+      ),
+    );
+    return inspection.status === "ready" ? (inspection.permissionModes?.modes ?? []) : undefined;
+  },
+  async loadModelCatalog(
+    hostId: string,
+    options?: { readonly refresh?: boolean; readonly harnessId?: string },
+  ): Promise<ModelCatalog> {
+    try {
+      return await groupCall<ModelCatalog>(
+        "session/modelCatalog",
+        {
+          hostId,
+          ...(options?.refresh === true ? { refresh: true } : {}),
+          ...(options?.harnessId ? { harnessId: options.harnessId } : {}),
+        },
+        READ_CALL_OPTIONS,
+      );
+    } catch (error) {
+      if (error instanceof GroupRequestError && error.code === "host/no-harness") {
+        return {
+          groups: [],
+          routableProviders: [],
+          failures: [],
+          notInstalled: [],
+        };
+      }
+      throw error;
+    }
+  },
+  async listRoles(hostId: string, locale?: string): Promise<readonly AgentRole[]> {
+    const result = await groupCall<RolesListResult>(
+      ROLES_LIST_METHOD,
+      {
+        hostId,
+        ...(locale ? { locale } : {}),
+      },
+      READ_CALL_OPTIONS,
+    );
+    return result.roles;
+  },
   inspectCwd(params: GroupsInspectCwdParams): Promise<GroupsInspectCwdResult> {
     return groupCall<GroupsInspectCwdResult>(GROUPS_INSPECT_CWD_METHOD, params, READ_CALL_OPTIONS);
+  },
+  inspectMemberConfig(
+    params: GroupsInspectMemberConfigParams,
+  ): Promise<GroupsInspectMemberConfigResult> {
+    return groupCall<GroupsInspectMemberConfigResult>(
+      GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
+      params,
+      READ_CALL_OPTIONS,
+    );
+  },
+  updateMemberConfig(
+    params: GroupsUpdateMemberConfigParams,
+  ): Promise<GroupsUpdateMemberConfigResult> {
+    return groupCall<GroupsUpdateMemberConfigResult>(
+      GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
+      params,
+      READ_CALL_OPTIONS,
+    );
   },
 };

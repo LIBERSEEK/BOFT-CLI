@@ -31,18 +31,23 @@ function protoField(field: number, value: string | Buffer): Buffer {
   return Buffer.concat([Buffer.from([...tagBytes, body.length]), body]);
 }
 
+const HOST_WAIT_TIMEOUT_MS = process.platform === "win32" ? 10_000 : 5_000;
+
 function seedHistory(file: string, label: string): void {
   const db = new DatabaseSync(file);
   try {
     db.exec(`
+      PRAGMA synchronous = OFF;
       PRAGMA user_version = 1;
       CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);
     `);
     const insert = db.prepare("INSERT INTO steps VALUES (?, ?, 3, ?)");
+    db.exec("BEGIN");
     for (let i = 0; i < 12; i++) {
       insert.run(i * 2, 14, protoField(19, protoField(2, `${label} question ${i}`)));
       insert.run(i * 2 + 1, 15, protoField(20, protoField(1, `${label} answer ${i}`)));
     }
+    db.exec("COMMIT");
   } finally {
     db.close();
   }
@@ -60,6 +65,7 @@ it.each([
     mkdirSync(conversations, { recursive: true });
     const db = new DatabaseSync(path.join(conversations, `${sessionId}.db`));
     db.exec(`
+    PRAGMA synchronous = OFF;
     PRAGMA user_version = 1;
     CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);
   `);
@@ -92,8 +98,10 @@ it.each([
           if (part?.type !== "text") throw new Error("Expected a text prompt");
           const index = liveIndex++;
           const reply = `reply to ${part.text}`;
+          db.exec("BEGIN");
           insert.run(index * 2, 14, protoField(19, protoField(2, part.text)));
           insert.run(index * 2 + 1, 15, protoField(20, protoField(1, reply)));
+          db.exec("COMMIT");
           handler.onEvent({ type: "agent.text", text: reply });
           return { stopReason: "end_turn" };
         },
@@ -152,7 +160,7 @@ it.each([
             expect(fixture.collector.messages.slice(offset)).toEqual(
               expect.arrayContaining([expect.objectContaining({ method: "turn/completed" })]),
             ),
-          { timeout: 10_000 },
+          { timeout: HOST_WAIT_TIMEOUT_MS },
         );
         expect(
           fixture.collector.messages
@@ -203,11 +211,13 @@ it("removes an obsolete Plan wake mapping on resume without rekeying neighboring
   });
   const db = await createNativeHistoryDatabase(home, nativeSessionRef.nativeSessionId);
   try {
+    db.exec("BEGIN");
     userStep(db, 0, "Plan and implement", "plan");
     planModeSwitch(db, 1, "plan", "execute");
     answerStep(db, 4, "Execution reply", "execute");
     systemStep(db, 5, "wake", "task_notification");
     answerStep(db, 6, "Independent reply", "wake");
+    db.exec("COMMIT");
   } finally {
     db.close();
   }
@@ -368,7 +378,7 @@ it("returns and saves each confirmed configuration for queued cold agy selection
       model: { id: "new" },
     });
     await vi.waitFor(() => expect(setConfigOption).toHaveBeenCalledWith("model", "new"), {
-      timeout: 10_000,
+      timeout: HOST_WAIT_TIMEOUT_MS,
     });
     const thinkingReply = fixture.host.handleClientRequest("codexhost/thread/thinking/select", {
       threadId,

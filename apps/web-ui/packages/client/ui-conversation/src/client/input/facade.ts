@@ -409,16 +409,19 @@ export class SessionInputShell implements SessionInput {
 
   private trackCurrentTriggers(): void {
     const caret = this.projection.caret;
-    if (caret !== null) {
-      this.deps
-        .inputTriggers?.()
-        ?.track(
-          this.projection.detectText,
-          caret,
-          { tier: guardOf(this.core.state.phase) },
-          this.rev,
-        );
+    if (caret === null) return;
+    if (this.projection.caretInCodeBlock) {
+      this.deps.inputTriggers?.()?.track("", 0, { tier: "frozen" }, this.rev);
+      return;
     }
+    this.deps
+      .inputTriggers?.()
+      ?.track(
+        this.projection.detectText,
+        caret,
+        { tier: guardOf(this.core.state.phase) },
+        this.rev,
+      );
   }
 
   // ---- SessionInput face ----

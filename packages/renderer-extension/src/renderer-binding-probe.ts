@@ -11,6 +11,8 @@ import {
 import { isOrbitComposer, orbitComposerKind } from "./renderer-composer-kind.js";
 import { handleRemoteConnectionsRequest } from "./remote-connections-request.js";
 import {
+  ROLES_AVATAR_METHOD,
+  ROLES_LIST_METHOD,
   catalogModelForRef,
   harnessModelRefFromKey,
   sameHarnessModelRef,
@@ -138,10 +140,14 @@ import {
 } from "./desktop-surfaces-lifecycle.js";
 import type { PickerRoleOption } from "./renderer-agent-picker.js";
 import { installRendererSidebarThreadState } from "./renderer-sidebar-thread-state.js";
-import { installRendererSidebarProjectPagination } from "./renderer-sidebar-project-pagination.js";
 import { createRendererUsageStatisticsSource } from "./renderer-usage-statistics-source.js";
 import { createRendererSkillLibrary, type RendererSkillContext } from "./renderer-skill-library.js";
 import { installRendererSkillReferences } from "./renderer-skill-reference.js";
+import {
+  publishBuiltinRoleAvatars,
+  resolveBuiltinRoleAvatarUrl,
+} from "./renderer-builtin-role-avatars.js";
+import { isSafeRoleAvatarDataUrl } from "./renderer-delegation-role-mention.js";
 import {
   DELEGATION_MENTION_MENU_SELECTOR,
   DELEGATION_MENTION_STYLE_SELECTOR,
@@ -166,7 +172,13 @@ import { createDesktopTreeRelay, openLocalExtensionThread } from "./desktop-exte
 import { installDesktopExtensionHost } from "./desktop-extension-host.js";
 import { createDesktopExtensionWidgetHost } from "./desktop-extension-widget-host.js";
 import { openRendererThread } from "./renderer-fork-control.js";
+import {
+  checkingCodexSnapshot,
+  codexSnapshotFromStatus,
+  inspectCodexConnection,
+} from "./codex-connection-status.js";
 import type {
+  RendererConnectionCodexSnapshot,
   RendererConnectionDiagnostics,
   RendererConnectionSnapshot,
 } from "./settings/pages.js";
@@ -227,6 +239,8 @@ interface HostHarnessAvailabilityState {
   plugins: readonly HarnessPluginDescriptor[] | null;
   directoryClient: RendererModelClient | null;
   directoryError?: Error;
+  codex: RendererConnectionCodexSnapshot | null;
+  codexRequest: Promise<void> | null;
   codexAccounts: RendererCodexAccountState | null;
   availability: HarnessAvailability;
   errors: HarnessAvailabilityErrors;
@@ -240,6 +254,15 @@ interface HostHarnessAvailabilityState {
   } | null;
   retryTimer: number | null;
   retryAttempt: number;
+  /** Host notification that background revalidation changed a cached inspection. */
+  unsubscribeInspectionChanged: (() => void) | null;
+}
+
+interface HarnessAvailabilityObservation {
+  refresh: boolean;
+  forcedRefresh: boolean;
+  credentialAccess?: "retry";
+  isCurrent: () => boolean;
 }
 
 const rendererUsageRefreshDelays = [250, 500, 1000, 2000, 4000, 8000] as const;
@@ -410,10 +433,11 @@ export function draftThinkingOptionForModel(
   requested: HarnessThinkingOptionId | undefined,
 ): HarnessThinkingOptionId | undefined {
   const options = thinkingOptionsForModel(catalog, model);
+  const firstSupported = catalogModelForRef(catalog, model)?.supportedThinkingOptionIds?.[0];
   return (
     options.find(({ id }) => id === requested)?.id ??
     options.find(({ id }) => id === catalog.defaultThinkingOptionId)?.id ??
-    options[0]?.id
+    firstSupported
   );
 }
 
@@ -913,6 +937,14 @@ export function installRendererBindingProbe(
   const pendingDefaultPreferences = new Map<string, boolean>();
   const catalogRequests = new WeakMap<MountedComposer, MountedCatalogRequest>();
   const harnessAvailabilityRechecks = new Map<string, number>();
+  /**
+   * Availability observations that reach the Adapter, per Host and Harness. A cached
+   * reread after a Host change notification must neither replace nor overtake them.
+   */
+  const harnessAvailabilityRefreshes = new Map<
+    string,
+    { inFlight: number; started: number; rereadPending: boolean }
+  >();
   const draftUsageRequests = new WeakMap<
     MountedComposer,
     { client: RendererModelClient | null; generation: number; pending: boolean }
@@ -977,7 +1009,6 @@ export function installRendererBindingProbe(
     return null;
   };
   const sidebarThreadState = installRendererSidebarThreadState();
-  const stopSidebarProjectPagination = installRendererSidebarProjectPagination();
   const catalogForWindow = sidebarCatalogForWindow(() => loadSidebarCatalog(window));
   const sidebarDom = new BrowserSidebarAgentIconDom(document);
   const sidebarAgentIcons = installRendererSidebarAgentIcons({
@@ -1035,6 +1066,7 @@ export function installRendererBindingProbe(
     getConnectionDiagnostics: () => connectionDiagnostics,
     getLoadedSessionsClient: () => modelClientForHost("local"),
     getDesktopExtensionsClient: () => modelClientForHost("local"),
+    getMobileWebClient: () => modelClientForHost("local"),
     getDelegationClient: () => modelClientForHost("local"),
     requestUsageStatistics: usageStatistics.request,
     usageStatisticsHosts: usageStatistics.hosts,
@@ -1065,8 +1097,36 @@ export function installRendererBindingProbe(
       if (open) desktopSurfaces?.close();
     },
   });
-  let cachedPickerRoles: readonly PickerRoleOption[] = [];
+  type CachedDesktopRole = PickerRoleOption & {
+    readonly description?: string;
+  };
+  let cachedPickerRoles: readonly CachedDesktopRole[] = [];
   let pickerRolesInFlight: Promise<void> | null = null;
+  const customRoleAvatarUrls = new Map<string, string | null>();
+  const customRoleAvatarInFlight = new Map<string, Promise<void>>();
+  const resolveDesktopRoleAvatar = (avatar: string): string => {
+    if (avatar.startsWith("custom:")) {
+      return customRoleAvatarUrls.get(avatar) ?? "";
+    }
+    return resolveBuiltinRoleAvatarUrl(avatar, window);
+  };
+  const syncCustomRoleAvatarsGlobal = (): void => {
+    const next: Record<string, string> = {};
+    for (const [key, url] of customRoleAvatarUrls) {
+      if (url) next[key] = url;
+    }
+    (
+      window as unknown as {
+        __codexhostCustomRoleAvatarsV1?: Readonly<Record<string, string>>;
+      }
+    ).__codexhostCustomRoleAvatarsV1 = next;
+  };
+  publishBuiltinRoleAvatars(window);
+  (
+    window as unknown as {
+      __codexhostDesktopRoleAvatarUrlV1?: (avatar: string) => string;
+    }
+  ).__codexhostDesktopRoleAvatarUrlV1 = resolveDesktopRoleAvatar;
   const applyPickerRoles = (control?: ComposerAgentControl): void => {
     const onSelectRole = (roleSlug: string): void => {
       void desktopSurfaces?.startRoleThread(roleSlug).catch(() => undefined);
@@ -1082,6 +1142,44 @@ export function installRendererBindingProbe(
       mounted.control.picker.setRoles?.(cachedPickerRoles, onSelectRole, onManageRoles);
     }
   };
+  const ensureCustomRoleAvatarsLoaded = (roles: readonly CachedDesktopRole[]): void => {
+    const activeCustomAvatars = new Set(
+      roles.map((role) => role.avatar).filter((avatar) => avatar.startsWith("custom:")),
+    );
+    let pruned = false;
+    for (const key of [...customRoleAvatarUrls.keys()]) {
+      if (!activeCustomAvatars.has(key)) {
+        customRoleAvatarUrls.delete(key);
+        pruned = true;
+      }
+    }
+    if (pruned) syncCustomRoleAvatarsGlobal();
+    const client = modelClientForHost("local");
+    if (!client?.sendDesktopSurfaceRequest || activeCustomAvatars.size === 0) return;
+    for (const avatar of activeCustomAvatars) {
+      if (customRoleAvatarUrls.has(avatar) || customRoleAvatarInFlight.has(avatar)) continue;
+      const request = client
+        .sendDesktopSurfaceRequest<{ dataUrl?: string | null }>(ROLES_AVATAR_METHOD, { avatar })
+        .then((result) => {
+          if (disposed) return;
+          const dataUrl = isSafeRoleAvatarDataUrl(result?.dataUrl) ? result.dataUrl : null;
+          customRoleAvatarUrls.set(avatar, dataUrl);
+          syncCustomRoleAvatarsGlobal();
+          applyPickerRoles();
+          delegationMention?.syncStyles();
+          delegationMention?.refresh();
+        })
+        .catch(() => {
+          // Leave uncached on transient failure so a later refresh can retry.
+        })
+        .finally(() => {
+          if (customRoleAvatarInFlight.get(avatar) === request) {
+            customRoleAvatarInFlight.delete(avatar);
+          }
+        });
+      customRoleAvatarInFlight.set(avatar, request);
+    }
+  };
   const refreshPickerRoles = (): Promise<void> => {
     if (pickerRolesInFlight) return pickerRolesInFlight;
     const client = modelClientForHost("local");
@@ -1091,14 +1189,18 @@ export function installRendererBindingProbe(
         roles?: readonly {
           slug: string;
           name: string;
+          description?: string;
           harnessId: string;
           avatar: string;
         }[];
-      }>("codexhost/roles/list", { locale: settingsLifecycle.locale })
+      }>(ROLES_LIST_METHOD, { locale: settingsLifecycle.locale })
       .then((result) => {
         if (disposed) return;
         cachedPickerRoles = Array.isArray(result?.roles) ? result.roles : [];
         applyPickerRoles();
+        delegationMention?.syncStyles();
+        delegationMention?.refresh();
+        ensureCustomRoleAvatarsLoaded(cachedPickerRoles);
       })
       .catch(() => {
         // Keep previously loaded Roles when Host is momentarily unavailable.
@@ -1133,6 +1235,8 @@ export function installRendererBindingProbe(
   const createHostHarnessAvailabilityState = (): HostHarnessAvailabilityState => ({
     plugins: null,
     directoryClient: null,
+    codex: null,
+    codexRequest: null,
     codexAccounts: null,
     availability: {},
     errors: {},
@@ -1141,6 +1245,7 @@ export function installRendererBindingProbe(
     request: null,
     retryTimer: null,
     retryAttempt: 0,
+    unsubscribeInspectionChanged: null,
   });
   const harnessAvailabilityByHost = new Map<string, HostHarnessAvailabilityState>();
   const codexAccountLoads = new WeakMap<RendererCodexAccountState, Promise<void>>();
@@ -2284,6 +2389,7 @@ export function installRendererBindingProbe(
     const recheck = (harnessAvailabilityRechecks.get(key) ?? 0) + 1;
     harnessAvailabilityRechecks.set(key, recheck);
     const state = hostHarnessAvailabilityState(hostId);
+    beginHarnessAvailabilityRefresh(hostId, agent);
     let status: RendererAgentAvailability = "error";
     let nextError: CodexhostError | undefined;
     let webUiAvailable = false;
@@ -2327,6 +2433,7 @@ export function installRendererBindingProbe(
       state.webUi = { ...state.webUi, [agent]: webUiAvailable };
       publishConnectionStatus();
     }
+    endHarnessAvailabilityRefresh(state, hostId, client, agent);
     // Something else (a Harness switch, a newer load) already replaced the loading view.
     if (mounted.modelView !== loadingView || !isMountedComposer(mounted.composer)) return;
     // Not ready: the load settles the Composer back on a pressable error.
@@ -3080,6 +3187,213 @@ export function installRendererBindingProbe(
     return currentHarnessDirectoryError(hostId) instanceof RendererMethodUnavailableError;
   }
 
+  /**
+   * Inspect one Harness's availability and publish the answer while it is still current.
+   * Refresh observations are tracked so a cached reread can neither overtake nor replace them.
+   */
+  async function observeHarnessAvailability(
+    state: HostHarnessAvailabilityState,
+    hostId: string,
+    client: RendererModelClient,
+    agent: string,
+    observation: HarnessAvailabilityObservation,
+  ): Promise<void> {
+    if (!observation.refresh) {
+      return inspectAndPublishHarnessAvailability(state, hostId, client, agent, observation);
+    }
+    beginHarnessAvailabilityRefresh(hostId, agent);
+    try {
+      await inspectAndPublishHarnessAvailability(state, hostId, client, agent, observation);
+    } finally {
+      endHarnessAvailabilityRefresh(state, hostId, client, agent);
+    }
+  }
+
+  function beginHarnessAvailabilityRefresh(hostId: string, agent: string): void {
+    const key = `${hostId}\u0000${agent}`;
+    const refreshes = harnessAvailabilityRefreshes.get(key) ?? {
+      inFlight: 0,
+      started: 0,
+      rereadPending: false,
+    };
+    refreshes.inFlight += 1;
+    refreshes.started += 1;
+    harnessAvailabilityRefreshes.set(key, refreshes);
+  }
+
+  /** A change reported while the refresh ran may postdate it, so reread once it has published. */
+  function endHarnessAvailabilityRefresh(
+    state: HostHarnessAvailabilityState,
+    hostId: string,
+    client: RendererModelClient,
+    agent: string,
+  ): void {
+    const refreshes = harnessAvailabilityRefreshes.get(`${hostId}\u0000${agent}`);
+    if (!refreshes) return;
+    refreshes.inFlight -= 1;
+    if (refreshes.inFlight > 0 || !refreshes.rereadPending) return;
+    refreshes.rereadPending = false;
+    rereadChangedHarnessAvailability(state, hostId, client, agent);
+  }
+
+  async function inspectAndPublishHarnessAvailability(
+    state: HostHarnessAvailabilityState,
+    hostId: string,
+    client: RendererModelClient,
+    agent: string,
+    observation: HarnessAvailabilityObservation,
+  ): Promise<void> {
+    const { refresh, forcedRefresh, credentialAccess } = observation;
+    const before = state.availability[agent];
+    const recheckKey = `${hostId}\u0000${agent}`;
+    const recheck = harnessAvailabilityRechecks.get(recheckKey);
+    let status: RendererAgentAvailability = "error";
+    let nextError: CodexhostError | undefined;
+    let webUiAvailable = false;
+    try {
+      // Bulk discovery must not occupy the native interactive slots needed
+      // to identify the visible Thread and load its selected configuration.
+      // Availability only: the selected Harness loads its catalog through full inspection.
+      const inspection = await client.inspectHarness(
+        {
+          harnessId: harnessIdSchema.parse(agent),
+          refresh,
+          purpose: "availability",
+          ...(credentialAccess ? { credentialAccess } : {}),
+        },
+        { priority: "background" },
+      );
+      status = inspection.status === "ready" ? "ready" : inspection.status;
+      webUiAvailable =
+        hostId === "local" && inspection.status === "ready" && inspection.webUi?.open === true;
+      if (inspection.status !== "ready") {
+        const error = inspection.error;
+        nextError = {
+          code: error.code,
+          message: error.message,
+          retryable: error.retryable,
+          ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}),
+          ...(error.stage ? { stage: error.stage } : {}),
+          ...(error.durationMs !== undefined ? { durationMs: error.durationMs } : {}),
+          ...(error.stderrTail ? { stderrTail: error.stderrTail } : {}),
+        };
+      }
+    } catch (error) {
+      status = "error";
+      nextError = {
+        code: error instanceof RendererMethodUnavailableError ? "unavailable" : "internalError",
+        message: error instanceof Error ? error.message : String(error),
+        retryable: !(error instanceof RendererMethodUnavailableError),
+        stage: "request",
+      };
+    }
+    if (!observation.isCurrent() || disposed || modelClientForHost(hostId) !== client) return;
+    // A targeted recheck started after this observation owns the newer answer.
+    if (harnessAvailabilityRechecks.get(recheckKey) !== recheck) return;
+    const previousStatus = state.availability[agent];
+    // A passive observation can finish after an interactive inspection authorized this Harness.
+    if (
+      before !== "ready" &&
+      previousStatus === "ready" &&
+      nextError?.code === "credentialAccessRequired"
+    )
+      return;
+    state.errors[agent] = nextError;
+    state.availability = { ...state.availability, [agent]: status };
+    state.webUi = { ...state.webUi, [agent]: webUiAvailable };
+    for (const mounted of mountedByComposer.values()) {
+      if (mounted.hostId !== hostId) continue;
+      const composerState = controller.get(mounted.composer);
+      const pendingCatalog = catalogRequests.get(mounted);
+      const loadingCurrentCatalog =
+        pendingCatalog?.client === client &&
+        pendingCatalog.hostId === hostId &&
+        pendingCatalog.agent === agent &&
+        isCurrentModelRequest(mounted, pendingCatalog.generation);
+      if (
+        composerState.agent === agent &&
+        (status !== "ready" || !loadingCurrentCatalog || forcedRefresh) &&
+        shouldReloadExternalCatalogAfterAvailabilityRefresh(
+          previousStatus,
+          status,
+          isExternalConfigurationStable(mounted.modelView, mounted.permissionModeView),
+          forcedRefresh,
+        )
+      ) {
+        // A forced refresh must reach the Adapter for the catalog too, not only availability.
+        void loadExternalCatalog(mounted, undefined, forcedRefresh);
+      }
+      renderMounted(mounted);
+    }
+    publishConnectionStatus();
+  }
+
+  /**
+   * The Host's background revalidation replaced this Harness's cached availability.
+   * Settled states (ready, notInstalled) are never polled, so reread the new entry.
+   */
+  function rereadChangedHarnessAvailability(
+    state: HostHarnessAvailabilityState,
+    hostId: string,
+    client: RendererModelClient,
+    agent: string,
+  ): void {
+    if (disposed || state.directoryClient !== client || !(agent in state.availability)) return;
+    const recheckKey = `${hostId}\u0000${agent}`;
+    const refreshes = harnessAvailabilityRefreshes.get(recheckKey);
+    // A refresh in flight owns the fresher answer; the change may still postdate it.
+    if (refreshes && refreshes.inFlight > 0) {
+      refreshes.rereadPending = true;
+      return;
+    }
+    // Supersede passive observations that may have read the entry before the Host replaced it.
+    harnessAvailabilityRechecks.set(
+      recheckKey,
+      (harnessAvailabilityRechecks.get(recheckKey) ?? 0) + 1,
+    );
+    // A refresh started after this reread reaches the Adapter, so its answer is newer.
+    const refreshesStarted = refreshes?.started ?? 0;
+    const isCurrent = () =>
+      state.directoryClient === client &&
+      (harnessAvailabilityRefreshes.get(recheckKey)?.started ?? 0) === refreshesStarted;
+    void inspectAndPublishHarnessAvailability(state, hostId, client, agent, {
+      refresh: false,
+      forcedRefresh: false,
+      isCurrent,
+    }).then(() => {
+      // A Host request in flight schedules retries itself when it settles.
+      if (disposed || !isCurrent() || state.request) return;
+      if (retryableHarnessAvailabilityAgents(state.availability, state.errors).length === 0) {
+        resetHarnessAvailabilityRetry(hostId);
+      } else {
+        scheduleHarnessAvailabilityRetry(hostId);
+      }
+    });
+  }
+
+  function refreshCodexForHost(hostId: string, refresh = false): Promise<void> {
+    if (hostId === "durable") return Promise.resolve();
+    const state = hostHarnessAvailabilityState(hostId);
+    const client = modelClientForHost(hostId);
+    if (!client?.inspectCodexStatus) return Promise.resolve();
+    if (state.codexRequest && !refresh) return state.codexRequest;
+    if (refresh || !state.codex) {
+      state.codex = checkingCodexSnapshot(state.codex);
+      publishConnectionStatus();
+    }
+    const promise = inspectCodexConnection(client, refresh)
+      .then((snapshot) => {
+        if (disposed || modelClientForHost(hostId) !== client) return;
+        if (snapshot) state.codex = snapshot;
+      })
+      .finally(() => {
+        if (state.codexRequest === promise) state.codexRequest = null;
+        if (!disposed) publishConnectionStatus();
+      });
+    state.codexRequest = promise;
+    return promise;
+  }
+
   function refreshHarnessAvailabilityForHost(
     hostId: string,
     refresh = false,
@@ -3099,6 +3413,8 @@ export function installRendererBindingProbe(
     if (!client) {
       const wasUnsupported = state.directoryError instanceof RendererMethodUnavailableError;
       state.directoryClient = null;
+      state.unsubscribeInspectionChanged?.();
+      state.unsubscribeInspectionChanged = null;
       if (wasUnsupported) {
         state.directoryError = new Error(`Renderer connection is unavailable for Host ${hostId}`);
       }
@@ -3141,10 +3457,17 @@ export function installRendererBindingProbe(
     }
     if (state.directoryClient !== client) {
       state.plugins = null;
+      state.codex = null;
+      state.codexRequest = null;
       state.availability = {};
       state.errors = {};
       state.webUi = {};
       state.directoryClient = client;
+      state.unsubscribeInspectionChanged?.();
+      state.unsubscribeInspectionChanged =
+        client.subscribeHarnessInspectionChanged?.((agent) =>
+          rereadChangedHarnessAvailability(state, hostId, client, agent),
+        ) ?? null;
       if (state.directoryError) {
         delete state.directoryError;
         publishConnectionStatus();
@@ -3152,6 +3475,7 @@ export function installRendererBindingProbe(
     }
     const generation = ++state.requestGeneration;
     const promise = (async () => {
+      const codexTask = refreshCodexForHost(hostId, refresh || force);
       if (!state.plugins || force) {
         try {
           if (!client.listHarnessPlugins)
@@ -3209,106 +3533,24 @@ export function installRendererBindingProbe(
             scheduleHarnessAvailabilityRetry(hostId);
           }
           publishConnectionStatus();
+          await codexTask;
           return;
         }
       }
       const agentsToInspect = force
         ? state.plugins.map(({ id }) => id)
         : passiveHarnessAvailabilityAgents(state.availability, state.errors);
-      await Promise.all(
-        agentsToInspect.map(async (agent) => {
-          const before = state.availability[agent];
-          const recheckKey = `${hostId}\u0000${agent}`;
-          const recheck = harnessAvailabilityRechecks.get(recheckKey);
-          let status: RendererAgentAvailability = "error";
-          let nextError: CodexhostError | undefined;
-          let webUiAvailable = false;
-          try {
-            // Bulk discovery must not occupy the native interactive slots needed
-            // to identify the visible Thread and load its selected configuration.
-            // Availability only: the selected Harness loads its catalog through full inspection.
-            const inspection = await client.inspectHarness(
-              {
-                harnessId: harnessIdSchema.parse(agent),
-                refresh,
-                purpose: "availability",
-                ...(credentialAccess ? { credentialAccess } : {}),
-              },
-              { priority: "background" },
-            );
-            status = inspection.status === "ready" ? "ready" : inspection.status;
-            webUiAvailable =
-              hostId === "local" &&
-              inspection.status === "ready" &&
-              inspection.webUi?.open === true;
-            if (inspection.status !== "ready") {
-              const error = inspection.error;
-              nextError = {
-                code: error.code,
-                message: error.message,
-                retryable: error.retryable,
-                ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}),
-                ...(error.stage ? { stage: error.stage } : {}),
-                ...(error.durationMs !== undefined ? { durationMs: error.durationMs } : {}),
-                ...(error.stderrTail ? { stderrTail: error.stderrTail } : {}),
-              };
-            }
-          } catch (error) {
-            status = "error";
-            nextError = {
-              code:
-                error instanceof RendererMethodUnavailableError ? "unavailable" : "internalError",
-              message: error instanceof Error ? error.message : String(error),
-              retryable: !(error instanceof RendererMethodUnavailableError),
-              stage: "request",
-            };
-          }
-          if (
-            generation !== state.requestGeneration ||
-            disposed ||
-            modelClientForHost(hostId) !== client
-          )
-            return;
-          // A targeted recheck started after this observation owns the newer answer.
-          if (harnessAvailabilityRechecks.get(recheckKey) !== recheck) return;
-          const previousStatus = state.availability[agent];
-          // A passive observation can finish after an interactive inspection authorized this Harness.
-          if (
-            before !== "ready" &&
-            previousStatus === "ready" &&
-            nextError?.code === "credentialAccessRequired"
-          )
-            return;
-          state.errors[agent] = nextError;
-          state.availability = { ...state.availability, [agent]: status };
-          state.webUi = { ...state.webUi, [agent]: webUiAvailable };
-          for (const mounted of mountedByComposer.values()) {
-            if (mounted.hostId !== hostId) continue;
-            const composerState = controller.get(mounted.composer);
-            const pendingCatalog = catalogRequests.get(mounted);
-            const loadingCurrentCatalog =
-              pendingCatalog?.client === client &&
-              pendingCatalog.hostId === hostId &&
-              pendingCatalog.agent === agent &&
-              isCurrentModelRequest(mounted, pendingCatalog.generation);
-            if (
-              composerState.agent === agent &&
-              (status !== "ready" || !loadingCurrentCatalog || (refresh && force)) &&
-              shouldReloadExternalCatalogAfterAvailabilityRefresh(
-                previousStatus,
-                status,
-                isExternalConfigurationStable(mounted.modelView, mounted.permissionModeView),
-                refresh && force,
-              )
-            ) {
-              // A forced refresh must reach the Adapter for the catalog too, not only availability.
-              void loadExternalCatalog(mounted, undefined, refresh && force);
-            }
-            renderMounted(mounted);
-          }
-          publishConnectionStatus();
-        }),
-      );
+      await Promise.all([
+        codexTask,
+        ...agentsToInspect.map((agent) =>
+          observeHarnessAvailability(state, hostId, client, agent, {
+            refresh,
+            forcedRefresh: refresh && force,
+            ...(credentialAccess ? { credentialAccess } : {}),
+            isCurrent: () => generation === state.requestGeneration,
+          }),
+        ),
+      ]);
       if (generation !== state.requestGeneration || disposed) return;
       if (retryableHarnessAvailabilityAgents(state.availability, state.errors).length === 0) {
         resetHarnessAvailabilityRetry(hostId);
@@ -3510,6 +3752,7 @@ export function installRendererBindingProbe(
             ...(directoryError instanceof RendererMethodUnavailableError
               ? { directoryUnsupported: true as const }
               : {}),
+            ...(state.codex ? { codex: state.codex } : {}),
             agents: (state.plugins ?? EMPTY_PLUGINS).map((plugin) => ({
               agent: plugin.id,
               plugin: pluginForHost(hostId, plugin.id) ?? plugin,
@@ -3549,6 +3792,22 @@ export function installRendererBindingProbe(
         action,
         ...(confirmedVersion === undefined ? {} : { confirmedVersion }),
       });
+    },
+    async refreshCodex(hostId) {
+      await refreshCodexForHost(hostId, true);
+    },
+    async codexInstallation(hostId, action, confirmedVersion) {
+      const client = isHarnessDirectoryUnsupported(hostId) ? null : modelClientForHost(hostId);
+      if (!client?.codexInstallation)
+        throw new Error("Codex version management is unavailable on this Host");
+      const result = await client.codexInstallation({
+        action,
+        ...(confirmedVersion === undefined ? {} : { confirmedVersion }),
+      });
+      const state = hostHarnessAvailabilityState(hostId);
+      state.codex = codexSnapshotFromStatus(result.status);
+      publishConnectionStatus();
+      return result;
     },
     async getLaunchSettings(hostId, agent) {
       const client = hostId === "local" ? modelClientForHost(hostId) : null;
@@ -4071,6 +4330,7 @@ export function installRendererBindingProbe(
     scheduleScan(relevant.some(mutationMayChangeComposerTarget));
   });
   const onHostRouteChange = (): void => {
+    desktopSurfaces?.syncLocalHostClient();
     // Reapply each draft's selection after its native connection changes.
     // Do this before rebinding Hosts: an old local draft is not a remote choice.
     for (const mounted of mountedByComposer.values()) {
@@ -4110,6 +4370,7 @@ export function installRendererBindingProbe(
     }
   };
   const onAdapterStatus = () => {
+    desktopSurfaces?.syncLocalHostClient();
     publishConnectionStatus();
     if (shouldRefreshCodexAccountsForAdapterState(adapterStatus.state)) {
       reconcileHarnessAvailabilityHost();
@@ -4215,16 +4476,42 @@ export function installRendererBindingProbe(
   window.addEventListener("codexhost:draft-workspace", onDraftWorkspace);
   window.addEventListener("codexhost:renderer-adapter-status", onAdapterStatus);
   window.addEventListener("focus", onWindowFocus);
+  const mentionHostIdForEditor = (editor: HTMLElement): string | null => {
+    const composer = composerForElement(editor);
+    const mounted = composer ? mountedByComposer.get(composer) : undefined;
+    if (mounted && threadIdFromComposerModelTarget(mounted.modelTarget)) {
+      return mounted.hostId;
+    }
+    return activeModelHostId(composer ?? undefined);
+  };
   delegationMention = installRendererDelegationMention(document, {
     readSkills: (editor) => skillLibrary.read(editor),
     onClose: () => skillLibrary.close(),
     onOpen: (editor) => {
       skillLibrary.open(editor);
+      if (mentionHostIdForEditor(editor) === "local") void refreshPickerRoles();
       const composer = composerForElement(editor);
       const mounted = composer ? mountedByComposer.get(composer) : undefined;
       if (mounted && controller.get(mounted.composer).agent !== "codex") {
         void refreshCommands(mounted, { keepCurrent: true });
       }
+    },
+    readRoles: (editor) => {
+      if (editor && mentionHostIdForEditor(editor) !== "local") return [];
+      if (cachedPickerRoles.length === 0) return [];
+      return cachedPickerRoles.map((role) => {
+        const plugin = pluginForHost("local", role.harnessId);
+        const avatarUrl = resolveDesktopRoleAvatar(role.avatar);
+        return {
+          slug: role.slug,
+          name: role.name,
+          description: role.description ?? "",
+          harnessId: role.harnessId,
+          harnessLabel: rendererAgentLabel(role.harnessId, plugin),
+          avatar: role.avatar,
+          ...(avatarUrl ? { avatarUrl } : {}),
+        };
+      });
     },
     readTargets: (editor) => {
       const composer = composerForElement(editor);
@@ -4282,6 +4569,7 @@ export function installRendererBindingProbe(
       };
     },
   });
+  delegationMention.syncStyles();
 
   const connectedComposers = (): MountedComposer[] =>
     [...mountedByComposer.values()].filter(
@@ -4484,6 +4772,7 @@ export function installRendererBindingProbe(
         state.requestGeneration += 1;
         state.request = null;
         state.codexAccounts?.dispose();
+        state.unsubscribeInspectionChanged?.();
         if (state.retryTimer !== null) window.clearTimeout(state.retryTimer);
       }
       harnessAvailabilityByHost.clear();
@@ -4527,6 +4816,8 @@ export function installRendererBindingProbe(
       widgets.dispose();
       unbindDesktopExtensions();
       pendingDefaultPreferences.clear();
+      customRoleAvatarUrls.clear();
+      customRoleAvatarInFlight.clear();
       window.removeEventListener(HARNESS_PREFERENCES_UPDATED_EVENT, onPreferencesChanged);
       questions?.dispose();
       usageNotificationDispose();
@@ -4543,7 +4834,6 @@ export function installRendererBindingProbe(
       skillLibrary.dispose();
       disposeSkillReferences();
       stopSidebarClosures();
-      stopSidebarProjectPagination();
       sidebarAgentIcons.dispose();
       sidebarThreadState.dispose();
       nativeScheduleControls.dispose();
@@ -4560,6 +4850,7 @@ export function installRendererBindingProbe(
       for (const state of harnessAvailabilityByHost.values()) {
         state.requestGeneration += 1;
         state.codexAccounts?.dispose();
+        state.unsubscribeInspectionChanged?.();
         if (state.retryTimer !== null) window.clearTimeout(state.retryTimer);
       }
       harnessAvailabilityByHost.clear();

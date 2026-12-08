@@ -36,6 +36,8 @@ export interface MenuItem {
   id: string;
   label: ReactNode;
   disabled?: boolean;
+  /** Optional ARIA role for checkable menu items; defaults to `'menuitem'`. */
+  role?: "menuitem" | "menuitemcheckbox" | "menuitemradio" | undefined;
   /** Effective binding supplied by the command owner; omitted for unbound actions. */
   shortcut?: { keys: readonly string[]; aria?: string | undefined };
   /** Leading icon (figma .Menu_cell gap 8). */
@@ -148,6 +150,15 @@ function isSeparator(entry: MenuEntry): entry is MenuSeparator {
 
 function isLabel(entry: MenuEntry): entry is MenuLabel {
   return "type" in entry && entry.type === "label";
+}
+
+const MENU_ITEM_SELECTOR =
+  'button[role="menuitem"], button[role="menuitemcheckbox"], button[role="menuitemradio"]';
+const ENABLED_MENU_ITEM_SELECTOR =
+  'button[role="menuitem"]:not(:disabled), button[role="menuitemcheckbox"]:not(:disabled), button[role="menuitemradio"]:not(:disabled)';
+
+function isMenuItemRole(role: string | null): boolean {
+  return role === "menuitem" || role === "menuitemcheckbox" || role === "menuitemradio";
 }
 
 /** Unplaced portal list: hidden but laid out at a fixed origin so offsetWidth/offsetHeight are real. */
@@ -350,19 +361,25 @@ export function Menu({
 
       let x: number;
       let y: number;
+      const topMargin = overlayTopMargin(MARGIN);
       if (side === "right") {
         x = r.right + 4;
         y = r.top;
-      } else if (align === "start") {
-        x = r.left;
-        y = side === "bottom" ? r.bottom + 4 : r.top - lh - 4;
       } else {
-        x = r.right - lw;
-        y = side === "bottom" ? r.bottom + 4 : r.top - lh - 4;
+        x = align === "start" ? r.left : r.right - lw;
+        if (side === "bottom") {
+          const fitsBelow = lh <= 0 || r.bottom + 4 + lh <= vh - MARGIN;
+          const fitsAbove = lh > 0 && r.top - 4 - lh >= topMargin;
+          y = !fitsBelow && fitsAbove ? r.top - lh - 4 : r.bottom + 4;
+        } else {
+          const fitsAbove = lh <= 0 || r.top - 4 - lh >= topMargin;
+          const fitsBelow = lh > 0 && r.bottom + 4 + lh <= vh - MARGIN;
+          y = !fitsAbove && fitsBelow ? r.bottom + 4 : r.top - lh - 4;
+        }
       }
 
       if (lw > 0) x = Math.min(Math.max(x, MARGIN), vw - lw - MARGIN);
-      if (lh > 0) y = Math.min(Math.max(y, overlayTopMargin(MARGIN)), vh - lh - MARGIN);
+      if (lh > 0) y = Math.min(Math.max(y, topMargin), vh - lh - MARGIN);
 
       setFixedPos((current) =>
         current?.left === x && current.top === y ? current : { left: x, top: y },
@@ -418,9 +435,7 @@ export function Menu({
 
   useEffect(() => {
     if (!open || !autoFocus || !positioned || hasSearch) return;
-    const first = listRef.current?.querySelector<HTMLButtonElement>(
-      'button[role="menuitem"]:not(:disabled)',
-    );
+    const first = listRef.current?.querySelector<HTMLButtonElement>(ENABLED_MENU_ITEM_SELECTOR);
     walkIndex.current = first === undefined || first === null ? null : 0;
     if (first != null) focusWithoutRing(first);
   }, [open, autoFocus, positioned, hasSearch]);
@@ -463,7 +478,7 @@ export function Menu({
         e.preventDefault();
         if (!e.repeat) {
           viewportRef.current
-            ?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')
+            ?.querySelector<HTMLButtonElement>(ENABLED_MENU_ITEM_SELECTOR)
             ?.click();
         }
         return;
@@ -496,7 +511,7 @@ export function Menu({
         // button inside an error strip) and a list with no enabled row keep the
         // browser's traversal instead of being swallowed.
         if (insideList && !inSearch && !onClearSearch) {
-          if (focused instanceof Element && focused.getAttribute("role") === "menuitem") {
+          if (focused instanceof Element && isMenuItemRole(focused.getAttribute("role"))) {
             e.preventDefault();
             selectingWithTab.current = true;
             try {
@@ -507,7 +522,7 @@ export function Menu({
           }
           return;
         }
-        const row = list.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)');
+        const row = list.querySelector<HTMLButtonElement>(ENABLED_MENU_ITEM_SELECTOR);
         if (row === null) {
           if (inSearch || onClearSearch) {
             e.preventDefault();
@@ -533,7 +548,7 @@ export function Menu({
       const list = listRef.current;
       if (list === null || !anchored) return;
       const buttons = Array.from(
-        list.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'),
+        list.querySelectorAll<HTMLButtonElement>(ENABLED_MENU_ITEM_SELECTOR),
       );
       if (buttons.length === 0) return;
       const index = buttons.indexOf(focused as HTMLButtonElement);
@@ -610,6 +625,8 @@ export function Menu({
     const hasSub = entry.submenu !== undefined && entry.submenu.length > 0;
     const subOpen = hasSub && openSubmenuId === entry.id;
     const selected = entry.id === selectedId || selectedIds?.includes(entry.id) === true;
+    const role = entry.role ?? "menuitem";
+    const checkable = role === "menuitemcheckbox" || role === "menuitemradio";
     return (
       <div
         key={entry.id}
@@ -627,13 +644,14 @@ export function Menu({
       >
         <button
           type="button"
-          role="menuitem"
+          role={role}
           className={clsx(
             css.item,
             selected && (selection === "fill" ? css.selectedFill : css.selected),
             entry.danger === true && css.danger,
           )}
           disabled={entry.disabled}
+          aria-checked={checkable ? selected : undefined}
           aria-keyshortcuts={entry.shortcut?.aria}
           aria-haspopup={hasSub ? "menu" : undefined}
           aria-expanded={hasSub ? subOpen : undefined}
@@ -701,7 +719,7 @@ export function Menu({
   // focus, data row or component row — closes the open card. A parent opens
   // its card in its own handlers; rows inside the card are not top-level rows.
   const collapseSubmenuFrom = (e: SyntheticEvent<HTMLDivElement>): void => {
-    const row = e.target instanceof Element ? e.target.closest('button[role="menuitem"]') : null;
+    const row = e.target instanceof Element ? e.target.closest(MENU_ITEM_SELECTOR) : null;
     if (row === null || row.getAttribute("aria-haspopup") === "menu") return;
     const menuContainer = hasSearch ? searchRowsRef.current : e.currentTarget;
     if (row.closest('[role="menu"]') !== menuContainer) return;
@@ -758,8 +776,7 @@ export function Menu({
       // own handler ran; a submenu parent only opened its card.
       onClick={(e) => {
         e.stopPropagation();
-        const row =
-          e.target instanceof Element ? e.target.closest('button[role="menuitem"]') : null;
+        const row = e.target instanceof Element ? e.target.closest(MENU_ITEM_SELECTOR) : null;
         if (row !== null && row.getAttribute("aria-haspopup") !== "menu") refocusAfterSelection();
       }}
       onMouseOver={collapseSubmenuFrom}

@@ -264,6 +264,8 @@ Devin: ◐는 조건부 지원 또는 네이티브 검증 대기를 뜻합니다
 
 ## Agent끼리 작업 나누기
 
+[그룹 채팅](../architecture/multi-harness-group-chat.md)에서 Agent와 커스텀 역할이 메모리를 공유하고 `@멘션`으로 작업을 넘길 수 있습니다. [Cross-Harness Handoff](../architecture/cross-harness-handoff.md)로 선택한 대화 맥락을 다른 Agent에 전달할 수 있습니다. [Remote Peers](../product/multi-remote-peers.md)로 Host를 연결하면 다른 머신에 작업을 위임하고 시작한 세션에서 결과를 받을 수 있습니다.
+
 채팅 입력창에 `#`을 입력하고 Agent를 선택해 독립적인 작업을 맡기세요:
 
 > `claude-code`에게 이 변경 사항을 독립적으로 검토하고 호환성 위험을 지적하도록 요청하세요.

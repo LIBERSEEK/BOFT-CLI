@@ -16,16 +16,22 @@ import {
   $isRangeSelection,
   $isTextNode,
 } from "lexical";
+import {
+  fenceForCodeBody,
+  fencedCodeClose,
+  fencedCodeOpen,
+} from "@deepseek-ai/dsh-client-ui-primitives";
 import type { Occurrence } from "../../contract/draft-editor.ts";
 import { $isReferenceChipNode } from "./chip-node.tsx";
+import { $findEnclosingCodeBlock, $isCodeBlockNode } from "./code-block.ts";
 
 /** The detect-projection stand-in for one chip (object replacement character). */
 export const ATOMIC_CHAR = "￼";
 
-/** One leaf (or gap) of the composer document in projection coordinates. */
+/** One leaf (or gap/fence) of the composer document in projection coordinates. */
 export interface ComposerSegment {
-  /** text/linebreak carry a node; chip is atomic; gap is the newline between block elements. */
-  readonly kind: "text" | "chip" | "linebreak" | "gap";
+  /** text/linebreak carry a node; chip is atomic; gap is the newline between block elements; fence wraps a code block in clipboardText only. */
+  readonly kind: "text" | "chip" | "linebreak" | "gap" | "fence";
   /** The backing node; null only for gap. */
   readonly node: LexicalNode | null;
   readonly detectStart: number;
@@ -109,6 +115,18 @@ export function $composerLayout(): ComposerLayout {
     bounds.set(element.getKey(), { start, end: detect.length });
   };
 
+  const pushFence = (piece: string): void => {
+    segments.push({
+      kind: "fence",
+      node: null,
+      detectStart: detect.length,
+      detectLength: 0,
+      clipboardStart: clipboard.length,
+      clipboardLength: piece.length,
+    });
+    clipboard += piece;
+  };
+
   const root = $getRoot();
   const blocks = root.getChildren();
   children.set(
@@ -131,7 +149,15 @@ export function $composerLayout(): ComposerLayout {
       detect += "\n";
       clipboard += "\n";
     }
-    if ($isElementNode(block)) walkElement(block);
+    if ($isCodeBlockNode(block)) {
+      const body = block.getTextContent();
+      const fence = fenceForCodeBody(body);
+      pushFence(fencedCodeOpen(block.getLanguage(), fence));
+      walkElement(block);
+      pushFence(fencedCodeClose(body, fence));
+    } else if ($isElementNode(block)) {
+      walkElement(block);
+    }
   });
   bounds.set(root.getKey(), { start: rootStart, end: detect.length });
 
@@ -163,7 +189,9 @@ export function detectOffsetOfClipboardOffset(
     const end = segment.clipboardStart + segment.clipboardLength;
     if (clipboardOffset > end) continue;
     if (clipboardOffset === end) return segment.detectStart + segment.detectLength;
-    if (segment.kind === "chip") return segment.detectStart + segment.detectLength;
+    if (segment.kind === "chip" || segment.kind === "fence") {
+      return segment.detectStart + segment.detectLength;
+    }
     return segment.detectStart + (clipboardOffset - segment.clipboardStart);
   }
   return layout.detectLength;
@@ -181,6 +209,8 @@ export interface EditorProjection {
   readonly selection: { readonly start: number; readonly end: number } | null;
   /** Collapsed caret in detect coordinates; null while the selection is absent or ranged. */
   readonly caret: number | null;
+  /** Whether the collapsed caret sits inside a fenced CodeBlockNode. */
+  readonly caretInCodeBlock: boolean;
 }
 
 /**
@@ -234,11 +264,15 @@ export function $projectComposer(idOf: (key: NodeKey) => number): EditorProjecti
   }
   const selection = $getSelection();
   let range: { start: number; end: number } | null = null;
+  let caretInCodeBlock = false;
   if ($isRangeSelection(selection)) {
     const anchor = $detectOffsetOfPoint(layout, selection.anchor);
     const focus = $detectOffsetOfPoint(layout, selection.focus);
     if (anchor !== null && focus !== null) {
       range = { start: Math.min(anchor, focus), end: Math.max(anchor, focus) };
+      if (range.start === range.end) {
+        caretInCodeBlock = $findEnclosingCodeBlock(selection.focus.getNode()) !== null;
+      }
     }
   }
   return {
@@ -247,5 +281,6 @@ export function $projectComposer(idOf: (key: NodeKey) => number): EditorProjecti
     occurrences,
     selection: range,
     caret: range !== null && range.start === range.end ? range.start : null,
+    caretInCodeBlock,
   };
 }

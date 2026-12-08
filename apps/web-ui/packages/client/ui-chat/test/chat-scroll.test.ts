@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatNavigation } from "../src/client/chat/use-chat-navigation.ts";
 import {
@@ -7,9 +9,16 @@ import {
   type ChatReadingState,
   type ReadingSample,
 } from "../src/client/chat/use-chat-reading.ts";
+import {
+  OWN_INPUT_FOLLOW_THRESHOLD_PX,
+  useChatScroll,
+  type ChatScrollInput,
+} from "../src/client/chat/use-chat-scroll.ts";
 import { ChatViewport } from "../src/client/chat/use-chat-viewport.ts";
 import { ScrollFollow } from "../src/client/chat/use-scroll-follow.ts";
 import type { ChatScrollPosition } from "../src/client/contract/slots.ts";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 interface MockScrollerDom {
   readonly scroller: HTMLDivElement;
@@ -743,6 +752,727 @@ describe("chat scroll paging anchor, wheel intent, and reading sample latching",
       reading.dispose();
       navigation.dispose();
       viewport.detach();
+    }
+  });
+
+  it("never misclassifies a tail-bounded mid-history restore as followingTail and reuses cached viewport width on same-scroller reattach", () => {
+    const viewport = new ChatViewport();
+    viewport.attach(dom.list, dom.column);
+    const saved: ChatScrollPosition = { anchorKey: "node-4", anchorTop: 10, scrollTop: 890 };
+    const save = vi.fn();
+    let latestState: ChatReadingState = {
+      initialized: false,
+      followingTail: false,
+      activeTurn: null,
+    };
+    const reading = new ChatReading(
+      viewport,
+      { read: () => saved, save },
+      latestState,
+      (next) => {
+        latestState = next;
+      },
+      new ScrollFollow(false, 25),
+      true,
+    );
+    try {
+      // Simulate partial mid-history DOM whose temporary floor is right next to the restored anchor.
+      dom.setScrollHeight(1490); // floor = 890
+      reading.restore();
+      expect(latestState.followingTail).toBe(false);
+      expect(save).not.toHaveBeenCalledWith(null);
+
+      // Scrolling to the temporary floor while tailBounded stays true must not snap to followTail.
+      dom.setScrollTop(890);
+      reading.onScroll({
+        metrics: { top: 890, floor: 890, height: 600 },
+        movedByReader: true,
+        towardStart: false,
+      });
+      expect(latestState.followingTail).toBe(false);
+      expect(save).not.toHaveBeenCalledWith(null);
+
+      // Once tail hydration reaches the live end, reaching the real floor resumes followTail.
+      reading.setTailBounded(false);
+      reading.onScroll({
+        metrics: { top: 890, floor: 890, height: 600 },
+        movedByReader: true,
+        towardStart: false,
+      });
+      expect(latestState.followingTail).toBe(true);
+      expect(save).toHaveBeenCalledWith(null);
+
+      // Clamped mid-history restore while tailBounded must preserve the saved position and flag retry.
+      const deepSaved: ChatScrollPosition = {
+        anchorKey: "node-0",
+        anchorTop: -1000,
+        scrollTop: 1000,
+      };
+      let storedPosition: ChatScrollPosition | null = deepSaved;
+      const clampedSave = vi.fn((pos: ChatScrollPosition | null) => {
+        storedPosition = pos;
+      });
+      const clampedReading = new ChatReading(
+        viewport,
+        { read: () => storedPosition, save: clampedSave },
+        { initialized: false, followingTail: false, activeTurn: null },
+        () => {},
+        new ScrollFollow(false, 25),
+        true,
+      );
+      try {
+        dom.setScrollTop(0);
+        dom.setScrollHeight(1500); // floor = 900 < target 1000
+        clampedReading.restore();
+        expect(clampedReading.needsBoundedRestore).toBe(true);
+        expect(dom.getScrollTop()).toBe(900);
+        expect(clampedSave).not.toHaveBeenCalled();
+        expect(storedPosition).toEqual(deepSaved);
+
+        // Once lower batches grow the floor past target 1100 (row-0 top=100, anchorTop=-1000), retry lands accurately and commits.
+        dom.setScrollHeight(2000); // floor = 1400 >= 1100
+        clampedReading.restore();
+        expect(clampedReading.needsBoundedRestore).toBe(false);
+        expect(dom.getScrollTop()).toBe(1100);
+        expect(clampedSave).toHaveBeenCalledWith(
+          expect.objectContaining({ anchorKey: "node-0", anchorTop: -1000, scrollTop: 1100 }),
+        );
+      } finally {
+        clampedReading.dispose();
+      }
+
+      // Missing/hidden semantic anchor while hydrating must NOT apply full-layout scrollTop onto
+      // the sliced DOM; instead it preserves saved position, flags "all" release, and restores once full.
+      const hiddenSaved: ChatScrollPosition = {
+        anchorKey: "hidden-group-member",
+        anchorTop: 12,
+        scrollTop: 1200,
+      };
+      let hiddenStored: ChatScrollPosition | null = hiddenSaved;
+      const hiddenSave = vi.fn((pos: ChatScrollPosition | null) => {
+        hiddenStored = pos;
+      });
+      const hiddenReading = new ChatReading(
+        viewport,
+        { read: () => hiddenStored, save: hiddenSave },
+        { initialized: false, followingTail: false, activeTurn: null },
+        () => {},
+        new ScrollFollow(false, 25),
+        true,
+        true,
+      );
+      try {
+        dom.setScrollTop(0);
+        dom.setScrollHeight(1500);
+        hiddenReading.restore();
+        expect(hiddenReading.pendingRestoreMode).toBe("all");
+        expect(dom.getScrollTop()).toBe(0);
+        expect(hiddenSave).not.toHaveBeenCalled();
+        expect(hiddenStored).toEqual(hiddenSaved);
+
+        // Once the full transcript is mounted, retry applies the raw scrollTop on the full layout.
+        hiddenReading.setHydrationState(false, false);
+        dom.setScrollHeight(2000);
+        hiddenReading.restore();
+        expect(hiddenReading.pendingRestoreMode).toBeNull();
+        expect(dom.getScrollTop()).toBe(1200);
+      } finally {
+        hiddenReading.dispose();
+      }
+
+      // Without ResizeObserver, reattaching a resized list on the same scroller re-measures clientWidth.
+      viewport.detach();
+      vi.stubGlobal("ResizeObserver", undefined);
+      try {
+        const unobservableList = document.createElement("div");
+        const unobservableColumn = document.createElement("div");
+        unobservableList.append(unobservableColumn);
+        dom.scroller.prepend(unobservableList);
+        const unobservableWidthSpy = vi.fn(() => 400);
+        Object.defineProperty(unobservableList, "clientWidth", {
+          configurable: true,
+          get: unobservableWidthSpy,
+        });
+        viewport.attach(unobservableList, unobservableColumn);
+        expect(unobservableWidthSpy).toHaveBeenCalled();
+        expect(unobservableList.style.getPropertyValue("--dsh-chat-viewport-width")).toBe("400px");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+
+      // With ResizeObserver available, reattaching on the same scroller seeds from cache without
+      // reading clientWidth synchronously, and observer ticks keep the padding-inclusive clientWidth box model.
+      viewport.detach();
+      let observerCallback: ResizeObserverCallback | null = null;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(cb: ResizeObserverCallback) {
+            observerCallback = cb;
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      try {
+        const observableList = document.createElement("div");
+        const observableColumn = document.createElement("div");
+        observableList.append(observableColumn);
+        dom.scroller.prepend(observableList);
+        let observedClientWidth = 640;
+        const observableWidthSpy = vi.fn(() => observedClientWidth);
+        Object.defineProperty(observableList, "clientWidth", {
+          configurable: true,
+          get: observableWidthSpy,
+        });
+        viewport.attach(observableList, observableColumn);
+        expect(observableWidthSpy).not.toHaveBeenCalled();
+        expect(observableList.style.getPropertyValue("--dsh-chat-viewport-width")).toBe("400px");
+
+        // ResizeObserver fires with a narrower contentBoxSize (excluding padding): must still publish clientWidth (640px).
+        observerCallback!(
+          [
+            {
+              target: observableList,
+              contentBoxSize: [{ inlineSize: 576, blockSize: 600 }],
+            } as unknown as ResizeObserverEntry,
+          ],
+          {} as ResizeObserver,
+        );
+        expect(observableList.style.getPropertyValue("--dsh-chat-viewport-width")).toBe("640px");
+        observedClientWidth = 720;
+        observerCallback!([], {} as ResizeObserver);
+        expect(observableList.style.getPropertyValue("--dsh-chat-viewport-width")).toBe("720px");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    } finally {
+      reading.dispose();
+      viewport.detach();
+    }
+  });
+});
+
+describe("useChatScroll own-input near-bottom follow policy", () => {
+  let originalRO: typeof ResizeObserver;
+  let roCallbacks: Array<() => void>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    roCallbacks = [];
+    originalRO = globalThis.ResizeObserver;
+    class MockResizeObserver implements ResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        roCallbacks.push(() => callback([], this));
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+  });
+
+  afterEach(() => {
+    globalThis.ResizeObserver = originalRO;
+    vi.useRealTimers();
+  });
+
+  interface HarnessProps {
+    readonly order: readonly string[];
+    readonly lastKey: string | null;
+    readonly lastIsUser: boolean;
+    readonly submissionId: string | null;
+    readonly steeringId: string | null;
+    readonly running: boolean;
+    readonly tailEndIndex: number | null;
+    readonly tailHydrating: boolean;
+    readonly onFlushTailHydration?: (() => void) | undefined;
+  }
+
+  function setupUseChatScrollHarness(initialSaved: ChatScrollPosition | null) {
+    let savedPosition: ChatScrollPosition | null = initialSaved;
+    const saveSpy = vi.fn((pos: ChatScrollPosition | null) => {
+      savedPosition = pos;
+    });
+    const chatScroll = {
+      read: () => savedPosition,
+      save: saveSpy,
+    };
+
+    let scrollTop = initialSaved?.scrollTop ?? 1400;
+    let scrollHeight = 2000;
+    let clientHeight = 600;
+    let latestState: { followingTail: boolean; initialized: boolean } = {
+      followingTail: false,
+      initialized: false,
+    };
+
+    const scroller = document.createElement("div");
+    scroller.setAttribute("data-conversation-scroll", "");
+    Object.defineProperty(scroller, "clientHeight", {
+      configurable: true,
+      get: () => clientHeight,
+    });
+    Object.defineProperty(scroller, "scrollHeight", {
+      configurable: true,
+      get: () => scrollHeight,
+    });
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        const floor = Math.max(0, scrollHeight - clientHeight);
+        scrollTop = Math.max(0, Math.min(floor, value));
+      },
+    });
+    Object.defineProperty(scroller, "getBoundingClientRect", {
+      configurable: true,
+      value: () =>
+        ({
+          top: 0,
+          bottom: clientHeight,
+          left: 0,
+          right: 800,
+          width: 800,
+          height: clientHeight,
+        }) as DOMRect,
+    });
+    document.body.append(scroller);
+
+    const mountPoint = document.createElement("div");
+    scroller.append(mountPoint);
+    const root = createRoot(mountPoint);
+
+    function Probe(props: HarnessProps) {
+      const input: ChatScrollInput = {
+        chatScroll,
+        displayReady: true,
+        historyReady: true,
+        firstSeq: 1,
+        hasMore: false,
+        loadingOlder: false,
+        olderFailed: false,
+        loadOlder: () => {},
+        loadThrough: async () => {},
+        order: props.order,
+        renderedCount: props.order.length,
+        tailStartIndex: 0,
+        tailEndIndex: props.tailEndIndex,
+        tailHydrating: props.tailHydrating,
+        onFlushTailHydration: props.onFlushTailHydration,
+        lastKey: props.lastKey,
+        lastIsUser: props.lastIsUser,
+        steeringId: props.steeringId,
+        submissionId: props.submissionId,
+        running: props.running,
+        loadedTurns: [
+          {
+            turn: 1,
+            anchorKey: "node-0",
+            seq: 1,
+            preview: "Turn 1",
+          },
+        ] as unknown as ChatScrollInput["loadedTurns"],
+      };
+      const state = useChatScroll(input);
+      latestState = { followingTail: state.followingTail, initialized: state.initialized };
+      return createElement(
+        "div",
+        { ref: state.listRef, "data-following": String(state.followingTail) },
+        createElement(
+          "div",
+          { ref: state.columnRef },
+          props.order.map((key, idx) =>
+            createElement(
+              "div",
+              {
+                key,
+                "data-chat-flow-key": key,
+                "data-chat-anchor-key": key,
+                "data-chat-node-key": key,
+                "data-chat-turn": String(idx + 1),
+              },
+              key,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return {
+      scroller,
+      saveSpy,
+      getSaved: () => savedPosition,
+      getState: () => latestState,
+      getScrollTop: () => scrollTop,
+      setScrollTop: (value: number) => {
+        scrollTop = value;
+      },
+      setScrollHeight: (value: number) => {
+        scrollHeight = value;
+      },
+      setClientHeight: (value: number) => {
+        clientHeight = value;
+      },
+      fireResize: () => {
+        for (const cb of roCallbacks) cb();
+      },
+      render: async (props: HarnessProps) => {
+        await act(async () => {
+          root.render(createElement(Probe, props));
+        });
+      },
+      cleanup: async () => {
+        await act(async () => {
+          root.unmount();
+        });
+        scroller.remove();
+      },
+    };
+  }
+
+  it("stays put when idle send occurs >300px from bottom, preserves saved scroll and pending inertia, and ignores composer shrink", async () => {
+    const initialSaved: ChatScrollPosition = { anchorKey: "missing", anchorTop: 0, scrollTop: 950 };
+    const harness = setupUseChatScrollHarness(initialSaved);
+    try {
+      const baseProps: HarnessProps = {
+        order: ["node-0", "node-1"],
+        lastKey: "node-1",
+        lastIsUser: false,
+        submissionId: null,
+        steeringId: null,
+        running: false,
+        tailEndIndex: null,
+        tailHydrating: false,
+      };
+      await harness.render(baseProps);
+      // floor = 2000 - 600 = 1400; scrollTop = 950 -> distance = 450 (> 300).
+      expect(harness.getScrollTop()).toBe(950);
+      expect(harness.getState().followingTail).toBe(false);
+      harness.saveSpy.mockClear();
+
+      // Simulate active WebKit momentum scrolling at scrollTop = 900 (distance 500 > 300) before scrollend.
+      harness.setScrollTop(900);
+      act(() => {
+        harness.scroller.dispatchEvent(new Event("scroll"));
+      });
+
+      // Idle send while >300px away and while reading sample is still pending:
+      // must NOT jump to bottom, must NOT clear saved position, must NOT cancel pending inertia sampling.
+      harness.setScrollHeight(2120);
+      await harness.render({
+        ...baseProps,
+        submissionId: "req-far-1",
+      });
+      expect(harness.getScrollTop()).toBe(900);
+      expect(harness.getState().followingTail).toBe(false);
+      expect(harness.saveSpy).not.toHaveBeenCalledWith(null);
+
+      // Pending reading timer still fires intact at 500ms and settles at scrollTop = 900.
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(harness.getScrollTop()).toBe(900);
+      expect(harness.getState().followingTail).toBe(false);
+      expect(harness.getSaved()).not.toBeNull();
+
+      // Even if clearing a tall composer shrinks floor enough to passively clamp scrollTop and fire
+      // both ResizeObserver and scroll, followingTail must stay false (toBottom button stays visible).
+      harness.setClientHeight(1240); // floor shrinks from 1520 to 880, clamping scrollTop 900 -> 880
+      harness.setScrollTop(880);
+      act(() => {
+        harness.scroller.dispatchEvent(new Event("scroll"));
+        harness.fireResize();
+        vi.advanceTimersByTime(500);
+      });
+      expect(harness.getState().followingTail).toBe(false);
+      expect(harness.getScrollTop()).toBe(880);
+
+      // Restore normal viewport height for exact 301px boundary check (floor = 2120 - 600 = 1520).
+      harness.setClientHeight(600);
+      harness.setScrollTop(1520 - (OWN_INPUT_FOLLOW_THRESHOLD_PX + 1));
+      act(() => {
+        harness.scroller.dispatchEvent(new Event("scroll"));
+        vi.advanceTimersByTime(500);
+      });
+      harness.setScrollHeight(2200);
+      await harness.render({
+        ...baseProps,
+        submissionId: "req-far-301",
+      });
+      expect(harness.getState().followingTail).toBe(false);
+      expect(harness.getScrollTop()).toBe(1520 - (OWN_INPUT_FOLLOW_THRESHOLD_PX + 1));
+
+      // Swiping >300px upward from tail-follow while the reading sample is still pending must NOT
+      // yank the reader back to bottom on idle send.
+      harness.setScrollTop(1600); // floor = 2200 - 600 = 1600 -> re-enters followingTail
+      act(() => {
+        harness.scroller.dispatchEvent(new Event("scroll"));
+      });
+      expect(harness.getState().followingTail).toBe(true);
+      harness.setScrollTop(1000); // 600px upward swipe while sample timer is pending
+      act(() => {
+        harness.scroller.dispatchEvent(new Event("scroll"));
+      });
+      harness.setScrollHeight(2300);
+      await harness.render({
+        ...baseProps,
+        submissionId: "req-mid-swipe",
+      });
+      expect(harness.getScrollTop()).toBe(1000);
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(harness.getState().followingTail).toBe(false);
+      expect(harness.getScrollTop()).toBe(1000);
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("auto-follows on idle send when pre-submit distance is <=300px even if the new bubble is taller than 300px", async () => {
+    const harness = setupUseChatScrollHarness({
+      anchorKey: "missing",
+      anchorTop: 0,
+      scrollTop: 1340,
+    });
+    try {
+      const baseProps: HarnessProps = {
+        order: ["node-0", "node-1"],
+        lastKey: "node-1",
+        lastIsUser: false,
+        submissionId: null,
+        steeringId: null,
+        running: false,
+        tailEndIndex: null,
+        tailHydrating: false,
+      };
+      await harness.render(baseProps);
+      // Pre-submit baseline: floor = 1400, top = 1340 -> distance = 60 <= 300.
+      expect(harness.getScrollTop()).toBe(1340);
+      expect(harness.getState().followingTail).toBe(false);
+
+      // Mounting a 400px tall user bubble pushes post-mount floor to 1800 (post-mount floor - top = 460 > 300),
+      // yet pre-submit distance was 60 <= 300 so it must still auto-scroll to the new floor (1800).
+      harness.setScrollHeight(2400);
+      await harness.render({
+        ...baseProps,
+        submissionId: "req-tall-1",
+      });
+      expect(harness.getState().followingTail).toBe(true);
+      expect(harness.getScrollTop()).toBe(1800);
+      expect(harness.getSaved()).toBeNull();
+
+      // Scroll up to exact 300px threshold (floor = 1800, top = 1500), settle, then send a normal 80px bubble.
+      harness.setScrollTop(1800 - OWN_INPUT_FOLLOW_THRESHOLD_PX);
+      act(() => {
+        harness.scroller.dispatchEvent(new Event("scroll"));
+        vi.advanceTimersByTime(500);
+      });
+      expect(harness.getState().followingTail).toBe(false);
+
+      harness.setScrollHeight(2480); // new floor = 1880
+      await harness.render({
+        ...baseProps,
+        submissionId: "req-edge-300",
+      });
+      expect(harness.getState().followingTail).toBe(true);
+      expect(harness.getScrollTop()).toBe(1880);
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("stays put when tailEndIndex is non-null and does not flush tail hydration on idle send", async () => {
+    const flushSpy = vi.fn();
+    const harness = setupUseChatScrollHarness({
+      anchorKey: "missing",
+      anchorTop: 0,
+      scrollTop: 1360,
+    });
+    try {
+      const baseProps: HarnessProps = {
+        order: ["node-0", "node-1"],
+        lastKey: "node-1",
+        lastIsUser: false,
+        submissionId: null,
+        steeringId: null,
+        running: false,
+        tailEndIndex: 60,
+        tailHydrating: true,
+        onFlushTailHydration: flushSpy,
+      };
+      await harness.render(baseProps);
+      expect(harness.getState().followingTail).toBe(false);
+      harness.saveSpy.mockClear();
+
+      // Even though scrollTop = 1360 is only 40px above the partial floor (1400),
+      // tailEndIndex !== null means unhydrated rows remain below -> stay put without flushing.
+      harness.setScrollHeight(2100);
+      await harness.render({
+        ...baseProps,
+        submissionId: "req-mid-1",
+      });
+      expect(harness.getState().followingTail).toBe(false);
+      expect(harness.getScrollTop()).toBe(1360);
+      expect(flushSpy).not.toHaveBeenCalled();
+      expect(harness.saveSpy).not.toHaveBeenCalledWith(null);
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("does not yank a reader away from history on running steer or background queued dequeue, while still following when already at tail", async () => {
+    const harness = setupUseChatScrollHarness({
+      anchorKey: "missing",
+      anchorTop: 0,
+      scrollTop: 1300, // 100px above bottom (even within 300px, not followingTail)
+    });
+    try {
+      const baseProps: HarnessProps = {
+        order: ["node-0", "node-1"],
+        lastKey: "node-1",
+        lastIsUser: false,
+        submissionId: null,
+        steeringId: null,
+        running: true,
+        tailEndIndex: null,
+        tailHydrating: false,
+      };
+      await harness.render(baseProps);
+      expect(harness.getState().followingTail).toBe(false);
+      expect(harness.getScrollTop()).toBe(1300);
+
+      // 1. Running steer (steeringId or running submissionId) must NOT pull a non-following reader to bottom.
+      harness.setScrollHeight(2080);
+      await harness.render({
+        ...baseProps,
+        steeringId: "steer-1",
+      });
+      expect(harness.getState().followingTail).toBe(false);
+      expect(harness.getScrollTop()).toBe(1300);
+
+      harness.setScrollHeight(2120);
+      await harness.render({
+        ...baseProps,
+        submissionId: "steer-local-1",
+        steeringId: null,
+        running: true,
+      });
+      expect(harness.getState().followingTail).toBe(false);
+      expect(harness.getScrollTop()).toBe(1300);
+
+      // 2. Background queued message dequeuing as durable lastIsUser (running=true or false)
+      // must NOT pull a non-following reader to bottom.
+      harness.setScrollHeight(2160);
+      await harness.render({
+        ...baseProps,
+        order: ["node-0", "node-1", "node-queued"],
+        lastKey: "node-queued",
+        lastIsUser: true,
+        steeringId: null,
+        running: false,
+      });
+      expect(harness.getState().followingTail).toBe(false);
+      expect(harness.getScrollTop()).toBe(1300);
+
+      // 3. When the reader IS followingTail, both steer and queued dequeue continue following tail.
+      harness.setScrollTop(1560); // floor = 2160 - 600 = 1560
+      act(() => {
+        harness.scroller.dispatchEvent(new Event("scroll"));
+      });
+      expect(harness.getState().followingTail).toBe(true);
+
+      harness.setScrollHeight(2240); // floor = 1640
+      await harness.render({
+        ...baseProps,
+        order: ["node-0", "node-1", "node-queued"],
+        lastKey: "node-queued",
+        lastIsUser: true,
+        steeringId: "steer-2",
+        running: true,
+      });
+      expect(harness.getState().followingTail).toBe(true);
+      expect(harness.getScrollTop()).toBe(1640);
+
+      harness.setScrollHeight(2320); // floor = 1720
+      await harness.render({
+        ...baseProps,
+        order: ["node-0", "node-1", "node-queued", "node-queued-2"],
+        lastKey: "node-queued-2",
+        lastIsUser: true,
+        steeringId: null,
+        running: true,
+      });
+      expect(harness.getState().followingTail).toBe(true);
+      expect(harness.getScrollTop()).toBe(1720);
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("keeps a non-tail reading anchor pinned across multi-frame width resizes (sidebar or floating island toggle)", () => {
+    const dom = createMockScrollerDom(5);
+    const viewport = new ChatViewport();
+    let saved: ChatScrollPosition | null = {
+      anchorKey: "node-2",
+      anchorTop: 40,
+      scrollTop: 460,
+    };
+    const store = {
+      read: () => saved,
+      save: (next: ChatScrollPosition | null) => {
+        saved = next;
+      },
+    };
+    let state: ChatReadingState = { initialized: true, followingTail: false, activeTurn: 1 };
+    const follow = new ScrollFollow(false, 25);
+    const reading = new ChatReading(
+      viewport,
+      store,
+      state,
+      (next) => {
+        state = next;
+      },
+      follow,
+    );
+    viewport.attach(dom.list, dom.column);
+    const disconnectViewport = viewport.connect({
+      scroll: (scroll) => reading.onScroll(scroll),
+      scrollEnd: () => reading.onScrollEnd(),
+      resize: (widthChanged) => reading.onResize(widthChanged),
+      interact: () => {},
+      olderIntent: () => {},
+    });
+
+    try {
+      dom.setScrollHeight(3000);
+      // node-2 starts at docTop = 500; with scrollTop = 460, node-2 viewport top is 40px.
+      dom.setScrollTop(460);
+      viewport.acknowledge({ top: 460, floor: 2400, height: 600 });
+      saved = { anchorKey: "node-2", anchorTop: 40, scrollTop: 460 };
+
+      // Frame 1: opening right sidebar or floating summary island narrows text above node-2 (+180px reflow).
+      dom.setRowTopOffset(180);
+      reading.onResize(true);
+      expect(dom.getScrollTop()).toBe(640);
+      expect(dom.rows[2]!.getBoundingClientRect().top).toBe(40);
+
+      // Browser fires async programmatic scroll event from frame 1's scrollTop write.
+      dom.scroller.dispatchEvent(new Event("scroll"));
+
+      // Frame 2: sidebar/island transition continues narrowing (+220px more reflow -> total +400px).
+      dom.setRowTopOffset(220);
+      reading.onResize(true);
+      expect(dom.getScrollTop()).toBe(860);
+      expect(dom.rows[2]!.getBoundingClientRect().top).toBe(40);
+      expect(state.followingTail).toBe(false);
+    } finally {
+      disconnectViewport();
+      reading.dispose();
+      viewport.detach();
+      dom.cleanup();
     }
   });
 });

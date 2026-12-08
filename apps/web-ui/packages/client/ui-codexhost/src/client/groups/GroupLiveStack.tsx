@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -27,6 +28,7 @@ import type {
   GroupLiveObserver,
   GroupLiveSnapshot,
 } from "./live-observer.ts";
+import { filterGroupLiveEntries } from "./sender-filter.ts";
 import css from "./GroupChatPage.module.css";
 
 const EMPTY_LIVE_SNAPSHOT: GroupLiveSnapshot = { roomId: null, entries: [] };
@@ -45,6 +47,7 @@ export interface GroupLiveStackProps {
   readonly roomId: string;
   readonly liveObserver?: GroupLiveObserver | undefined;
   readonly liveEntries?: readonly GroupLiveMemberEntry[] | undefined;
+  readonly selectedSenderIds?: ReadonlySet<string> | undefined;
   readonly defaultCwd: string;
   readonly isRemoteRoom: boolean;
   readonly remoteFilePreview: boolean;
@@ -80,6 +83,7 @@ export interface GroupLiveStackProps {
   readonly scrollRef: RefObject<HTMLDivElement | null>;
   readonly stickToBottomRef: MutableRefObject<boolean>;
   readonly pendingLiveScrollRef?: MutableRefObject<boolean>;
+  readonly onScrollToTail?: ((el: HTMLDivElement) => void) | undefined;
   readonly t: TranslateNS<"codexhostGroups">;
 }
 
@@ -87,6 +91,7 @@ export const GroupLiveStack = memo(function GroupLiveStack({
   roomId,
   liveObserver,
   liveEntries: fallbackEntries,
+  selectedSenderIds,
   defaultCwd,
   isRemoteRoom,
   remoteFilePreview,
@@ -108,6 +113,7 @@ export const GroupLiveStack = memo(function GroupLiveStack({
   scrollRef,
   stickToBottomRef,
   pendingLiveScrollRef,
+  onScrollToTail,
   t,
 }: GroupLiveStackProps): ReactNode {
   const subscribe = useCallback(
@@ -119,12 +125,19 @@ export const GroupLiveStack = memo(function GroupLiveStack({
     [liveObserver],
   );
   const observedSnapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  const liveEntries =
+  const rawLiveEntries =
     liveObserver !== undefined
       ? observedSnapshot.roomId === roomId
         ? observedSnapshot.entries
         : []
       : (fallbackEntries ?? []);
+  const liveEntries = useMemo(
+    () =>
+      selectedSenderIds === undefined || selectedSenderIds.size === 0
+        ? rawLiveEntries
+        : filterGroupLiveEntries(rawLiveEntries, selectedSenderIds),
+    [rawLiveEntries, selectedSenderIds],
+  );
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const liveStackRef = useRef<HTMLDivElement>(null);
@@ -157,8 +170,19 @@ export const GroupLiveStack = memo(function GroupLiveStack({
       return;
     }
     if (pendingLiveScrollRef !== undefined) pendingLiveScrollRef.current = false;
-    el.scrollTop = el.scrollHeight;
-  }, [liveEntries.length, liveTailSignature, scrollRef, stickToBottomRef, pendingLiveScrollRef]);
+    if (onScrollToTail) {
+      onScrollToTail(el);
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [
+    liveEntries.length,
+    liveTailSignature,
+    onScrollToTail,
+    scrollRef,
+    stickToBottomRef,
+    pendingLiveScrollRef,
+  ]);
 
   // Keep tail-following readers pinned when settled live content grows asynchronously
   // (e.g. Mermaid SVG rendering or workspace images loading during grace).
@@ -171,12 +195,16 @@ export const GroupLiveStack = memo(function GroupLiveStack({
       const el = scrollRef.current;
       if (!el) return;
       if (el.scrollHeight - el.scrollTop - el.clientHeight > 1) {
-        el.scrollTop = el.scrollHeight;
+        if (onScrollToTail) {
+          onScrollToTail(el);
+        } else {
+          el.scrollTop = el.scrollHeight;
+        }
       }
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasLiveEntries, scrollRef, stickToBottomRef]);
+  }, [hasLiveEntries, onScrollToTail, scrollRef, stickToBottomRef]);
 
   if (liveEntries.length === 0) return null;
 

@@ -21,7 +21,14 @@
   ...
   ```
 - **原子写入与容错**：`packages/host-runtime/src/role-store.ts` 以临时文件加 `rename` 原子写入，跳过格式损坏的单个文件并在诊断日志记录原因，不阻塞其余角色读取。
+- **目录监听与热刷新**：Host 启动时通过 `RoleStore.watch` 监听 `<codexhost-data-dir>/roles/` 目录中的非隐藏 `.md` 文件变更（防抖 120ms，忽略 `.write.lock`、`.initialized.json`、`.catalog-cache.json`、`.likes.json` 与 `.tmp` 临时文件），在磁盘增删改或 Host RPC 保存/删除角色后广播 `codexhost/roles/changed`（Client Channel `roles-changed` 事件与 JSON-RPC 通知），Web Server 透传至 `EventHub`，Desktop `renderer-extension` 同步刷新角色画廊与选择器。
 - **一次性内置播种**：目录首次初始化时写入 `.initialized.json` 并按当前语言环境（`zh*` 中文，其余英文）播种 3 个可自由编辑和删除的内置角色（`lead` 总控工程师 / Lead Engineer、`reviewer` 代码审查员 / Code Reviewer、`frontend-designer` 前端设计师 / Frontend Designer）；后续删除或修改不会重新复活。
+
+## 角色只读与校验 CLI
+
+- `boft role --help`（及 `role list --help`、`role check --help`）：输出角色 `.md` frontmatter 与正文示例、必填与可选字段、全部内置头像 ID（从 `BUILTIN_ROLE_AVATAR_IDS` 动态派生）、主题色枚举及通过 `boft harness list` / `boft harness inspect <id>` 查询可用引擎、模型与思考档位的指引。
+- `boft role list [--format text|json|compact]`：直接读取本地 `<codexhost-data-dir>/roles/`（遵循 `CODEXHOST_DATA_DIR`，无需运行中的 Host），返回目录路径、有效角色列表（含各自 `filePath`）及损坏或非法 slug 文件的错误原因，且不会触发内置角色播种。
+- `boft role check [<slug-or-file>] [--format text|json|compact]`：校验全部 `.md` 文件或指定 `<slug>` / `.md` 路径；目标缺失或存在校验失败时输出错误详情并返回退出码 `1`，全部通过返回 `0`。
 
 ## 共享契约与 Host RPC
 
@@ -33,7 +40,7 @@
   - `codexhost/roles/delete`
   - `codexhost/roles/catalog`（拉取精选角色库，支持 `refresh` 强制刷新）
   - `codexhost/roles/like`（记录单角色点赞，每角色本地上限 5 次）
-- Web Server 在保存或删除后广播 `codexhost/roles/changed` 事件，保持侧栏画廊、`HarnessSelect` 与 `@` 提及菜单同步。
+- Host 与 Web Server 通过 `ROLES_CHANGED_EVENT = "codexhost/roles/changed"` 保持侧栏画廊、`HarnessSelect`、`@` 提及菜单及 Desktop 选择器同步；编辑抽屉打开期间若磁盘文件被外部更新且表单未修改则自动同步，若有未保存修改则提示重新加载，若被外部删除则提示关闭或另存为新角色。
 
 ## 精选角色库（Curated Role Catalog）
 
@@ -53,13 +60,13 @@
 ## 跨 Harness 委派与 `@role` 改写
 
 - **CLI 委派**：`codexhost delegate start --role <slug> --task ...` 在 Host 端解析角色对应的 Harness、Model、Thinking 与完整 Markdown 指令并创建子 Thread；未知 slug 返回 `ROLE_NOT_FOUND`。优先级为 `CLI 显式参数 > 角色配置 > delegation.byHarness > Harness 原生默认`。
-- **`@role` 提及**：输入框 `@` 菜单将 **角色 / Roles** 置顶，选中后插入 `[@Name](subagent://codexhost-role/<slug>)`。Host 在 `delegation-mention-rewrite.ts` 中将其改写为轻量委派提示（包含角色简介与 `delegate start --role <slug>` 指令），避免把角色长提示词塞入父会话上下文；子会话被拉起时再由 Host 注入完整 Markdown 指令。
+- **`@role` / `#role` 提及**：Web UI 输入框 `@` / `#` 菜单与 Codex Desktop 输入框 `#` 菜单均将 **角色 / Roles** 置顶于 **委派 Agent** 之上（仅本地 Host 展示，无角色时不展示空分组），选中后插入 `[@Name](subagent://codexhost-role/<slug>)`（Desktop 优先写入原生 `agentMention` chip）。Host 在 `delegation-mention-rewrite.ts` 中将其改写为轻量委派提示（包含角色简介与 `delegate start --role <slug>` 指令），避免把角色长提示词塞入父会话上下文；子会话被拉起时再由 Host 注入完整 Markdown 指令。
 
 ## 头像资源与 Web UI
 
 - **内置头像**：16 张 `256×256` 羊毛毡水獭 WebP 头像随 `apps/web-ui/apps/web/public/role-avatars/builtin/` 构建打包，通过 `/role-avatars/builtin/<id>.webp` 不可变缓存提供。
 - **自定义头像上传**：`POST /api/codexhost/roles/avatar` 在 Web 鉴权与同源检查后接收原始图像字节，校验体积上限（2 MiB）与文件魔数（PNG / JPEG / WebP），以随机 UUID 原子落盘到 `<codexhost-data-dir>/role-avatars/`；`GET /role-avatars/custom/<filename>` 校验严格文件名白名单并附带 `Content-Security-Policy: sandbox; default-src 'none'` 与 `X-Content-Type-Options: nosniff`。
 - **Web 交互面**：
-  - 侧栏 `角色 / Roles` 面板与工牌卡片画廊（顶部莫兰迪挂绳槽、水獭头像、名称、双行简介、底部引擎信息，支持新建、编辑、复制、删除与一键开始对话）。
-  - 双栏实时预览编辑抽屉（左侧实时工牌预览、4×4 头像格、自定义上传与 6 莫兰迪主题色；右侧身份、引擎与可展开 Markdown 指令区）。
+  - 侧栏 `角色 / Roles` 面板与工牌卡片画廊（顶部莫兰迪挂绳槽、水獭头像、名称、双行简介、底部引擎信息，支持新建、编辑、复制、删除、一键开始对话，以及顶栏快捷复制「AI 创建提示词」）。
+  - 双栏实时预览编辑抽屉（左侧实时工牌预览、头像格、自定义上传与 6 莫兰迪主题色；右侧身份、引擎与可展开 Markdown 指令区；编辑模式底栏提供快捷复制「AI 优化提示词」并自动带入当前角色名称与 `slug`）。
   - `HarnessSelect` 顶部平级展示 **角色** 分组（总项超过 8 个时提供模糊搜索）、输入框 `@` 菜单顶部 **角色** 分组，以及侧栏会话行与会话头部的角色头像展示。

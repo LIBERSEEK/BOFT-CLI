@@ -7,7 +7,6 @@ import {
   ROLES_TRIGGER_ATTRIBUTE,
   SIDEBAR_GROUPS_HOST_ATTRIBUTE,
 } from "../src/desktop-surfaces-lifecycle.js";
-import { installRendererSidebarProjectPagination } from "../src/renderer-sidebar-project-pagination.js";
 
 function rect(l: number, t: number, w: number, h: number): DOMRect {
   return {
@@ -63,6 +62,280 @@ describe("Desktop Group Chats & Roles lifecycle", () => {
     delete window.__codexhostDesktopSurfacesV1;
     document.body.innerHTML = "";
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("defers Harness inspection until a surface subscribes, uses background priority, and streams ready Harnesses", async () => {
+    setupCodexDesktopDom();
+    type Adapter = Parameters<NonNullable<Window["__codexhostDesktopSurfacesV1"]>["mount"]>[2];
+    type HarnessItems = Awaited<
+      Parameters<Parameters<Adapter["subscribeHarnessCatalog"]>[0]["onRequest"]>[0]
+    >;
+
+    const ready = {
+      status: "ready",
+      catalog: {
+        models: [{ ref: { id: "example-model" }, label: "Example model" }],
+        thinkingOptions: [],
+      },
+    } as const;
+    const inspection = Promise.withResolvers<typeof ready>();
+    const listHarnessPlugins = vi.fn(async () => ({
+      plugins: [
+        { id: "antigravity", name: "Antigravity CLI" },
+        { id: "claude-code", name: "Claude Code" },
+      ],
+    }));
+    const inspectHarness = vi.fn(
+      async ({ harnessId }: { harnessId: string }, _options?: unknown) =>
+        harnessId === "antigravity" ? inspection.promise : ready,
+    );
+
+    let activeRequest: Promise<HarnessItems> | undefined;
+    let latestItems: HarnessItems = [];
+    let resolved = false;
+    let resets = 0;
+
+    window.__codexhostDesktopSurfacesV1 = {
+      mount: (_kind, _shadow, adapter) => {
+        const unsubscribe = adapter.subscribeHarnessCatalog({
+          onRequest(request) {
+            activeRequest = request;
+            resolved = false;
+            void request.then((items) => {
+              if (activeRequest !== request) return;
+              latestItems = items;
+              resolved = true;
+            });
+          },
+          onProgress(request, items) {
+            if (activeRequest !== request) return;
+            latestItems = items;
+          },
+          onReset() {
+            activeRequest = undefined;
+            latestItems = [];
+            resolved = false;
+            resets += 1;
+          },
+        });
+        return { unmount: unsubscribe };
+      },
+      mountGroupsSidebar: () => ({ unmount() {} }),
+    };
+
+    type Client = ReturnType<Parameters<typeof installDesktopSurfacesLifecycle>[1]["getClient"]>;
+    let client: Client = null;
+    const lifecycle = installDesktopSurfacesLifecycle(window, {
+      getClient: () => client,
+      getLocale: () => "en-US",
+      getWorkspaceRoots: () => [],
+      openThread: async () => {},
+    });
+    try {
+      vi.useFakeTimers();
+      client = { listHarnessPlugins, inspectHarness } as unknown as Client;
+      lifecycle.syncLocalHostClient();
+      lifecycle.refresh();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Sidebar mount + Host connect alone must not trigger bulk Harness inspection at startup.
+      expect(listHarnessPlugins).not.toHaveBeenCalled();
+      expect(inspectHarness).not.toHaveBeenCalled();
+
+      // Opening Roles subscribes and inspects plugins at background priority.
+      expect(lifecycle.open("roles")).toBe(true);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(listHarnessPlugins).toHaveBeenCalledTimes(1);
+      expect(inspectHarness).toHaveBeenCalledWith(
+        { harnessId: "antigravity" },
+        { priority: "background" },
+      );
+      expect(inspectHarness).toHaveBeenCalledWith(
+        { harnessId: "claude-code" },
+        { priority: "background" },
+      );
+      expect(resolved).toBe(false);
+      expect(latestItems.filter((item) => item.installed !== false)).toMatchObject([
+        { id: "codex" },
+        { id: "claude-code", models: [{ id: "example-model" }] },
+      ]);
+
+      inspection.resolve(ready);
+      await vi.waitFor(() => {
+        expect(resolved).toBe(true);
+        expect(latestItems.filter((item) => item.installed !== false).map(({ id }) => id)).toEqual([
+          "codex",
+          "antigravity",
+          "claude-code",
+        ]);
+      });
+      expect(resets).toBe(0);
+    } finally {
+      lifecycle.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries failed Harness catalog queries on reopen and isolates cache and progress per Host client", async () => {
+    setupCodexDesktopDom();
+    type Adapter = Parameters<NonNullable<Window["__codexhostDesktopSurfacesV1"]>["mount"]>[2];
+    type HarnessItems = Awaited<
+      Parameters<Parameters<Adapter["subscribeHarnessCatalog"]>[0]["onRequest"]>[0]
+    >;
+
+    const ready = {
+      status: "ready",
+      catalog: {
+        models: [{ ref: { id: "example-model" }, label: "Example model" }],
+        thinkingOptions: [],
+      },
+    } as const;
+
+    let activeRequest: Promise<HarnessItems> | undefined;
+    let latestItems: HarnessItems = [];
+    let resolved = false;
+    let resets = 0;
+
+    window.__codexhostDesktopSurfacesV1 = {
+      mount: (_kind, _shadow, adapter) => {
+        const unsubscribe = adapter.subscribeHarnessCatalog({
+          onRequest(request) {
+            activeRequest = request;
+            resolved = false;
+            void request.then((items) => {
+              if (activeRequest !== request) return;
+              latestItems = items;
+              resolved = true;
+            });
+          },
+          onProgress(request, items) {
+            if (activeRequest !== request) return;
+            latestItems = items;
+          },
+          onReset() {
+            activeRequest = undefined;
+            latestItems = [];
+            resolved = false;
+            resets += 1;
+          },
+        });
+        return { unmount: unsubscribe };
+      },
+      mountGroupsSidebar: () => ({ unmount() {} }),
+    };
+
+    let pluginAttempts = 0;
+    let antigravityAttempts = 0;
+    const clientA = {
+      listHarnessPlugins: vi.fn(async () => {
+        pluginAttempts += 1;
+        if (pluginAttempts === 1) throw new Error("plugins warming up");
+        return {
+          plugins: [
+            { id: "antigravity", name: "Antigravity CLI" },
+            { id: "claude-code", name: "Claude Code" },
+          ],
+        };
+      }),
+      inspectHarness: vi.fn(async ({ harnessId }: { harnessId: string }) => {
+        if (harnessId === "antigravity") {
+          antigravityAttempts += 1;
+          if (antigravityAttempts === 1) throw new Error("transient inspection failure");
+        }
+        return ready;
+      }),
+    };
+
+    type Client = ReturnType<Parameters<typeof installDesktopSurfacesLifecycle>[1]["getClient"]>;
+    let client: Client = clientA as unknown as Client;
+    const lifecycle = installDesktopSurfacesLifecycle(window, {
+      getClient: () => client,
+      getLocale: () => "en-US",
+      getWorkspaceRoots: () => [],
+      openThread: async () => {},
+    });
+    try {
+      // Attempt 1: listHarnessPlugins fails -> only Codex is returned and result is NOT cached.
+      lifecycle.open("roles");
+      await vi.waitFor(() => expect(resolved).toBe(true));
+      expect(latestItems.map(({ id }) => id)).toEqual(["codex"]);
+
+      // Attempt 2 on same client: listHarnessPlugins succeeds, antigravity fails -> not cached.
+      lifecycle.close();
+      lifecycle.open("roles");
+      await vi.waitFor(() => expect(resolved).toBe(true));
+      expect(latestItems.filter((item) => item.installed !== false).map(({ id }) => id)).toEqual([
+        "codex",
+        "claude-code",
+      ]);
+
+      // Attempt 3 on same client: retries and caches the healthy result.
+      lifecycle.close();
+      lifecycle.open("roles");
+      await vi.waitFor(() => expect(resolved).toBe(true));
+      expect(latestItems.filter((item) => item.installed !== false).map(({ id }) => id)).toEqual([
+        "codex",
+        "antigravity",
+        "claude-code",
+      ]);
+
+      // Attempt 4 within TTL hits cache without re-querying.
+      lifecycle.close();
+      lifecycle.open("roles");
+      await vi.waitFor(() => expect(resolved).toBe(true));
+      expect(clientA.listHarnessPlugins).toHaveBeenCalledTimes(3);
+
+      // Reconnecting to clientB clears clientA options immediately and never leaks them into progress.
+      const clientBInspect = Promise.withResolvers<typeof ready>();
+      const clientB = {
+        sendDesktopSurfaceRequest: vi.fn(async () => ({
+          data: [{ id: "gpt-5.4", displayName: "GPT-5.4" }],
+        })),
+        listHarnessPlugins: vi.fn(async () => ({ plugins: [{ id: "zcode", name: "ZCode" }] })),
+        inspectHarness: vi.fn(() => clientBInspect.promise),
+      };
+      client = clientB as unknown as Client;
+      lifecycle.syncLocalHostClient();
+      expect(resolved).toBe(false);
+      expect(latestItems.map(({ id }) => id)).toEqual(["codex"]);
+
+      await vi.waitFor(() =>
+        expect(latestItems).toMatchObject([{ id: "codex", models: [{ id: "gpt-5.4" }] }]),
+      );
+      expect(latestItems.map(({ id }) => id)).toEqual(["codex"]);
+
+      // Disconnect while open resets listeners; reconnecting while closed stays lazy.
+      client = null;
+      lifecycle.syncLocalHostClient();
+      expect(resets).toBe(1);
+
+      // Resolving retired clientB inspection after disconnect must not re-publish stale items.
+      clientBInspect.resolve(ready);
+      await Promise.resolve();
+      expect(latestItems).toEqual([]);
+
+      lifecycle.close();
+      const clientC = {
+        listHarnessPlugins: vi.fn(async () => ({ plugins: [{ id: "pi", name: "Pi" }] })),
+        inspectHarness: vi.fn(async () => ready),
+      };
+      client = clientC as unknown as Client;
+      lifecycle.syncLocalHostClient();
+      expect(clientC.listHarnessPlugins).not.toHaveBeenCalled();
+
+      lifecycle.open("roles");
+      await vi.waitFor(() => {
+        expect(resolved).toBe(true);
+        expect(latestItems.filter((item) => item.installed !== false).map(({ id }) => id)).toEqual([
+          "codex",
+          "pi",
+        ]);
+      });
+    } finally {
+      lifecycle.dispose();
+    }
   });
 
   it("embeds Group Chats in the Thread sidebar, opens Roles/Groups strictly inside Main pane, starts Role threads, and dismisses on native sidebar clicks", async () => {
@@ -132,51 +405,49 @@ describe("Desktop Group Chats & Roles lifecycle", () => {
     expect(rolesHost?.style.top).toBe("46px");
     expect(rolesHost?.style.width).toBe("1122px");
     expect(rolesHost?.style.height).toBe("903px");
+    expect(Number(rolesHost?.style.zIndex)).toBeLessThan(60);
 
-    const project = document.createElement("div");
-    project.setAttribute("role", "button");
-    project.setAttribute("data-app-action-sidebar-project-id", "project");
-    project.setAttribute("data-app-action-sidebar-project-collapsed", "false");
-    const list = document.createElement("div");
-    list.setAttribute("data-app-action-sidebar-project-list-id", "project");
-    list.setAttribute("data-app-action-sidebar-project-show-all", "true");
-    const projectThread = document.createElement("div");
-    projectThread.setAttribute("data-app-action-sidebar-thread-row", "");
-    projectThread.setAttribute("data-app-action-sidebar-thread-host-id", "local");
-    const more = document.createElement("button");
-    more.textContent = "Show more";
-    more.onclick = () => list.setAttribute("data-app-action-sidebar-project-show-all", "true");
-    list.append(projectThread, more);
-    sidebarScroll.append(project, list);
-    project.onclick = () => {
-      const folded = project.getAttribute("data-app-action-sidebar-project-collapsed") === "true";
-      project.setAttribute("data-app-action-sidebar-project-collapsed", String(!folded));
-      list.setAttribute("data-app-action-sidebar-project-show-all", "false");
-    };
-    const stopPagination = installRendererSidebarProjectPagination();
-    try {
-      project.click();
-      project.click();
-      await vi.waitFor(() =>
-        expect(list.getAttribute("data-app-action-sidebar-project-show-all")).toBe("true"),
-      );
-      expect(lifecycle.activeKind).toBe("roles");
-      more.click();
-      expect(lifecycle.activeKind).toBeNull();
-    } finally {
-      stopPagination();
-    }
-    rolesTrigger?.querySelector("button")?.click();
+    const roleButton = rolesTrigger!.querySelector("button")!;
+    roleButton.getBoundingClientRect = () => rect(8, 20, 36, 36);
+    const nativeMatches = roleButton.matches.bind(roleButton);
+    let focusVisible = false;
+    vi.spyOn(roleButton, "matches").mockImplementation((selector) =>
+      selector === ":focus-visible" ? focusVisible : nativeMatches(selector),
+    );
+    roleButton.focus();
+    expect(roleButton.hasAttribute("aria-describedby")).toBe(false);
+    roleButton.blur();
+
+    focusVisible = true;
+    roleButton.focus();
+    const tooltipId = roleButton.getAttribute("aria-describedby");
+    expect(tooltipId).toBeTruthy();
+    const tooltip = document.getElementById(tooltipId!);
+    expect(tooltip?.getAttribute("role")).toBe("tooltip");
+    expect(tooltip?.textContent).toBe("角色");
+    expect(tooltip?.hidden).toBe(false);
+    roleButton.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(tooltip?.hidden).toBe(true);
 
     // Clicking a native Thread row in the visible sidebar dismisses the Main-pane overlay immediately.
     nativeThread.click();
     expect(lifecycle.activeKind).toBeNull();
-    expect(unmountSpy).toHaveBeenCalledTimes(2);
+    expect(unmountSpy).toHaveBeenCalledTimes(1);
 
     // Opening a group room from the sidebar opens GroupChat strictly in Main pane.
     capturedAdapter!.onOpenGroup?.("room-7");
     expect(lifecycle.activeKind).toBe("groups");
     expect(sidebarSetActiveSpy).toHaveBeenLastCalledWith(true);
+    const groupHost = document.querySelector<HTMLElement>(
+      `[${DESKTOP_SURFACE_HOST_ATTRIBUTE}="groups"]`,
+    );
+    expect(Number(groupHost?.style.zIndex)).toBeLessThan(60);
+
+    lifecycle.open("group-modal");
+    const modalHost = document.querySelector<HTMLElement>(
+      `[${DESKTOP_SURFACE_HOST_ATTRIBUTE}="group-modal"]`,
+    );
+    expect(Number(modalHost?.style.zIndex)).toBeGreaterThan(60);
 
     // Starting a Role thread calls client.startRoleThread, closes the surface, and opens the new Thread.
     await lifecycle.startRoleThread("reviewer");
@@ -202,7 +473,7 @@ describe("Desktop Group Chats & Roles lifecycle", () => {
     expect(sidebarScroll.querySelector(`[${SIDEBAR_GROUPS_HOST_ATTRIBUTE}]`)).toBeNull();
   });
 
-  it("rebinds group notifications after Host client replacement and paginates thread/list", async () => {
+  it("invalidates the group list on the first Host connection and after replacement", async () => {
     setupCodexDesktopDom();
     let capturedAdapter:
       Parameters<NonNullable<Window["__codexhostDesktopSurfacesV1"]>["mount"]>[2] | null = null;
@@ -221,12 +492,22 @@ describe("Desktop Group Chats & Roles lifecycle", () => {
     let emit1: ((event: { roomId?: string }) => void) | undefined;
     const unsub2 = vi.fn();
     let emit2: ((event: { roomId?: string }) => void) | undefined;
-    const send2 = vi.fn(async (_method: string, params?: Record<string, unknown>) => {
+    const send2 = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "codexhost/thread/tree/read") {
+        return { parents: { "t-2": "t-1" } };
+      }
       if (params?.cursor === "cursor-2") {
         return {
           data: [
             { id: "t-2", name: "Duplicate", cwd: "/repo/a", updatedAt: 2 },
-            { id: "t-3", name: "Third", cwd: "/repo/b", updatedAt: 3 },
+            {
+              id: "t-3",
+              name: "Third",
+              cwd: "/repo/b",
+              updatedAt: 3,
+              parentThreadId: "t-1",
+              status: { type: "active", activeFlags: ["waitingOnApproval"] },
+            },
           ],
           nextCursor: null,
         };
@@ -241,13 +522,14 @@ describe("Desktop Group Chats & Roles lifecycle", () => {
     });
 
     type Client = ReturnType<Parameters<typeof installDesktopSurfacesLifecycle>[1]["getClient"]>;
-    let activeClient = {
+    const firstClient = {
       sendDesktopSurfaceRequest: vi.fn(async () => ({ data: [] })),
       subscribeGroupsChanged: vi.fn((cb: (event: { roomId?: string }) => void) => {
         emit1 = cb;
         return unsub1;
       }),
     } as unknown as Client;
+    let activeClient: Client = null;
 
     const lifecycle = installDesktopSurfacesLifecycle(window, {
       getClient: () => activeClient,
@@ -258,8 +540,14 @@ describe("Desktop Group Chats & Roles lifecycle", () => {
 
     const received: Array<{ roomId?: string }> = [];
     const stop = capturedAdapter!.subscribeGroupsChanged((event) => received.push(event));
+    expect(received).toEqual([]);
+
+    activeClient = firstClient;
+    lifecycle.syncLocalHostClient();
+    lifecycle.refresh();
+    expect(received).toEqual([{}]);
     emit1?.({ roomId: "room-a" });
-    expect(received).toEqual([{ roomId: "room-a" }]);
+    expect(received).toEqual([{}, { roomId: "room-a" }]);
 
     // Replace the local Host client and refresh; subscription should move to the new client.
     activeClient = {
@@ -271,10 +559,10 @@ describe("Desktop Group Chats & Roles lifecycle", () => {
     } as unknown as Client;
     lifecycle.refresh();
     expect(unsub1).toHaveBeenCalledTimes(1);
-    expect(received).toEqual([{ roomId: "room-a" }, {}]);
+    expect(received).toEqual([{}, { roomId: "room-a" }, {}]);
 
     emit2?.({ roomId: "room-b" });
-    expect(received).toEqual([{ roomId: "room-a" }, {}, { roomId: "room-b" }]);
+    expect(received).toEqual([{}, { roomId: "room-a" }, {}, { roomId: "room-b" }]);
 
     // Paginate thread/list across nextCursor, deduplicate IDs, and coalesce concurrent calls.
     const [threads, concurrentThreads] = await Promise.all([
@@ -284,12 +572,92 @@ describe("Desktop Group Chats & Roles lifecycle", () => {
     expect(concurrentThreads).toEqual(threads);
     expect(threads.map((t) => t.id)).toEqual(["t-1", "t-2", "t-3"]);
     expect(threads.map((t) => t.cwd)).toEqual(["/repo/a", "/repo/a", "/repo/b"]);
-    expect(send2).toHaveBeenCalledTimes(2);
-    expect(send2).toHaveBeenNthCalledWith(1, "thread/list", { limit: 100 });
-    expect(send2).toHaveBeenNthCalledWith(2, "thread/list", { limit: 100, cursor: "cursor-2" });
+    expect(threads[1]?.parentThreadId).toBe("t-1");
+    expect(threads[2]?.parentThreadId).toBeUndefined();
+    expect(threads[2]?.pendingInteractionKind).toBe("approval");
+    expect(send2).toHaveBeenCalledTimes(3);
+    expect(send2).toHaveBeenCalledWith("codexhost/thread/tree/read", {});
+    expect(send2).toHaveBeenCalledWith("thread/list", { limit: 100 });
+    expect(send2).toHaveBeenCalledWith("thread/list", { limit: 100, cursor: "cursor-2" });
 
     stop();
     expect(unsub2).toHaveBeenCalledTimes(1);
     lifecycle.dispose();
+  });
+
+  it("prefers Codex config/read model over model/list isDefault and falls back when unavailable", async () => {
+    setupCodexDesktopDom();
+    type Adapter = Parameters<NonNullable<Window["__codexhostDesktopSurfacesV1"]>["mount"]>[2];
+    type HarnessItems = Awaited<
+      Parameters<Parameters<Adapter["subscribeHarnessCatalog"]>[0]["onRequest"]>[0]
+    >;
+
+    let latestPromise: Promise<HarnessItems> | undefined;
+    window.__codexhostDesktopSurfacesV1 = {
+      mount: (_kind, _shadow, adapter) => {
+        const unsub = adapter.subscribeHarnessCatalog({
+          onRequest(request) {
+            latestPromise = request;
+          },
+          onProgress() {},
+          onReset() {},
+        });
+        return { unmount: unsub };
+      },
+      mountGroupsSidebar: () => ({ unmount() {} }),
+    };
+
+    type Client = ReturnType<Parameters<typeof installDesktopSurfacesLifecycle>[1]["getClient"]>;
+    const sendDesktopSurfaceRequest = vi.fn(async (method: string) => {
+      if (method === "model/list") {
+        return {
+          data: [
+            { model: "gpt-5.4", displayName: "GPT-5.4", isDefault: true },
+            { model: "o3", displayName: "o3", isDefault: false },
+          ],
+        };
+      }
+      if (method === "config/read") {
+        return { config: { model: "o3" }, origins: {} };
+      }
+      return { data: [] };
+    });
+    let client: Client = { sendDesktopSurfaceRequest } as unknown as Client;
+
+    const lifecycle = installDesktopSurfacesLifecycle(window, {
+      getClient: () => client,
+      getLocale: () => "en-US",
+      getWorkspaceRoots: () => [],
+      openThread: async () => {},
+    });
+    try {
+      lifecycle.syncLocalHostClient();
+      lifecycle.open("roles");
+      const items = await latestPromise!;
+      const codex = items.find((item) => item.id === "codex");
+      expect(codex?.models?.find((m) => m.isDefault)?.id).toBe("o3");
+      expect(codex?.models?.find((m) => m.id === "gpt-5.4")?.isDefault).toBeUndefined();
+
+      // Switch to a client where config/read fails; fallback to model/list isDefault.
+      client = {
+        sendDesktopSurfaceRequest: vi.fn(async (method: string) => {
+          if (method === "model/list") {
+            return {
+              data: [
+                { model: "gpt-5.4", displayName: "GPT-5.4", isDefault: true },
+                { model: "o3", displayName: "o3", isDefault: false },
+              ],
+            };
+          }
+          throw new Error("config/read unsupported");
+        }),
+      } as unknown as Client;
+      lifecycle.syncLocalHostClient();
+      const fallbackItems = await latestPromise!;
+      const fallbackCodex = fallbackItems.find((item) => item.id === "codex");
+      expect(fallbackCodex?.models?.find((m) => m.isDefault)?.id).toBe("gpt-5.4");
+    } finally {
+      lifecycle.dispose();
+    }
   });
 });

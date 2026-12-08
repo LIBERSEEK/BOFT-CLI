@@ -3,6 +3,7 @@
  * Keeps member running status and `Needs You` items zero-duplication with Session Controller.
  */
 import type { SessionListState } from "@deepseek-ai/dsh-api-session-controller/client";
+import type { WorkspaceSnapshot } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session/client";
 import type { SidebarGroupRoomItem } from "@deepseek-ai/dsh-client-ui-workspace/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
@@ -15,6 +16,33 @@ import {
   type GroupRoom,
 } from "@codexhost/shared-contracts";
 import type { TranslateNS } from "@deepseek-ai/dsh-client-ui-slots";
+import {
+  collectHiddenGroupThreadIds,
+  collectHiddenGroupThreadIdsByRoom,
+  deriveRoomDelegatedThreads,
+  findRoomForThreadOrDescendant,
+  resolveThreadGroupOrigin,
+  type GroupDelegatedThreadItem,
+  type GroupDelegatedThreadStatus,
+  type GroupMemberSubsessionActivity,
+  type GroupRoomDelegatedThreadsSummary,
+  type GroupSubsessionPendingKind,
+  type GroupThreadOrigin,
+} from "./subsessions.ts";
+
+export {
+  collectHiddenGroupThreadIds,
+  collectHiddenGroupThreadIdsByRoom,
+  deriveRoomDelegatedThreads,
+  findRoomForThreadOrDescendant,
+  resolveThreadGroupOrigin,
+  type GroupDelegatedThreadItem,
+  type GroupDelegatedThreadStatus,
+  type GroupMemberSubsessionActivity,
+  type GroupRoomDelegatedThreadsSummary,
+  type GroupSubsessionPendingKind,
+  type GroupThreadOrigin,
+};
 
 export type GroupMemberRuntimeStatus = "running" | "idle" | "needs-you" | "muted";
 export type GroupPendingInteractionKind = "approval" | "plan-review" | "question";
@@ -32,8 +60,20 @@ export interface GroupNeedsYouItem {
 
 export interface GroupRoomActivitySummary {
   readonly activeCount: number;
+  /** Combined running count across members and delegated subsessions. */
   readonly runningCount: number;
+  /** Combined needs-you count across members and delegated subsessions. */
   readonly needsYouCount: number;
+  /** Direct non-removed members currently running. */
+  readonly memberRunningCount: number;
+  /** Direct non-removed members currently waiting for user input. */
+  readonly memberNeedsYouCount: number;
+  /** Delegated descendant subsessions currently running. */
+  readonly subsessionRunningCount: number;
+  /** Delegated descendant subsessions currently waiting for user input. */
+  readonly subsessionNeedsYouCount: number;
+  /** Total delegated descendant subsessions across non-removed members. */
+  readonly subsessionTotalCount: number;
   readonly runningMembers: readonly GroupMember[];
 }
 
@@ -90,28 +130,39 @@ export function deriveRoomNeedsYou(
   return items;
 }
 
-/** Summarize room counts and running members for sidebar badges and live timeline footer. */
+/** Summarize room counts and running members (including delegated subsessions) for sidebar badges and live timeline footer. */
 export function deriveRoomActivity(
   room: GroupRoom,
   sessionList: SessionListState,
   sessionStatuses: SessionStatusSnapshot,
 ): GroupRoomActivitySummary {
   let activeCount = 0;
-  let runningCount = 0;
-  let needsYouCount = 0;
+  let memberRunningCount = 0;
+  let memberNeedsYouCount = 0;
   const runningMembers: GroupMember[] = [];
   for (const member of room.members) {
     if (member.status === "removed") continue;
     activeCount++;
     const runtime = deriveMemberRuntimeStatus(member, sessionList, sessionStatuses);
     if (runtime.status === "needs-you") {
-      needsYouCount++;
+      memberNeedsYouCount++;
     } else if (runtime.status === "running") {
-      runningCount++;
+      memberRunningCount++;
       runningMembers.push(member);
     }
   }
-  return { activeCount, runningCount, needsYouCount, runningMembers };
+  const delegated = deriveRoomDelegatedThreads(room, sessionList, sessionStatuses);
+  return {
+    activeCount,
+    runningCount: memberRunningCount + delegated.runningCount,
+    needsYouCount: memberNeedsYouCount + delegated.needsYouCount,
+    memberRunningCount,
+    memberNeedsYouCount,
+    subsessionRunningCount: delegated.runningCount,
+    subsessionNeedsYouCount: delegated.needsYouCount,
+    subsessionTotalCount: delegated.totalCount,
+    runningMembers,
+  };
 }
 
 /** Parse ISO room timestamp into epoch ms with safe fallback. */
@@ -151,19 +202,77 @@ export function canConfigureGroupSharedMemoryMaxBytes(room: Pick<GroupRoom, "rem
   return room.remote === undefined || room.remote.sharedMemoryMaxBytes === true;
 }
 
+/** True when a remote Group Chat's owning Peer is known to be offline or disconnected. */
+export function isRemoteGroupPeerOffline(
+  room: Pick<GroupRoom, "remote">,
+  workspaces?: Pick<WorkspaceSnapshot, "items"> | undefined,
+): boolean {
+  const remote = room.remote;
+  if (remote === undefined) return false;
+  if (remote.state !== undefined && remote.state !== "connected") return true;
+  if (workspaces !== undefined) {
+    const peerWorkspaces = workspaces.items.filter((item) => item.remote?.hostId === remote.hostId);
+    if (
+      peerWorkspaces.length > 0 &&
+      peerWorkspaces.every((item) => item.remote?.state !== "connected")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Decode the owning `hostId` from a projected `web-remote:` session ID (excluding remote drafts). */
+export function remoteSessionHostIdOf(sessionId: string): string | undefined {
+  if (!sessionId.startsWith("web-remote:") || sessionId.startsWith("web-remote:draft-")) {
+    return undefined;
+  }
+  const encoded = sessionId.slice("web-remote:".length);
+  try {
+    const base64 = encoded.replace(/-/gu, "+").replace(/_/gu, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === "string" &&
+      parsed[0].length > 0 &&
+      parsed[0] !== "local" &&
+      parsed[0] !== "durable" &&
+      typeof parsed[1] === "string" &&
+      parsed[1].length > 0
+    ) {
+      return parsed[0];
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 /** Project GroupRoom list into lightweight sidebar ordering metadata. */
-export function deriveSidebarGroupRooms(rooms: readonly GroupRoom[]): SidebarGroupRoomItem[] {
+export function deriveSidebarGroupRooms(
+  rooms: readonly GroupRoom[],
+  sessionList?: SessionListState,
+): SidebarGroupRoomItem[] {
+  const hiddenByRoom =
+    sessionList !== undefined ? collectHiddenGroupThreadIdsByRoom(rooms, sessionList) : undefined;
   return rooms.map((room) => {
     const activeMembers = room.members.filter((member) => member.status !== "removed");
+    const directHidden = activeMembers
+      .filter((member) => !isGroupMemberVisibleInSidebar(member))
+      .map((member) => member.threadId as SessionId);
+    const hiddenMemberThreadIds =
+      hiddenByRoom !== undefined ? (hiddenByRoom.get(room.roomId) ?? directHidden) : directHidden;
     return {
       roomId: room.roomId,
       title: room.title,
       pinned: room.pinned,
       updatedAt: roomTimestampMs(room.updatedAt),
       memberThreadIds: activeMembers.map((member) => member.threadId as SessionId),
-      hiddenMemberThreadIds: activeMembers
-        .filter((member) => !isGroupMemberVisibleInSidebar(member))
-        .map((member) => member.threadId as SessionId),
+      hiddenMemberThreadIds,
       ...(room.remote !== undefined ? { remote: room.remote } : {}),
     };
   });
@@ -197,13 +306,12 @@ export function suggestGroupHandle(seed: string, taken: ReadonlySet<string>): st
   return `${base.slice(0, 38)}-${String(Date.now()).slice(-6)}`;
 }
 
-/** Compact relative time for sidebar rows and message timestamps. */
-export function formatGroupRelativeTime(
-  iso: string,
+/** Compact relative time for epoch ms timestamps. */
+export function formatGroupRelativeTimeMs(
+  ms: number,
   now: number,
   t: TranslateNS<"codexhostGroups">,
 ): string {
-  const ms = roomTimestampMs(iso);
   const diffSec = Math.max(0, Math.floor((now - ms) / 1000));
   if (diffSec < 60) return t("time.now");
   const mins = Math.floor(diffSec / 60);
@@ -213,6 +321,15 @@ export function formatGroupRelativeTime(
   const days = Math.floor(hours / 24);
   if (days < 7) return t("time.d", { n: String(days) });
   return t("time.w", { n: String(Math.floor(days / 7)) });
+}
+
+/** Compact relative time for sidebar rows and message timestamps. */
+export function formatGroupRelativeTime(
+  iso: string,
+  now: number,
+  t: TranslateNS<"codexhostGroups">,
+): string {
+  return formatGroupRelativeTimeMs(roomTimestampMs(iso), now, t);
 }
 
 /**

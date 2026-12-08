@@ -7,6 +7,7 @@ import {
   hostExtensionRevisionSchema,
 } from "./host-extension-management.js";
 import {
+  ROLES_AVATAR_METHOD,
   ROLES_CATALOG_METHOD,
   ROLES_DELETE_METHOD,
   ROLES_GET_METHOD,
@@ -17,10 +18,12 @@ import {
 } from "./agent-role.js";
 import {
   GROUPS_ADD_MEMBER_METHOD,
+  GROUPS_CANCEL_WAKE_METHOD,
   GROUPS_CREATE_METHOD,
   GROUPS_DELETE_METHOD,
   GROUPS_GET_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
+  GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
   GROUPS_LIST_METHOD,
   GROUPS_POST_MESSAGE_METHOD,
   GROUPS_READ_MEMORY_METHOD,
@@ -28,6 +31,7 @@ import {
   GROUPS_REBIND_MEMBER_METHOD,
   GROUPS_REMOVE_MEMBER_METHOD,
   GROUPS_STOP_METHOD,
+  GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,
   GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_UPDATE_METHOD,
@@ -42,7 +46,18 @@ import {
 
 import { NATIVE_CODEX_GOAL_METHOD } from "./native-codex-goal.js";
 import { VOICE_CONFIG_GET_METHOD, VOICE_CONFIG_SET_METHOD } from "./voice.js";
-import { GITHUB_STAR_ADD_METHOD, GITHUB_STAR_STATUS_METHOD } from "./github-star.js";
+import {
+  EXTENSION_AUTO_STAR_GET_METHOD,
+  EXTENSION_AUTO_STAR_SET_METHOD,
+  GITHUB_STAR_ADD_METHOD,
+  GITHUB_STAR_STATUS_METHOD,
+} from "./github-star.js";
+import {
+  CODEX_INSTALLATION_METHOD,
+  CODEX_INSTALLATION_START_METHOD,
+  CODEX_INSTALLATION_STATUS_METHOD,
+  CODEX_STATUS_METHOD,
+} from "./codex-engine.js";
 
 /** Authenticated local owner channel. Notifications invalidate state; they are
  * NOT appendable transcript deltas. Clients reconcile absolute snapshots. */
@@ -53,6 +68,8 @@ export const CLIENT_REQUEST_LIMIT_BYTES = 128 * 1024 * 1024;
 export const THREAD_QUEUE_START_IF_EMPTY_PARAM = "codexhostQueueStartIfEmpty";
 export const THREAD_SECTION_CAPABILITY = "threadSectionsV1";
 export const GROUP_ROOMS_CAPABILITY = "groupRoomsV1";
+export const AGENT_ROLES_CAPABILITY = "agentRolesV1";
+export const GROUP_TURN_NOTIFICATIONS_CAPABILITY = "groupTurnNotificationsV1";
 const threadSectionName = z.string().trim().min(1);
 const threadSectionId = z.string().min(1);
 const threadSectionAppearance = z.object({
@@ -108,11 +125,13 @@ export const CLIENT_CHANNEL_METHODS = [
   ROLES_DELETE_METHOD,
   ROLES_CATALOG_METHOD,
   ROLES_LIKE_METHOD,
+  ROLES_AVATAR_METHOD,
   GROUPS_LIST_METHOD,
   GROUPS_GET_METHOD,
   GROUPS_CREATE_METHOD,
   GROUPS_UPDATE_METHOD,
   GROUPS_STOP_METHOD,
+  GROUPS_CANCEL_WAKE_METHOD,
   GROUPS_DELETE_METHOD,
   GROUPS_ADD_MEMBER_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,
@@ -123,6 +142,8 @@ export const CLIENT_CHANNEL_METHODS = [
   GROUPS_READ_MEMORY_METHOD,
   GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
+  GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
+  GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
   "codexhost/voice/status",
   "codexhost/voice/transcribe",
   VOICE_CONFIG_GET_METHOD,
@@ -194,10 +215,16 @@ export const CLIENT_CHANNEL_METHODS = [
   // Host settings shared across Desktop and Web.
   GITHUB_STAR_STATUS_METHOD,
   GITHUB_STAR_ADD_METHOD,
+  EXTENSION_AUTO_STAR_GET_METHOD,
+  EXTENSION_AUTO_STAR_SET_METHOD,
   ...HOST_EXTENSION_MANAGEMENT_METHODS,
   "codexhost/harness/installation",
   "codexhost/harness/installation/start",
   "codexhost/harness/installation/status",
+  CODEX_STATUS_METHOD,
+  CODEX_INSTALLATION_METHOD,
+  CODEX_INSTALLATION_START_METHOD,
+  CODEX_INSTALLATION_STATUS_METHOD,
   "codexhost/harness/launch-settings/get",
   "codexhost/harness/launch-settings/set",
   "codexhost/harness/web-ui/open",
@@ -317,6 +344,16 @@ export const clientChannelEventSchema = z.discriminatedUnion("type", [
     cursor: clientChannelCursorSchema,
     roomId: z.string().optional(),
   }),
+  z.object({ type: z.literal("roles-changed"), cursor: clientChannelCursorSchema }),
+  z.object({
+    type: z.literal("group-turn-notification"),
+    cursor: clientChannelCursorSchema,
+    threadId: z.string().min(1),
+    turnId: z.string().min(1),
+    roomId: z.string().min(1).optional(),
+    silent: z.boolean(),
+    failed: z.boolean().optional(),
+  }),
   z.object({
     type: z.literal("preferences-changed"),
     cursor: clientChannelCursorSchema,
@@ -338,6 +375,8 @@ export const clientChannelEventSchema = z.discriminatedUnion("type", [
     cursor: clientChannelCursorSchema,
     threadId: z.string().min(1),
     method: z.string().min(1),
+    groupNotificationPending: z.boolean().optional(),
+    groupNotificationSuppressed: z.boolean().optional(),
   }),
 ]);
 export type ClientChannelEvent = z.infer<typeof clientChannelEventSchema>;
@@ -628,6 +667,7 @@ export const clientChannelDescriptorSchema = z.object({
   epoch: z.string().uuid(),
   capabilities: z
     .object({
+      nativeThreadFollow: z.literal(1).optional(),
       peerDelegation: z.literal(1).optional(),
       threadReferenceContext: z.literal(1).optional(),
     })

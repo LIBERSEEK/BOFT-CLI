@@ -1,10 +1,12 @@
 import { TextNode, type LexicalEditor } from "lexical";
 import { skillReferences, SKILL_REFERENCE_SOURCE } from "@codexhost/shared-contracts";
 import { ReferenceChipNode } from "./chip-node.tsx";
+import { $findEnclosingCodeBlock } from "./code-block.ts";
 
 /** Derive chips from text on typing, paste and draft restoration alike. */
 export function registerSkillReferences(editor: LexicalEditor): () => void {
   return editor.registerNodeTransform(TextNode, (node) => {
+    if ($findEnclosingCodeBlock(node) !== null) return;
     const reference = skillReferences(node.getTextContent())[0];
     if (!reference) return;
     const pieces = node.splitText(reference.start, reference.end);

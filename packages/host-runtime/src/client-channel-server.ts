@@ -14,7 +14,9 @@ import {
   type ClientThreadSnapshot,
   type ClientChannelResponse,
   CLIENT_REQUEST_LIMIT_BYTES,
+  AGENT_ROLES_CAPABILITY,
   GROUP_ROOMS_CAPABILITY,
+  GROUP_TURN_NOTIFICATIONS_CAPABILITY,
   THREAD_SECTION_CAPABILITY,
 } from "@codexhost/shared-contracts";
 import type { JsonValue } from "@codexhost/protocol-core";
@@ -28,6 +30,7 @@ export interface ClientChannelTarget {
   readonly clientEvents: ClientChannelEvents;
   handleClientRequest(method: string, params: unknown): Promise<unknown>;
   clientSnapshot(threadId: string, options?: ClientSnapshotOptions): Promise<ClientThreadSnapshot>;
+  followNativeThread?(threadId: string): (() => void) | undefined;
   respondClient(input: ClientChannelResponse): Promise<{ resolved: boolean }>;
 }
 async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
@@ -64,6 +67,10 @@ export async function startClientChannelServer(options: {
     request: IncomingMessage,
   ) => RemoteAppServerSession;
 }) {
+  const followNativeThread =
+    options.owner === "service"
+      ? options.target.followNativeThread?.bind(options.target)
+      : undefined;
   const token = randomBytes(32).toString("hex");
   const authorized = (request: IncomingMessage): boolean => {
     const auth = request.headers.authorization;
@@ -78,6 +85,14 @@ export async function startClientChannelServer(options: {
         "cache-control": "no-store",
       });
       response.end(JSON.stringify(value));
+    };
+    const heartbeatUntilClose = (unsubscribe: () => void) => {
+      const heartbeat = setInterval(() => response.write("\n"), 15_000);
+      heartbeat.unref();
+      response.once("close", () => {
+        clearInterval(heartbeat);
+        unsubscribe();
+      });
     };
     void (async () => {
       if (!authorized(request)) {
@@ -94,6 +109,9 @@ export async function startClientChannelServer(options: {
           : undefined;
         const supportsSections = url.searchParams.get(THREAD_SECTION_CAPABILITY) === "1";
         const supportsGroups = url.searchParams.get(GROUP_ROOMS_CAPABILITY) === "1";
+        const supportsRoles = url.searchParams.get(AGENT_ROLES_CAPABILITY) === "1";
+        const supportsGroupTurnNotifications =
+          url.searchParams.get(GROUP_TURN_NOTIFICATIONS_CAPABILITY) === "1";
         response.writeHead(200, {
           "content-type": "application/x-ndjson",
           "cache-control": "no-store",
@@ -106,19 +124,29 @@ export async function startClientChannelServer(options: {
           // A legacy client still needs to advance past hidden capability-gated sequences.
           const hidden =
             (event.type === "sections-changed" && !supportsSections) ||
-            (event.type === "groups-changed" && !supportsGroups);
+            (event.type === "groups-changed" && !supportsGroups) ||
+            (event.type === "roles-changed" && !supportsRoles) ||
+            (event.type === "group-turn-notification" && !supportsGroupTurnNotifications);
           const frame = hidden
             ? { type: "hello", version: 1, cursor: event.cursor, reset: true }
             : event;
           response.write(JSON.stringify(frame) + "\n");
         }, after);
-        const heartbeat = setInterval(() => response.write("\n"), 15_000);
-        heartbeat.unref();
-        response.on("close", () => {
-          clearInterval(heartbeat);
-          remove();
-        });
+        heartbeatUntilClose(remove);
         return;
+      }
+      if (request.method === "GET" && url.pathname === "/v1/follow" && followNativeThread) {
+        const threadId = url.searchParams.get("threadId");
+        if (!threadId) {
+          reply(400, { error: { code: -32602, message: "threadId is required" } });
+          return;
+        }
+        const unfollow = followNativeThread(threadId);
+        if (unfollow) {
+          heartbeatUntilClose(unfollow);
+          response.writeHead(200, { "cache-control": "no-store" }).flushHeaders();
+          return;
+        }
       }
       if (request.method !== "POST") {
         reply(404, { error: { code: -32601, message: "Not found" } });
@@ -232,9 +260,10 @@ export async function startClientChannelServer(options: {
     token,
     startedAt: Date.now(),
     epoch: options.target.clientEvents.epoch,
-    ...(options.peerDelegation || options.nativeSession
+    ...(followNativeThread || options.peerDelegation || options.nativeSession
       ? {
           capabilities: {
+            ...(followNativeThread ? { nativeThreadFollow: 1 as const } : {}),
             ...(options.peerDelegation ? { peerDelegation: 1 as const } : {}),
             ...(options.nativeSession ? { threadReferenceContext: 1 as const } : {}),
           },

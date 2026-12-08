@@ -10,6 +10,7 @@ import {
   type MarkdownLabels,
   type MarkdownLinkMenuTarget,
   type MarkdownPathImages,
+  type MarkdownResponseAnnotations,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import { isGroupAttachmentsEnabled } from "./api.ts";
 
@@ -30,6 +31,9 @@ export interface GroupLinkMenuState {
   readonly target: MarkdownLinkMenuTarget;
   readonly threadId: string | undefined;
   readonly cwd: string | undefined;
+  readonly previewImageUrl?: string | undefined;
+  readonly downloadUrl?: string | undefined;
+  readonly downloadName?: string | undefined;
 }
 
 const INLINE_PREVIEW_IMAGE_EXT = /\.(?:png|jpe?g|webp|gif)$/iu;
@@ -114,6 +118,7 @@ export const AgentMessageMarkdown = memo(function AgentMessageMarkdown({
   hideLocalFileActions,
   mdLabels,
   imageLabels,
+  responseAnnotations,
   expandCodeLabel,
   collapseCodeLabel,
   onOpenExternalLink,
@@ -138,6 +143,7 @@ export const AgentMessageMarkdown = memo(function AgentMessageMarkdown({
     readonly dialog: string;
     readonly close: string;
   };
+  readonly responseAnnotations?: MarkdownResponseAnnotations | undefined;
   readonly expandCodeLabel: (count: number) => string;
   readonly collapseCodeLabel: string;
   readonly onOpenExternalLink: (href: string) => void;
@@ -248,6 +254,7 @@ export const AgentMessageMarkdown = memo(function AgentMessageMarkdown({
         labels={mdLabels}
         pathImages={pathImages}
         fileCitations={fileCitations}
+        responseAnnotations={responseAnnotations}
       />
     </MarkdownDelegateProvider>
   );

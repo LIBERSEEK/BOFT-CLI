@@ -1,25 +1,37 @@
 import {
+  EXTENSION_AUTO_STAR_GET_METHOD,
+  EXTENSION_AUTO_STAR_SET_METHOD,
+  extensionAutoStarGetParamsSchema,
+  extensionAutoStarSetParamsSchema,
+  extensionAutoStarStateSchema,
+  type ExtensionAutoStarGetParams,
+  type ExtensionAutoStarState,
   GITHUB_STAR_ADD_METHOD,
   GITHUB_STAR_STATUS_METHOD,
   githubStarStateSchema,
   type GitHubStarState,
   GROUPS_ADD_MEMBER_METHOD,
+  GROUPS_CANCEL_WAKE_METHOD,
   GROUPS_CHANGED_EVENT,
   GROUPS_CREATE_METHOD,
   GROUPS_DELETE_METHOD,
   GROUPS_GET_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
+  GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
   GROUPS_LIST_METHOD,
   GROUPS_POST_MESSAGE_METHOD,
   GROUPS_READ_MEMORY_METHOD,
   GROUPS_READ_MESSAGES_METHOD,
   GROUPS_REMOVE_MEMBER_METHOD,
   GROUPS_STOP_METHOD,
+  GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,
   GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_UPDATE_METHOD,
   HOST_EXTENSIONS_RPC,
+  ROLES_AVATAR_METHOD,
   ROLES_CATALOG_METHOD,
+  ROLES_CHANGED_EVENT,
   ROLES_DELETE_METHOD,
   ROLES_GET_METHOD,
   ROLES_LIKE_METHOD,
@@ -51,10 +63,19 @@ import {
   type RuntimeStatus,
 } from "@codexhost/shared-contracts";
 import {
+  CODEX_STATUS_METHOD,
+  codexStatusParamsSchema,
+  codexStatusResultSchema,
+  type CodexInstallationParams,
+  type CodexInstallationState,
+  type CodexStatusParams,
+  type CodexStatusResult,
   type HarnessInstallationParams,
   type HarnessInstallationState,
   HARNESS_DISPLAY_GET_METHOD,
   HARNESS_DISPLAY_CHANGED_METHOD,
+  HARNESS_INSPECTION_CHANGED_METHOD,
+  harnessInspectionChangedParamsSchema,
   HARNESS_DISPLAY_CAPABILITIES_METHOD,
   harnessDisplayCapabilitiesSchema,
   HARNESS_DISPLAY_SET_METHOD,
@@ -66,9 +87,15 @@ import {
   desktopShellOpenParamsSchema,
   desktopShellOpenResultSchema,
   type DesktopShellOpenResult,
+  WEB_CONNECT_DEVICES_METHOD,
+  webConnectDevicesRequestParamsSchema,
+  webConnectDevicesRequestResultSchema,
+  type WebConnectDevicesRequestParams,
+  type WebConnectDevicesRequestResult,
   WEB_OPEN_METHOD,
   webOpenParamsSchema,
   webOpenResultSchema,
+  type WebOpenParams,
   type WebOpenResult,
   consoleOpenParamsSchema,
   consoleOpenResultSchema,
@@ -185,7 +212,10 @@ import {
   type UpdateStartResult,
   type UpdateStatusResult,
 } from "@codexhost/shared-contracts";
-import { runRendererInstallation } from "./renderer-installation-client.js";
+import {
+  runRendererCodexInstallation,
+  runRendererInstallation,
+} from "./renderer-installation-client.js";
 
 import {
   createRendererRequestSender,
@@ -314,8 +344,15 @@ export interface RendererModelClient extends Partial<RendererSessionImportClient
   patchHarnessPreferences?(input: HarnessPreferencePatch): Promise<HarnessPreferenceSnapshot>;
   subscribeHarnessPreferences?(listener: () => void): () => void;
   installation?(input: HarnessInstallationParams): Promise<HarnessInstallationState>;
+  inspectCodexStatus?(
+    input?: CodexStatusParams,
+    options?: RendererRequestOptions,
+  ): Promise<CodexStatusResult>;
+  codexInstallation?(input: CodexInstallationParams): Promise<CodexInstallationState>;
   getHarnessDisplayCapabilities?(): Promise<{ events: boolean }>;
   subscribeHarnessDisplaySettings?(listener: () => void): () => void;
+  /** Background availability revalidation changed this Harness's cached inspection. */
+  subscribeHarnessInspectionChanged?(listener: (harnessId: string) => void): () => void;
   getHarnessDisplaySettings?(): Promise<HarnessDisplaySettings>;
   setHarnessDisplaySettings?(input: HarnessDisplaySet): Promise<HarnessDisplaySettings>;
   getHarnessLaunchSettings?(input: HarnessLaunchSettingsGet): Promise<HarnessLaunchSettings>;
@@ -337,6 +374,9 @@ export interface RendererModelClient extends Partial<RendererSessionImportClient
   readHostExtensionCatalogScreenshot?(
     input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.catalogScreenshot>,
   ): Promise<HostExtensionsRpcResult<typeof HOST_EXTENSIONS_RPC.catalogScreenshot>>;
+  likeHostExtension?(
+    input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.like> | string,
+  ): Promise<HostExtensionsRpcResult<typeof HOST_EXTENSIONS_RPC.like>>;
   installHostExtension?(
     input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.install>,
   ): Promise<HostExtensionsRpcResult<typeof HOST_EXTENSIONS_RPC.install>>;
@@ -407,6 +447,8 @@ export interface RendererModelClient extends Partial<RendererSessionImportClient
   readUpdateStatus(): Promise<UpdateStatusResult>;
   getGitHubStarStatus?(): Promise<GitHubStarState>;
   starGitHubRepository?(): Promise<GitHubStarState>;
+  getExtensionAutoStar?(params?: ExtensionAutoStarGetParams): Promise<ExtensionAutoStarState>;
+  setExtensionAutoStar?(enabled: boolean): Promise<ExtensionAutoStarState>;
   getMacOsSigningStatus?(): Promise<MacOsLocalSigningStatus | null>;
   setupMacOsSigning?(): Promise<MacOsLocalSigningStatus>;
   removeMacOsSigning?(): Promise<MacOsLocalSigningStatus>;
@@ -416,7 +458,10 @@ export interface RendererModelClient extends Partial<RendererSessionImportClient
   acknowledgeReleaseAnnouncement?(input: ReleaseAnnouncementAcknowledgeParams): Promise<void>;
   openConsole?(): Promise<ConsoleOpenResult>;
   openExternalUrl?(url: string): Promise<void>;
-  openWeb?(): Promise<WebOpenResult>;
+  openWeb?(input?: WebOpenParams): Promise<WebOpenResult>;
+  requestWebConnectDevices?(
+    input: WebConnectDevicesRequestParams,
+  ): Promise<WebConnectDevicesRequestResult>;
   openDesktopShell?(): Promise<DesktopShellOpenResult>;
   inspectCodexAccountUsage?(input: CodexAccountUsageParams): Promise<CodexAccountUsageResult>;
   listHarnessAccountSources?(): Promise<HarnessAccountSourceListResult>;
@@ -429,7 +474,7 @@ export interface RendererModelClient extends Partial<RendererSessionImportClient
   listCodexAccounts(): Promise<CodexAccountListResult>;
   refreshCodexAccounts(): Promise<CodexAccountListResult>;
   subscribeCodexAccounts?(listener: (state: CodexAccountChanged) => void): () => void;
-  /** Send a strictly allowlisted Group Chat, Role, thread/list, or model/list JSON-RPC request. */
+  /** Send a strictly allowlisted Group Chat, Role, thread/list, thread/tree/read, model/list, or config/read JSON-RPC request. */
   sendDesktopSurfaceRequest?<T = unknown>(
     method: string,
     params?: Record<string, unknown>,
@@ -440,6 +485,7 @@ export interface RendererModelClient extends Partial<RendererSessionImportClient
     readonly cwd?: string | undefined;
   }): Promise<{ readonly threadId: HostThreadId }>;
   subscribeGroupsChanged?(listener: (params: { roomId?: string }) => void): () => void;
+  subscribeRolesChanged?(listener: () => void): () => void;
 }
 
 export function createThreadUsageSubscriptionRelay(): {
@@ -709,6 +755,17 @@ export function createRendererModelClient(
     async installation(input: HarnessInstallationParams): Promise<HarnessInstallationState> {
       return runRendererInstallation(manager.sendRequest, input);
     },
+    async inspectCodexStatus(
+      input: CodexStatusParams = {},
+      options?: RendererRequestOptions,
+    ): Promise<CodexStatusResult> {
+      const params = codexStatusParamsSchema.parse(input);
+      const result = await manager.sendRequest(CODEX_STATUS_METHOD, params, options);
+      return codexStatusResultSchema.parse(result);
+    },
+    async codexInstallation(input: CodexInstallationParams): Promise<CodexInstallationState> {
+      return runRendererCodexInstallation(manager.sendRequest, input);
+    },
     async getHarnessDisplayCapabilities() {
       if (!notificationTarget(source)) return { events: false };
       return harnessDisplayCapabilitiesSchema.parse(
@@ -720,6 +777,18 @@ export function createRendererModelClient(
         notificationTarget(source)?.addNotificationCallback?.(
           HARNESS_DISPLAY_CHANGED_METHOD,
           listener,
+        ) ?? (() => {})
+      );
+    },
+    subscribeHarnessInspectionChanged(listener: (harnessId: string) => void) {
+      return (
+        notificationTarget(source)?.addNotificationCallback?.(
+          HARNESS_INSPECTION_CHANGED_METHOD,
+          (value) => {
+            if (!isRecord(value) || value.method !== HARNESS_INSPECTION_CHANGED_METHOD) return;
+            const parsed = harnessInspectionChangedParamsSchema.safeParse(value.params);
+            if (parsed.success) listener(parsed.data.harnessId);
+          },
         ) ?? (() => {})
       );
     },
@@ -820,7 +889,12 @@ export function createRendererModelClient(
       const params = threadInspectionParamsSchema.parse(input);
       let result: unknown;
       try {
-        result = await manager.sendRequest(THREAD_INSPECT_METHOD, params);
+        result = await manager.sendRequest(THREAD_INSPECT_METHOD, params).catch((error) => {
+          // Hosts that predate the flag reject it and always await the capabilities.
+          if (!params.awaitHistoryCapabilities || !isInvalidParams(error)) throw error;
+          const { awaitHistoryCapabilities: _, ...base } = params;
+          return manager.sendRequest(THREAD_INSPECT_METHOD, base);
+        });
       } catch (error) {
         if (!(error instanceof RendererMethodUnavailableError)) throw error;
 
@@ -856,25 +930,49 @@ export function createRendererModelClient(
         throw new Error("Renderer Usage notification callback is unavailable");
       }
       let disposed = false;
-      const generations = new Map<ThreadUsageInspectionParams["threadId"], number>();
+      const states = new Map<
+        ThreadUsageInspectionParams["threadId"],
+        { inFlight: boolean; pending: boolean }
+      >();
+      const drain = (threadId: ThreadUsageInspectionParams["threadId"]): void => {
+        if (disposed) return;
+        const state = states.get(threadId);
+        if (!state || state.inFlight || !state.pending) return;
+        state.inFlight = true;
+        state.pending = false;
+        void inspectThreadUsage({ threadId })
+          .then((update) => {
+            if (!disposed && states.get(threadId) === state) listener(update);
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (disposed || states.get(threadId) !== state) return;
+            state.inFlight = false;
+            if (state.pending) {
+              drain(threadId);
+            } else {
+              states.delete(threadId);
+            }
+          });
+      };
       const removeNotificationCallback = notifications.addNotificationCallback(
         THREAD_USAGE_REFRESH_METHODS,
         (notification) => {
           const threadId = notifiedThreadId(notification);
           if (!threadId) return;
-          const generation = (generations.get(threadId) ?? 0) + 1;
-          generations.set(threadId, generation);
-          void inspectThreadUsage({ threadId })
-            .then((update) => {
-              if (!disposed && generations.get(threadId) === generation) listener(update);
-            })
-            .catch(() => undefined);
+          let state = states.get(threadId);
+          if (!state) {
+            state = { inFlight: false, pending: false };
+            states.set(threadId, state);
+          }
+          state.pending = true;
+          drain(threadId);
         },
       );
       return () => {
         if (disposed) return;
         disposed = true;
-        generations.clear();
+        states.clear();
         removeNotificationCallback();
       };
     },
@@ -957,6 +1055,15 @@ export function createRendererModelClient(
           HOST_EXTENSIONS_RPC.catalogScreenshot,
           schema.params.parse(input),
         ),
+      );
+    },
+    async likeHostExtension(
+      input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.like> | string,
+    ) {
+      const schema = hostExtensionsRpcSchemas[HOST_EXTENSIONS_RPC.like];
+      const params = typeof input === "string" ? { id: input } : input;
+      return schema.result.parse(
+        await manager.sendRequest(HOST_EXTENSIONS_RPC.like, schema.params.parse(params)),
       );
     },
     async installHostExtension(input: HostExtensionsRpcParams<typeof HOST_EXTENSIONS_RPC.install>) {
@@ -1077,6 +1184,22 @@ export function createRendererModelClient(
     async starGitHubRepository() {
       return githubStarStateSchema.parse(await manager.sendRequest(GITHUB_STAR_ADD_METHOD, {}));
     },
+    async getExtensionAutoStar(params?: ExtensionAutoStarGetParams) {
+      return extensionAutoStarStateSchema.parse(
+        await manager.sendRequest(
+          EXTENSION_AUTO_STAR_GET_METHOD,
+          extensionAutoStarGetParamsSchema.parse(params ?? {}),
+        ),
+      );
+    },
+    async setExtensionAutoStar(enabled: boolean) {
+      return extensionAutoStarStateSchema.parse(
+        await manager.sendRequest(
+          EXTENSION_AUTO_STAR_SET_METHOD,
+          extensionAutoStarSetParamsSchema.parse({ enabled }),
+        ),
+      );
+    },
     async getMacOsSigningStatus(): Promise<MacOsLocalSigningStatus | null> {
       const result = await manager.sendRequest(
         MACOS_SIGNING_STATUS_METHOD,
@@ -1111,9 +1234,23 @@ export function createRendererModelClient(
       const params = releaseAnnouncementAcknowledgeParamsSchema.parse(input);
       await manager.sendRequest(RELEASE_ANNOUNCEMENT_ACKNOWLEDGE_METHOD, params);
     },
-    async openWeb(): Promise<WebOpenResult> {
-      const result = await manager.sendRequest(WEB_OPEN_METHOD, webOpenParamsSchema.parse({}));
-      return webOpenResultSchema.parse(result);
+    async openWeb(input: WebOpenParams = {}): Promise<WebOpenResult> {
+      const params = webOpenParamsSchema.parse(input);
+      try {
+        const result = await manager.sendRequest(WEB_OPEN_METHOD, params);
+        return webOpenResultSchema.parse(result);
+      } catch (error) {
+        if (params.backgroundOnly === undefined || !isInvalidParams(error)) throw error;
+        const result = await manager.sendRequest(WEB_OPEN_METHOD, {});
+        return webOpenResultSchema.parse(result);
+      }
+    },
+    async requestWebConnectDevices(
+      input: WebConnectDevicesRequestParams,
+    ): Promise<WebConnectDevicesRequestResult> {
+      const params = webConnectDevicesRequestParamsSchema.parse(input);
+      const result = await manager.sendRequest(WEB_CONNECT_DEVICES_METHOD, params);
+      return webConnectDevicesRequestResultSchema.parse(result);
     },
     async openDesktopShell(): Promise<DesktopShellOpenResult> {
       const result = await manager.sendRequest(
@@ -1233,6 +1370,14 @@ export function createRendererModelClient(
         listener(roomId !== undefined ? { roomId } : {});
       });
     },
+    subscribeRolesChanged(listener: () => void): () => void {
+      const notifications = notificationTarget(source);
+      if (!notifications?.addNotificationCallback) return () => {};
+      return notifications.addNotificationCallback(ROLES_CHANGED_EVENT, (notification) => {
+        if (!isRecord(notification) || notification.method !== ROLES_CHANGED_EVENT) return;
+        listener();
+      });
+    },
   });
 }
 
@@ -1242,6 +1387,7 @@ const ALLOWED_DESKTOP_SURFACE_METHODS: ReadonlySet<string> = new Set([
   GROUPS_CREATE_METHOD,
   GROUPS_UPDATE_METHOD,
   GROUPS_STOP_METHOD,
+  GROUPS_CANCEL_WAKE_METHOD,
   GROUPS_DELETE_METHOD,
   GROUPS_ADD_MEMBER_METHOD,
   GROUPS_UPDATE_MEMBER_METHOD,
@@ -1251,14 +1397,20 @@ const ALLOWED_DESKTOP_SURFACE_METHODS: ReadonlySet<string> = new Set([
   GROUPS_READ_MEMORY_METHOD,
   GROUPS_UPDATE_MEMORY_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
+  GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
+  GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
+  HARNESS_INSPECT_METHOD,
   ROLES_LIST_METHOD,
   ROLES_GET_METHOD,
   ROLES_SAVE_METHOD,
   ROLES_DELETE_METHOD,
   ROLES_CATALOG_METHOD,
   ROLES_LIKE_METHOD,
+  ROLES_AVATAR_METHOD,
+  "codexhost/thread/tree/read",
   "thread/list",
   "model/list",
+  "config/read",
 ]);
 
 function isInvalidParams(error: unknown): boolean {

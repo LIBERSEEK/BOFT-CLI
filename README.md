@@ -254,6 +254,8 @@ Devin: ◐ indicates conditional support or pending native validation. Thinking 
 
 ## Agents hand work to each other
 
+Use [Group Chat](docs/architecture/multi-harness-group-chat.md) to give Agents and custom roles shared memory and pass work with `@mentions`. [Cross-Harness Handoff](docs/architecture/cross-harness-handoff.md) transfers selected conversation context to another Agent. Pair Hosts through [Remote Peers](docs/product/multi-remote-peers.md) to delegate across machines and receive the result in the originating session.
+
 Type `#` in the chat input, pick an Agent, and hand it a self-contained task:
 
 > Have `#claude-code` review this change on its own and flag any compatibility risks.

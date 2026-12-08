@@ -15,10 +15,16 @@ import {
   shouldAutoFocusTextInput,
   Tooltip,
 } from "@deepseek-ai/dsh-client-ui-primitives";
-import type { PropsLocale, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
+import type { PropsLocale, PropsRuntime, TranslateNS } from "@deepseek-ai/dsh-client-ui-slots";
 import type { ComposerBlocks } from "@deepseek-ai/dsh-client-ui-conversation/client";
-import { VOICE_LEVEL_BARS, type VoiceInput, type VoiceInputState } from "./voice-input.ts";
+import {
+  VOICE_LEVEL_BARS,
+  type VoiceComposerActions,
+  type VoiceInput,
+  type VoiceInputState,
+} from "./voice-input.ts";
 import { voiceApi } from "./api.ts";
+import { en as importEn, type ImportLocaleKey } from "./locales.ts";
 import { settingsOpenStore } from "./settings-open-store.ts";
 import css from "./VoiceInput.module.css";
 
@@ -42,7 +48,7 @@ export const VOICE_SHORTCUT_KEYS = isMac ? ["⌘", "⇧", "Space"] : ["Ctrl", "S
 
 const VOICE_VISIBILITY_REFRESH_THROTTLE_MS = 30_000;
 
-interface CachedVoiceStatus {
+export interface CachedVoiceStatus {
   readonly available: boolean;
   readonly audioFormat: "native" | "wav";
 }
@@ -154,7 +160,7 @@ export function retainVoiceStatusWatchers(): () => void {
   };
 }
 
-function subscribeCachedVoiceStatus(listener: () => void): () => void {
+export function subscribeCachedVoiceStatus(listener: () => void): () => void {
   ensureVoiceStatusWatchers();
   voiceStatusSubscribers.add(listener);
   if (voiceStatusFetchedAt === 0) {
@@ -166,9 +172,21 @@ function subscribeCachedVoiceStatus(listener: () => void): () => void {
   };
 }
 
-function getCachedVoiceStatusSnapshot(): CachedVoiceStatus {
+export function getCachedVoiceStatusSnapshot(): CachedVoiceStatus {
   return cachedVoiceStatus;
 }
+
+/** Fallback translator when a host surface passes `voice` without a bound `codexhostImport` locale. */
+export const fallbackVoiceTranslate = ((
+  key: ImportLocaleKey,
+  params?: Record<string, string | number>,
+): string => {
+  const template = importEn[key] ?? key;
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/gu, (_, name: string) =>
+    params[name] !== undefined ? String(params[name]) : `{${name}}`,
+  );
+}) as TranslateNS<"codexhostImport">;
 
 /** Reset module-level voice status cache (for unit tests). */
 export function resetCachedVoiceStatusForTest(): void {
@@ -180,13 +198,21 @@ export function resetCachedVoiceStatusForTest(): void {
   cachedVoiceStatus = INITIAL_VOICE_STATUS;
 }
 
-function useVoiceState(voice: VoiceInput, sessionId: string): VoiceInputState {
+export function useVoiceState(voice: VoiceInput, sessionId: string): VoiceInputState {
   const subscribe = useCallback(
     (listener: () => void) => voice.subscribe(sessionId, listener),
     [voice, sessionId],
   );
   const getSnapshot = useCallback(() => voice.getSnapshot(sessionId), [voice, sessionId]);
-  return useSyncExternalStore(subscribe, getSnapshot);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+export function useCachedVoiceStatus(): CachedVoiceStatus {
+  return useSyncExternalStore(
+    subscribeCachedVoiceStatus,
+    getCachedVoiceStatusSnapshot,
+    getCachedVoiceStatusSnapshot,
+  );
 }
 
 /**
@@ -240,8 +266,38 @@ function useVoiceTray(tray: VoiceTray, sessionId: string): boolean {
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
-const isLive = (state: VoiceInputState) =>
-  state.phase === "permission" || state.phase === "recording" || state.phase === "transcribing";
+export function isVoicePhaseLive(phase: VoiceInputState["phase"]): boolean {
+  return phase === "permission" || phase === "recording" || phase === "transcribing";
+}
+
+export const isVoiceLive = (state: VoiceInputState): boolean => isVoicePhaseLive(state.phase);
+
+const isLive = isVoiceLive;
+
+/** Primary send/Enter action override active while voice capture or transcription is live. */
+export interface VoicePrimaryAction {
+  readonly disabled: boolean;
+  run(): void;
+}
+
+/**
+ * Shared primary-action rule for both ordinary and group composers while voice
+ * input is live (`permission`, `recording`, or `transcribing`): recording sends
+ * after transcription completes; permission and transcribing block premature send.
+ */
+export function resolveVoicePrimaryAction(
+  voice: VoiceInput | undefined,
+  targetId: string,
+  phase: VoiceInputState["phase"] = voice?.getSnapshot(targetId).phase ?? "idle",
+): VoicePrimaryAction | undefined {
+  if (voice === undefined || !isVoicePhaseLive(phase)) return undefined;
+  return {
+    disabled: phase !== "recording",
+    run: () => {
+      voice.send(targetId);
+    },
+  };
+}
 
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -300,12 +356,10 @@ export function VoiceInputButton({
     voice.syncBinding(sessionId, inputActions, locked, available);
   }, [voice, sessionId, inputActions, locked, available]);
   useLayoutEffect(() => {
-    if (!live) return;
-    return inputActions.bindPrimaryAction({
-      disabled: state.phase !== "recording",
-      run: () => voice.send(sessionId),
-    });
-  }, [voice, sessionId, inputActions, live, state.phase]);
+    const action = resolveVoicePrimaryAction(voice, sessionId, state.phase);
+    if (action === undefined) return;
+    return inputActions.bindPrimaryAction(action);
+  }, [voice, sessionId, inputActions, state.phase]);
 
   useLayoutEffect(() => {
     const entry = entryRef.current;
@@ -421,7 +475,7 @@ export function VoiceActivity({
  * Inline: the bar grows to the left and "Done" takes the microphone's own place.
  * Strip: cancel, level, timer and "Done" fill the toolbar; the main submit sends.
  */
-function VoiceRecorder({
+export function VoiceRecorder({
   voice,
   sessionId,
   state,
@@ -548,12 +602,110 @@ function SendIcon() {
   );
 }
 
-/** Errors, undo and unplaced results, inside the composer card above the draft. */
-export function VoiceNotice({
+/** Reusable voice trigger / inline recorder for non-slot composers (e.g. Group Chat). */
+export function VoiceComposerTrigger({
+  voice,
+  targetId,
+  actions,
+  locked,
+  stacked,
+  t = fallbackVoiceTranslate,
+}: {
+  readonly voice: VoiceInput;
+  readonly targetId: string;
+  readonly actions: VoiceComposerActions;
+  readonly locked: boolean;
+  readonly stacked: boolean;
+  readonly t?: TranslateNS<"codexhostImport"> | undefined;
+}) {
+  const state = useVoiceState(voice, targetId);
+  const voiceStatus = useCachedVoiceStatus();
+  const available = voiceStatus.available;
+  const live = isVoiceLive(state);
+  const visible = live || (available && state.phase === "idle");
+
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+
+  useLayoutEffect(() => {
+    voice.setAudioFormat(voiceStatus.audioFormat);
+  }, [voice, voiceStatus.audioFormat]);
+  useLayoutEffect(() => voice.bind(targetId, actionsRef.current), [voice, targetId]);
+  useLayoutEffect(() => {
+    voice.syncBinding(targetId, actions, locked, available);
+  }, [voice, targetId, actions, locked, available]);
+
+  if (!visible || (live && stacked)) return null;
+  return (
+    <span
+      className={css.entry}
+      data-composer-tray={stacked ? "stacked" : "inline"}
+      data-live={live ? "" : undefined}
+    >
+      {live ? (
+        <VoiceRecorder
+          voice={voice}
+          sessionId={targetId}
+          state={state}
+          locked={locked}
+          layout="inline"
+          t={t}
+        />
+      ) : (
+        <Tooltip portal side="top" label={t("voice.label")} shortcutKeys={VOICE_SHORTCUT_KEYS}>
+          <button
+            type="button"
+            className={css.icon}
+            aria-label={t("voice.label")}
+            data-group-voice-trigger=""
+            disabled={locked}
+            onMouseDown={keepDesktopFocus}
+            onClick={() => void voice.start(targetId)}
+          >
+            <IconMicrophoneOutlineMedium size={16} />
+          </button>
+        </Tooltip>
+      )}
+    </span>
+  );
+}
+
+/** Reusable stacked recorder strip for compact / narrow composers. */
+export function VoiceComposerStrip({
+  voice,
+  targetId,
+  locked,
+  t = fallbackVoiceTranslate,
+}: {
+  readonly voice: VoiceInput;
+  readonly targetId: string;
+  readonly locked: boolean;
+  readonly t?: TranslateNS<"codexhostImport"> | undefined;
+}) {
+  const state = useVoiceState(voice, targetId);
+  if (!isVoiceLive(state)) return null;
+  return (
+    <VoiceRecorder
+      voice={voice}
+      sessionId={targetId}
+      state={state}
+      locked={locked}
+      layout="strip"
+      t={t}
+    />
+  );
+}
+
+/** Standalone voice notice card/banner for non-slot composers (e.g. Group Chat). */
+export function VoiceNoticePanel({
   voice,
   sessionId,
-  t,
-}: PropsRuntime<"conversation.input.notice"> & Locale & VoiceFace) {
+  t = fallbackVoiceTranslate,
+}: {
+  readonly voice: VoiceInput;
+  readonly sessionId: string;
+  readonly t?: TranslateNS<"codexhostImport"> | undefined;
+}) {
   const state = useVoiceState(voice, sessionId);
   const discard = () => voice.discard(sessionId);
   if (state.phase === "cancelled") {
@@ -633,6 +785,15 @@ export function VoiceNotice({
       <CloseButton label={t("voice.discard")} onClick={discard} />
     </div>
   );
+}
+
+/** Errors, undo and unplaced results, inside the composer card above the draft. */
+export function VoiceNotice({
+  voice,
+  sessionId,
+  t,
+}: PropsRuntime<"conversation.input.notice"> & Locale & VoiceFace) {
+  return <VoiceNoticePanel voice={voice} sessionId={sessionId} t={t} />;
 }
 
 function CloseButton({ label, onClick }: { label: string; onClick: () => void }) {
