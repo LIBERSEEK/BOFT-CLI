@@ -191,7 +191,7 @@ describe("official Codex discovery and channel classification", () => {
 
     const discovered = await discoverOfficialCodexExecutable(
       "",
-      { PATH: binDir, HOME: root, ...(windows ? { PATHEXT: ".CMD;.EXE" } : {}) },
+      { PATH: binDir, HOME: root, ...(windows ? { PATHEXT: ".cmd;.exe" } : {}) },
       windows
         ? { readVersion: async (command) => (command === executable ? "0.166.0" : null) }
         : {},
@@ -226,7 +226,7 @@ describe("official Codex discovery and channel classification", () => {
 
     const discovered = await discoverOfficialCodexExecutable(
       "",
-      { PATH: path.dirname(linkedBin), HOME: root, ...(windows ? { PATHEXT: ".EXE" } : {}) },
+      { PATH: path.dirname(linkedBin), HOME: root, ...(windows ? { PATHEXT: ".exe" } : {}) },
       windows ? { readVersion: async (command) => (command === linkedBin ? "0.165.0" : null) } : {},
     );
 
@@ -247,7 +247,7 @@ describe("official Codex discovery and channel classification", () => {
 
     const discovered = await discoverOfficialCodexExecutable(
       "",
-      { PATH: path.dirname(oldBin), HOME: root, ...(windows ? { PATHEXT: ".EXE" } : {}) },
+      { PATH: path.dirname(oldBin), HOME: root, ...(windows ? { PATHEXT: ".exe" } : {}) },
       windows ? { readVersion: async (command) => (command === oldBin ? "0.150.0" : null) } : {},
     );
 

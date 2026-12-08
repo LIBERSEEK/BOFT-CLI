@@ -65,7 +65,8 @@ describe("HostExtensionManager likes", () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     for (const dispose of cleanup.splice(0).reverse()) await dispose();
-    await rm(dataDir, { recursive: true, force: true });
+    // Catalog responses may return while their atomic disk cache write finishes.
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   it("merges remote stats likes with local myLikes, serializes concurrent clicks, enforces persisted 5-like cap, and prevents stale regressions", async () => {
