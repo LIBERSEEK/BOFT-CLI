@@ -61,6 +61,7 @@ import {
 
 export type {
   RendererConnectionAgentSnapshot,
+  RendererConnectionCodexSnapshot,
   RendererConnectionDiagnostics,
   RendererConnectionHostSnapshot,
   RendererConnectionSnapshot,

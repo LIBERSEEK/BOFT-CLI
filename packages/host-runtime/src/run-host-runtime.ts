@@ -476,6 +476,7 @@ export async function runHostRuntime(input: {
           });
           const shared = {
             officialRuntimeScope: official.officialRuntimeScope,
+            codexRuntimeControl: official.codexRuntimeControl,
             accountControl: official.accountControl,
           };
           if (!remoteControlPlan) {

@@ -115,6 +115,7 @@ export function sharedHostDesktop(
       desktopOutput: streams.output,
       diagnosticOutput: streams.diagnosticOutput,
       officialRuntimeScope: options.official.officialRuntimeScope,
+      codexRuntimeControl: options.official.codexRuntimeControl,
       accountControl: options.official.accountControl,
       mappingStore: options.store,
       closeMappingStoreOnExit: false,

@@ -4,7 +4,10 @@ import type { AgentGroupSection } from "../agent-group-preference.js";
 import type { RendererAgentAvailability } from "../agent-selection-state.js";
 import { createRendererAgentIcon } from "../renderer-agent-icon.js";
 import type { RendererAdapterStatus } from "../versioned-renderer-adapter.js";
-import type { RendererConnectionAgentSnapshot } from "./connections-page.js";
+import type {
+  RendererConnectionAgentSnapshot,
+  RendererConnectionCodexSnapshot,
+} from "./connections-page.js";
 import { harnessVersionLabel } from "./harness-version-messages.js";
 import type { HarnessVersionPanel } from "./harness-version-panel.js";
 import { createRendererSettingsBrandGlyph, createRendererSettingsIcon } from "./icons.js";
@@ -20,6 +23,7 @@ export interface ConnectionListItem {
   readonly availability: ConnectionAvailability;
   readonly error: CodexhostError | null;
   readonly agentSnapshot?: RendererConnectionAgentSnapshot;
+  readonly codexSnapshot?: RendererConnectionCodexSnapshot;
   readonly openWebUi?: () => Promise<void>;
   readonly install?: () => void;
   readonly installError?: string;
@@ -95,6 +99,8 @@ export function createConnectionIdentityIcon(
     container.append(
       createRendererAgentIcon(item.agentSnapshot.agent, size, document, item.agentSnapshot.plugin),
     );
+  } else if (item.codexSnapshot) {
+    container.append(createRendererAgentIcon("codex", size, document));
   } else {
     container.append(createRendererSettingsBrandGlyph(size));
   }
@@ -137,6 +143,7 @@ export function reconcileElementChildren(
 }
 
 function identityIconSignature(item: ConnectionListItem): string {
+  if (item.codexSnapshot) return "codex";
   if (!item.agentSnapshot) return "adapter";
   const plugin = item.agentSnapshot.plugin as { icon?: unknown; iconStyle?: unknown } | undefined;
   return `${item.agentSnapshot.agent}:${String(plugin?.icon ?? "")}:${String(plugin?.iconStyle ?? "")}`;
@@ -253,17 +260,43 @@ export function createConnectionRowView(
         status.dataset.connectionTone = tone;
       }
       const statusText =
-        item.error?.code === "authenticationRequired"
-          ? messages.connectionLoginRequired
-          : item.error?.code === "configurationRequired"
-            ? messages.connectionConfigurationRequired
-            : connectionStatusLabel(item.availability, messages, item.error !== null);
+        item.codexSnapshot?.status?.status === "outdated"
+          ? messages.codexEngine.statusOutdatedShort
+          : item.error?.code === "authenticationRequired"
+            ? messages.connectionLoginRequired
+            : item.error?.code === "configurationRequired"
+              ? messages.connectionConfigurationRequired
+              : connectionStatusLabel(item.availability, messages, item.error !== null);
       if (status.textContent !== statusText) {
         status.textContent = statusText;
       }
 
       const nextActions: HTMLElement[] = [];
-      if (item.error) {
+      if (item.codexSnapshot?.availability === "notInstalled" && item.install) {
+        if (!installButton) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "settings-connection-install-link";
+          button.append(createRendererSettingsIcon("download", 17));
+          button.addEventListener("click", (event) => {
+            event.stopPropagation();
+            currentSelect();
+            currentItem?.install?.();
+          });
+          installButton = button;
+        }
+        installButton.disabled =
+          item.availability === "installing" || item.availability === "checking";
+        const installLabel = messages.connectionInstall;
+        const ariaLabel = `${installLabel}: ${item.name}`;
+        if (installButton.getAttribute("aria-label") !== ariaLabel) {
+          installButton.setAttribute("aria-label", ariaLabel);
+        }
+        if (installButton.title !== installLabel) {
+          installButton.title = installLabel;
+        }
+        nextActions.push(installButton);
+      } else if (item.error) {
         if (!viewErrorButton) {
           const button = document.createElement("button");
           button.type = "button";
