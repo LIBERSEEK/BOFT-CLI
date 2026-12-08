@@ -5,7 +5,7 @@
  *   via `GET /api/peer/v1/update`, tolerates restart disconnects, and completes once the peer
  *   reconnects with an updated manifest version.
  * - Path B (`ssh`): When an SSH-managed peer returns HTTP 404 (legacy version without
- *   `/api/peer/v1/update`), upgrades `@codexhost/cli` and restarts its background services via
+ *   `/api/peer/v1/update`), upgrades `@liberseek/boft-cli` and restarts its background services via
  *   the managed SSH channel, then reconnects the tunnel and refreshes the manifest.
  * - Path C (`unsupported-legacy`): When a non-SSH peer returns HTTP 404, returns a structured
  *   degradation guide with copyable official upgrade commands instead of an opaque error.
@@ -17,8 +17,8 @@ import { isSshPeerRecord } from "./peer-host-store.ts";
 import { sanitizePairingError } from "./peer-pairing.ts";
 import type { SshUpgradeResult } from "./peer-ssh-tunnel.ts";
 
-export const LEGACY_RECOMMENDED_UPGRADE_COMMAND = "codexhost update";
-export const LEGACY_NPM_UPGRADE_COMMAND = "npm install -g @codexhost/cli@latest";
+export const LEGACY_RECOMMENDED_UPGRADE_COMMAND = "boft update";
+export const LEGACY_NPM_UPGRADE_COMMAND = "npm install -g @liberseek/boft-cli@latest";
 
 const DEFAULT_POLL_INTERVAL_MS = 1_500;
 const DEFAULT_POLL_TIMEOUT_MS = 10 * 60_000;
@@ -630,7 +630,7 @@ export class PeerUpgradeCoordinator {
   ): Promise<void> {
     const signal = entry.abort.signal;
     try {
-      // Always install `@codexhost/cli@latest` on the SSH fallback path rather than pinning a
+      // Always install `@liberseek/boft-cli@latest` on the SSH fallback path rather than pinning a
       // potentially stale or offline-fallback cached version.
       const outcome = await this.deps.upgradeSshRemote(initialClient, {
         ...(sessionId ? { sessionId } : {}),

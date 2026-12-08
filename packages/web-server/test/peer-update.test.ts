@@ -133,7 +133,8 @@ it("caches latest formal release across callers, reuses local update check, and 
       status: null,
       error: "source checkout",
     }),
-    fetchImpl: (async (_input: string | URL | Request, init?: RequestInit) => {
+    fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+      assert.equal(input, "https://api.github.com/repos/LIBERSEEK/BOFT-CLI/releases/latest");
       githubCalls += 1;
       const headers = new Headers(init?.headers);
       seenIfNoneMatch = headers.get("if-none-match");
@@ -706,15 +707,16 @@ it("falls back to Path C graceful degradation for legacy non-SSH peers returning
   assert.equal(parsed.status, "unsupported-legacy");
   assert.equal(parsed.currentVersion, "0.35.0");
   assert.equal(parsed.targetVersion, "0.38.0");
-  assert.equal(parsed.recommendedCommand, "codexhost update");
-  assert.equal(parsed.fallbackCommand, "npm install -g @codexhost/cli@latest");
+  assert.equal(parsed.recommendedCommand, "boft update");
+  assert.equal(parsed.fallbackCommand, "npm install -g @liberseek/boft-cli@latest");
 });
 
 it("falls back to Path B SSH upgrade + restart for legacy SSH peers returning 404 and guards version input", async (t) => {
   // 1. Verify SSH remote command builder & strict version validation prevent command injection.
   const cmd = buildRemoteUpgradeCommand("0.38.0", "/srv/codexhost data");
-  assert.ok(cmd.includes("'@codexhost/cli@0.38.0'"));
+  assert.ok(cmd.includes("'@liberseek/boft-cli@0.38.0'"));
   assert.ok(cmd.includes("'/srv/codexhost data'"));
+  assert.ok(cmd.includes("$_ch_prefix/bin/boft"));
   assert.ok(cmd.includes("web --background"));
   assert.ok(cmd.includes(SSH_INSTALL_VERSION_MARKER));
   assert.ok(cmd.includes(SSH_UPGRADE_RESTARTED_MARKER));
@@ -867,7 +869,7 @@ it("falls back to Path B SSH upgrade + restart for legacy SSH peers returning 40
           ok: true,
           version: "0.38.0",
           restarted: true,
-          message: "Upgraded @codexhost/cli (0.38.0)",
+          message: "Upgraded @liberseek/boft-cli (0.38.0)",
         };
       },
     },
@@ -1026,7 +1028,7 @@ it("fails Path B SSH upgrade when reconnected peer still serves the old version 
           ok: true,
           version: "0.38.0",
           restarted: true,
-          message: "Upgraded @codexhost/cli (0.38.0)",
+          message: "Upgraded @liberseek/boft-cli (0.38.0)",
         };
       },
     },

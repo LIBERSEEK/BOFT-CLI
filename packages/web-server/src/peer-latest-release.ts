@@ -7,7 +7,7 @@
 import * as c from "@codexhost/shared-contracts";
 
 const CODEXHOST_LATEST_RELEASE_URL =
-  "https://api.github.com/repos/BytePioneer-AI/codex-host/releases/latest";
+  "https://api.github.com/repos/LIBERSEEK/BOFT-CLI/releases/latest";
 
 const DEFAULT_TTL_MS = 10 * 60_000;
 const DEFAULT_FAILURE_TTL_MS = 60_000;

@@ -879,8 +879,8 @@ export interface SshUpgradeResult {
 }
 
 /**
- * Upgrade `@codexhost/cli` globally on an existing SSH-managed remote host and restart
- * its background Web + Host services cleanly via `codexhost web --background`.
+ * Upgrade `@liberseek/boft-cli` globally on an existing SSH-managed remote host and restart
+ * its background Web + Host services cleanly via `boft web --background`.
  */
 export async function upgradeRemoteCodexhost(
   config: c.RemotePeerSshConfig,
@@ -939,7 +939,7 @@ export async function upgradeRemoteCodexhost(
       return {
         ok: false,
         errorCode: "remote/ssh-npm-missing",
-        message: "Node.js and npm are required on the remote host to upgrade @codexhost/cli",
+        message: "Node.js and npm are required on the remote host to upgrade @liberseek/boft-cli",
       };
     }
     if (result.spawnError || result.code !== 0) {
@@ -949,7 +949,7 @@ export async function upgradeRemoteCodexhost(
           ok: false,
           errorCode: "remote/ssh-permission-denied",
           message:
-            "Permission denied upgrading @codexhost/cli globally on the remote host; run `codexhost update` or `npm install -g @codexhost/cli@latest` manually on that machine.",
+            "Permission denied upgrading @liberseek/boft-cli globally on the remote host; run `boft update` or `npm install -g @liberseek/boft-cli@latest` manually on that machine.",
         };
       }
       const failure = classifySshExecFailure(result, {
@@ -967,8 +967,8 @@ export async function upgradeRemoteCodexhost(
       ...(installedVersion !== undefined ? { version: installedVersion } : {}),
       restarted,
       message: installedVersion
-        ? `Upgraded @codexhost/cli (${installedVersion})`
-        : "Upgraded @codexhost/cli",
+        ? `Upgraded @liberseek/boft-cli (${installedVersion})`
+        : "Upgraded @liberseek/boft-cli",
     };
   } finally {
     askpassSession?.close();
