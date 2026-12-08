@@ -189,6 +189,7 @@ export function createConnectionRowView(
   let currentSelect: () => void = () => undefined;
   let currentGroup: ConnectionRowGroupController | null = null;
 
+  let installButton: HTMLButtonElement | null = null;
   let viewErrorButton: HTMLButtonElement | null = null;
   let versionAvailableBadge: HTMLElement | null = null;
   let updateButton: HTMLButtonElement | null = null;
