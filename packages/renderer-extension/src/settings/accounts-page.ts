@@ -410,6 +410,14 @@ export function createAccountsSettingsPage(
         // The page remains usable through list and refresh.
       }
       const harnessAccounts = createHarnessAccounts(context.signal, getClient, render);
+      let unsubscribeHarnessAccounts: (() => void) | undefined;
+      try {
+        unsubscribeHarnessAccounts = getClient()?.subscribeHarnessAccounts?.(() => {
+          void harnessAccounts.refresh(false, { silent: true });
+        });
+      } catch {
+        // The page remains usable through list and refresh.
+      }
       void credentialImports.refresh();
       const directoryClient = getClient();
       void directoryClient
@@ -426,6 +434,7 @@ export function createAccountsSettingsPage(
       return () => {
         stopCountdowns();
         unsubscribeAccounts?.();
+        unsubscribeHarnessAccounts?.();
       };
     },
   });

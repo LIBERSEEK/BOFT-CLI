@@ -18,6 +18,7 @@ import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/clie
 import type {} from "@deepseek-ai/dsh-client-ui-settings/client";
 import {
   GROUPS_CHANGED_EVENT,
+  HARNESS_ACCOUNTS_CHANGED_METHOD,
   REMOTE_PEERS_CHANGED_EVENT,
   type AgentRole,
 } from "@codexhost/shared-contracts";
@@ -180,6 +181,7 @@ import { SettingsLauncher, type SettingsLauncherFace } from "./SettingsLauncher.
 import { QuotaFloatingOrb, type QuotaFloatingOrbFace } from "./QuotaFloatingOrb.tsx";
 import { OpsPreferencesRow } from "./OpsPreferencesRow.tsx";
 import { AndroidHostSwitcherAction } from "./AndroidHostSwitcherAction.tsx";
+import { SidebarStarCard, type SidebarStarCardFace } from "./SidebarStarCard.tsx";
 import {
   CodexDesktopRow,
   getCodexDesktopBridge,
@@ -1437,6 +1439,8 @@ export function apply(ctx: ClientContext): void {
           inject: (): QuotaFloatingOrbFace => ({
             connection: scope.get("connection") as ConnectionHandle,
             openSection: (id) => scope.settingsNavigation.openSection(id),
+            subscribeHarnessAccountsChanged: (listener) =>
+              scope.remote.$on(HARNESS_ACCOUNTS_CHANGED_METHOD, listener),
           }),
         },
         QuotaFloatingOrb,
@@ -1643,6 +1647,18 @@ export function apply(ctx: ClientContext): void {
       };
     }, "ui-codexhost: codex desktop setting");
   }
+  ctx.slots.inject("sidebar.footer.action", () =>
+    ctx.slots.register(
+      {
+        name: "sidebar.footer.action",
+        id: "codexhost-sidebar-star-card",
+        order: 5,
+        locale: NS,
+        inject: (): SidebarStarCardFace => ({ connection: ctx.connection }),
+      },
+      SidebarStarCard,
+    ),
+  );
   ctx.slots.inject("sidebar.footer.action", () =>
     ctx.slots.register(
       {

@@ -11,6 +11,12 @@ import {
   codexInstallationStateSchema,
   DELEGATION_HOST_HARNESSES_METHOD,
   DELEGATION_REMOTE_HOSTS_METHOD,
+  GITHUB_STAR_ADD_METHOD,
+  GITHUB_STAR_PROMPT_ACTION_METHOD,
+  GITHUB_STAR_PROMPT_GET_METHOD,
+  githubStarPromptStateSchema,
+  githubStarStateSchema,
+  type GitHubStarPromptActionParams,
   delegationHostHarnessesResultSchema,
   delegationRemoteHostsResultSchema,
   HARNESS_INSTALLATION_METHOD,
@@ -163,6 +169,26 @@ export async function checkHostUpdate(signal: AbortSignal) {
   );
 }
 
+export const githubStarApi = {
+  getPromptState: async (signal: AbortSignal) =>
+    githubStarPromptStateSchema.parse(
+      await callHostRpc(GITHUB_STAR_PROMPT_GET_METHOD, {}, signal, "GitHub Star status failed"),
+    ),
+  starRepository: async (signal: AbortSignal) =>
+    githubStarStateSchema.parse(
+      await callHostRpc(GITHUB_STAR_ADD_METHOD, {}, signal, "GitHub Star action failed"),
+    ),
+  sendPromptAction: async (action: GitHubStarPromptActionParams["action"], signal: AbortSignal) =>
+    githubStarPromptStateSchema.parse(
+      await callHostRpc(
+        GITHUB_STAR_PROMPT_ACTION_METHOD,
+        { action },
+        signal,
+        "GitHub Star prompt action failed",
+      ),
+    ),
+};
+
 export const opsStripApi = {
   listCodexAccounts: async (signal: AbortSignal) =>
     codexAccountListResultSchema.parse(
@@ -190,11 +216,20 @@ export const opsStripApi = {
         "Harness account sources failed",
       ),
     ),
-  inspectHarnessAccount: async (harnessId: string, signal: AbortSignal, refresh?: boolean) =>
+  inspectHarnessAccount: async (
+    harnessId: string,
+    signal: AbortSignal,
+    refresh?: boolean,
+    allowCredentialRefresh?: boolean,
+  ) =>
     harnessAccountInspectResultSchema.parse(
       await callHostRpc(
         "codexhost/harness/accounts/inspect",
-        refresh ? { harnessId, refresh: true } : { harnessId },
+        {
+          harnessId,
+          ...(refresh ? { refresh: true } : {}),
+          ...(allowCredentialRefresh === false ? { allowCredentialRefresh: false } : {}),
+        },
         signal,
         "Harness account inspect failed",
       ),

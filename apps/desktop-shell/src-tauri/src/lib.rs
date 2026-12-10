@@ -12,6 +12,8 @@ mod navigation;
 mod notifications;
 mod preview_window;
 mod readiness;
+mod sidebar_webview;
+mod startup_log;
 mod tray;
 mod visibility;
 mod web_content_recovery;
@@ -120,6 +122,7 @@ struct Shell {
     notifications: Arc<Mutex<NotificationController>>,
     notifications_persist: Arc<Mutex<Option<bool>>>,
     downloads: Arc<download::DownloadManager>,
+    sidebar_browser: Arc<sidebar_webview::SidebarBrowserManager>,
 }
 
 fn allow_navigation(page: &Page, last_login: Option<&Url>, url: &Url) -> Navigation {
@@ -188,8 +191,8 @@ fn permission_response(page: &Page, kind: PermissionKind) -> PermissionResponse 
 }
 
 fn navigate(app: &AppHandle, url: Url) {
-    if let Some(window) = app.get_webview_window(MAIN)
-        && window.navigate(url).is_err()
+    if let Some(webview) = app.get_webview(MAIN)
+        && webview.navigate(url).is_err()
     {
         eprintln!("BOFT CLI: could not navigate the desktop window");
     }
@@ -292,6 +295,7 @@ fn begin_web(app: &AppHandle, replace_page: bool) {
     }
     shell.view.lock().unwrap().page = Page::Loading(Status::Starting, None);
     if replace_page {
+        shell.sidebar_browser.close_all(app);
         navigate_loading(app, Status::Starting);
     }
     if shell.ensure_web.send(()).is_err() {
@@ -383,8 +387,8 @@ const WINDOW_HIDE_RECONCILE_DELAYS: [Duration; 2] =
     [Duration::from_millis(150), Duration::from_millis(450)];
 
 fn apply_window_hidden_state(app: &AppHandle, state: WindowVisibilityState) {
-    if let Some(window) = app.get_webview_window(MAIN) {
-        let _ = window.eval(visibility::sync_script(state));
+    if let Some(webview) = app.get_webview(MAIN) {
+        let _ = webview.eval(visibility::sync_script(state));
     }
 }
 
@@ -411,7 +415,7 @@ fn sync_window_hidden_explicit(app: &AppHandle, hidden: bool) {
 }
 
 fn reconcile_window_hidden(app: &AppHandle, generation: u64) {
-    let Some(window) = app.get_webview_window(MAIN) else {
+    let Some(window) = app.get_window(MAIN) else {
         return;
     };
     let visible = window.is_visible().unwrap_or(true);
@@ -423,7 +427,7 @@ fn reconcile_window_hidden(app: &AppHandle, generation: u64) {
         visibility.apply_reconciled(generation, hidden)
     };
     if let Some(state) = next {
-        let _ = window.eval(visibility::sync_script(state));
+        apply_window_hidden_state(app, state);
     }
 }
 
@@ -475,7 +479,7 @@ fn refresh_window_hidden(window: &tauri::Window) {
 }
 
 pub(crate) fn set_visible(app: &AppHandle, visible: bool) {
-    let Some(window) = app.get_webview_window(MAIN) else {
+    let Some(window) = app.get_window(MAIN) else {
         return;
     };
     if visible {
@@ -504,8 +508,7 @@ pub(crate) fn show_main(app: &AppHandle, route: Option<&str>) {
         return;
     }
     let current_url = if route.is_none() {
-        app.get_webview_window(MAIN)
-            .and_then(|window| window.url().ok())
+        app.get_webview(MAIN).and_then(|webview| webview.url().ok())
     } else {
         None
     };
@@ -549,6 +552,7 @@ pub(crate) fn show_onboarding(app: &AppHandle) {
     view.pending_route = None;
     view.web_content_recovery.reset();
     drop(view);
+    shell.sidebar_browser.close_all(app);
     navigate_onboarding(app);
     set_visible(app, true);
 }
@@ -708,19 +712,26 @@ struct WindowChromeState {
 }
 
 #[tauri::command]
-fn window_start_dragging(window: tauri::WebviewWindow) -> Result<(), String> {
-    window.start_dragging().map_err(|error| error.to_string())
+fn window_start_dragging(webview: tauri::Webview) -> Result<(), String> {
+    webview
+        .window()
+        .start_dragging()
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn window_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
-    window.minimize().map_err(|error| error.to_string())?;
-    schedule_window_hidden_refresh(window.app_handle());
+fn window_minimize(webview: tauri::Webview) -> Result<(), String> {
+    webview
+        .window()
+        .minimize()
+        .map_err(|error| error.to_string())?;
+    schedule_window_hidden_refresh(webview.app_handle());
     Ok(())
 }
 
 #[tauri::command]
-fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> {
+fn window_toggle_maximize(webview: tauri::Webview) -> Result<bool, String> {
+    let window = webview.window();
     if window.is_maximized().unwrap_or(false) {
         window.unmaximize().map_err(|error| error.to_string())?;
         Ok(false)
@@ -731,8 +742,8 @@ fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> 
 }
 
 #[tauri::command]
-fn window_close(window: tauri::WebviewWindow) -> Result<(), String> {
-    window.close().map_err(|error| error.to_string())
+fn window_close(webview: tauri::Webview) -> Result<(), String> {
+    webview.window().close().map_err(|error| error.to_string())
 }
 
 fn parse_window_theme(theme: &str) -> Result<Option<Theme>, String> {
@@ -746,12 +757,13 @@ fn parse_window_theme(theme: &str) -> Result<Option<Theme>, String> {
 
 #[tauri::command]
 fn window_set_theme(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
     theme: String,
 ) -> Result<(), String> {
     let resolved = parse_window_theme(&theme)?;
-    if window.label() == MAIN {
+    let window = webview.window();
+    if webview.label() == MAIN {
         *shell.theme.lock().unwrap() = resolved;
     }
     window
@@ -760,7 +772,8 @@ fn window_set_theme(
 }
 
 #[tauri::command]
-fn window_chrome_state(window: tauri::WebviewWindow) -> WindowChromeState {
+fn window_chrome_state(webview: tauri::Webview) -> WindowChromeState {
+    let window = webview.window();
     WindowChromeState {
         maximized: window.is_maximized().unwrap_or(false),
         fullscreen: window.is_fullscreen().unwrap_or(false),
@@ -769,9 +782,10 @@ fn window_chrome_state(window: tauri::WebviewWindow) -> WindowChromeState {
 
 #[tauri::command]
 fn window_visibility_get(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
 ) -> WindowVisibilityState {
+    let window = webview.window();
     let hidden = compute_window_hidden(
         window.is_visible().unwrap_or(true),
         window.is_minimized().unwrap_or(false),
@@ -803,7 +817,7 @@ fn persist_latest_zoom(
 }
 
 async fn apply_zoom_update(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: &Shell,
     resolve: impl FnOnce(&ZoomController) -> Result<u16, String>,
 ) -> Result<ZoomState, String> {
@@ -816,7 +830,7 @@ async fn apply_zoom_update(
         }
         next
     };
-    window
+    webview
         .set_zoom(percent_to_scale(next_percent))
         .map_err(|error| error.to_string())?;
     let (state, changed) = shell.zoom.lock().unwrap().commit(next_percent);
@@ -833,31 +847,34 @@ async fn apply_zoom_update(
 
 #[tauri::command]
 async fn window_zoom_step(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
     delta: i8,
 ) -> Result<ZoomState, String> {
-    apply_zoom_update(window, &shell, |controller| controller.resolve_step(delta)).await
+    apply_zoom_update(webview, &shell, |controller| controller.resolve_step(delta)).await
 }
 
 #[tauri::command]
 async fn window_zoom_set(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
     percent: u16,
 ) -> Result<ZoomState, String> {
-    apply_zoom_update(window, &shell, |controller| controller.resolve_set(percent)).await
+    apply_zoom_update(webview, &shell, |controller| {
+        controller.resolve_set(percent)
+    })
+    .await
 }
 
 #[tauri::command]
 fn shortcut_recording_set(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
     active: bool,
 ) -> Result<(), String> {
-    require_live_web_window(&window, &shell)?;
+    require_live_web_window(&webview, &shell)?;
     #[cfg(target_os = "macos")]
-    return menu::set_accelerators_suppressed(window.app_handle(), active);
+    return menu::set_accelerators_suppressed(webview.app_handle(), active);
     #[cfg(not(target_os = "macos"))]
     {
         let _ = active;
@@ -887,20 +904,38 @@ fn authorize_web_command(
     Ok(())
 }
 
-fn require_live_web_window(window: &tauri::WebviewWindow, shell: &Shell) -> Result<(), String> {
-    if window.label() != MAIN {
+fn require_live_web_window(webview: &tauri::Webview, shell: &Shell) -> Result<(), String> {
+    if webview.label() != MAIN {
         return Err("Desktop shell commands are only available on the main window".into());
     }
-    let current_url = window.url().map_err(|error| error.to_string())?;
+    let current_url = webview.url().map_err(|error| error.to_string())?;
     let view = shell.view.lock().unwrap();
     authorize_web_command(&view.page, view.last_login.as_ref(), &current_url)
 }
 
-fn require_live_web_login_url(window: &tauri::WebviewWindow, shell: &Shell) -> Result<Url, String> {
-    if window.label() != MAIN {
+#[tauri::command]
+async fn startup_diagnostic_report(
+    webview: tauri::Webview,
+    shell: State<'_, Shell>,
+    diagnostic: startup_log::Diagnostic,
+) -> Result<(), String> {
+    require_live_web_window(&webview, &shell)?;
+    let data_dir = shell.launcher.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || startup_log::record(&data_dir, diagnostic))
+        .await
+        .map_err(|_| "Desktop startup log task failed".to_owned())?
+        .map_err(|error| {
+            let message = format!("Desktop startup log write failed: {:?}", error.kind());
+            eprintln!("{message}");
+            message
+        })
+}
+
+fn require_live_web_login_url(webview: &tauri::Webview, shell: &Shell) -> Result<Url, String> {
+    if webview.label() != MAIN {
         return Err("Downloads are only available from the main window".into());
     }
-    let current_url = window.url().map_err(|error| error.to_string())?;
+    let current_url = webview.url().map_err(|error| error.to_string())?;
     let view = shell.view.lock().unwrap();
     authorize_web_command(&view.page, view.last_login.as_ref(), &current_url)?;
     view.last_login
@@ -936,10 +971,10 @@ async fn query_notification_permission(app: &AppHandle) -> NotificationPermissio
 #[tauri::command]
 async fn notification_get_state(
     app: AppHandle,
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
 ) -> Result<NotificationStatePayload, String> {
-    require_live_web_window(&window, &shell)?;
+    require_live_web_window(&webview, &shell)?;
     let permission = query_notification_permission(&app).await;
     let mut controller = shell.notifications.lock().unwrap();
     controller.sync_background_activity(permission);
@@ -952,10 +987,10 @@ async fn notification_get_state(
 #[tauri::command]
 async fn notification_request_permission(
     app: AppHandle,
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
 ) -> Result<NotificationPermission, String> {
-    require_live_web_window(&window, &shell)?;
+    require_live_web_window(&webview, &shell)?;
     notifications::ensure_windows_aumid();
     let permission_app = app.clone();
     let permission = tauri::async_runtime::spawn_blocking(move || {
@@ -974,11 +1009,11 @@ async fn notification_request_permission(
 #[tauri::command]
 async fn notification_set_enabled(
     app: AppHandle,
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
     enabled: bool,
 ) -> Result<bool, String> {
-    require_live_web_window(&window, &shell)?;
+    require_live_web_window(&webview, &shell)?;
     if enabled {
         notifications::ensure_windows_aumid();
     }
@@ -1002,11 +1037,11 @@ async fn notification_set_enabled(
 #[tauri::command]
 async fn notification_send(
     app: AppHandle,
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
     payload: NotificationSendPayload,
 ) -> Result<bool, String> {
-    require_live_web_window(&window, &shell)?;
+    require_live_web_window(&webview, &shell)?;
     let Some(sanitized) = notifications::sanitize_payload(&payload) else {
         return Ok(false);
     };
@@ -1033,10 +1068,10 @@ async fn notification_send(
 
 #[tauri::command]
 async fn codex_desktop_installed(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
 ) -> Result<bool, String> {
-    require_live_web_window(&window, &shell)?;
+    require_live_web_window(&webview, &shell)?;
     launcher_action(shell.launcher.clone(), Launcher::codex_installed).await
 }
 
@@ -1044,19 +1079,19 @@ async fn codex_desktop_installed(
 /// runs; the Web page in this window stays as it is.
 #[tauri::command]
 async fn open_codex_desktop(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
 ) -> Result<(), String> {
-    require_live_web_window(&window, &shell)?;
+    require_live_web_window(&webview, &shell)?;
     launcher_action(shell.launcher.clone(), Launcher::open_codex).await
 }
 
 #[tauri::command]
 async fn notification_open_settings(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
 ) -> Result<(), String> {
-    require_live_web_window(&window, &shell)?;
+    require_live_web_window(&webview, &shell)?;
     let url = notifications::system_settings_url().ok_or_else(|| {
         "System notification settings cannot be opened on this platform".to_owned()
     })?;
@@ -1071,14 +1106,14 @@ async fn notification_open_settings(
 #[tauri::command]
 async fn download_start(
     app: AppHandle,
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
     id: String,
     session_id: String,
     path: String,
     suggested_name: Option<String>,
 ) -> Result<(), String> {
-    let login_url = require_live_web_login_url(&window, &shell)?;
+    let login_url = require_live_web_login_url(&webview, &shell)?;
     download::start_workspace_download(
         app,
         shell.downloads.clone(),
@@ -1092,27 +1127,92 @@ async fn download_start(
 
 #[tauri::command]
 async fn download_cancel(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
     id: String,
 ) -> Result<bool, String> {
-    require_live_web_window(&window, &shell)?;
+    require_live_web_window(&webview, &shell)?;
     Ok(shell.downloads.cancel(&id))
 }
 
 #[tauri::command]
 async fn download_reveal(
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     shell: State<'_, Shell>,
     id: String,
 ) -> Result<(), String> {
-    require_live_web_window(&window, &shell)?;
+    require_live_web_window(&webview, &shell)?;
     let downloads = shell.downloads.clone();
     tauri::async_runtime::spawn_blocking(move || {
         download::reveal_completed_download(&downloads, &id)
     })
     .await
     .map_err(|error| format!("Reveal download task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn sidebar_browser_ensure(
+    app: AppHandle,
+    webview: tauri::Webview,
+    shell: State<'_, Shell>,
+    tab_id: String,
+    bounds: sidebar_webview::SidebarBrowserBounds,
+    url: Option<String>,
+) -> Result<(), String> {
+    require_live_web_window(&webview, &shell)?;
+    shell
+        .sidebar_browser
+        .ensure(&app, &shell, tab_id, bounds, url)
+}
+
+#[tauri::command]
+fn sidebar_browser_navigate(
+    app: AppHandle,
+    webview: tauri::Webview,
+    shell: State<'_, Shell>,
+    tab_id: String,
+    url: String,
+) -> Result<(), String> {
+    require_live_web_window(&webview, &shell)?;
+    shell.sidebar_browser.navigate(&app, &shell, &tab_id, &url)
+}
+
+#[tauri::command]
+fn sidebar_browser_set_bounds(
+    app: AppHandle,
+    webview: tauri::Webview,
+    shell: State<'_, Shell>,
+    tab_id: String,
+    bounds: sidebar_webview::SidebarBrowserBounds,
+) -> Result<(), String> {
+    require_live_web_window(&webview, &shell)?;
+    shell
+        .sidebar_browser
+        .set_bounds(&app, &shell, &tab_id, bounds)
+}
+
+#[tauri::command]
+fn sidebar_browser_nav_action(
+    app: AppHandle,
+    webview: tauri::Webview,
+    shell: State<'_, Shell>,
+    tab_id: String,
+    action: String,
+) -> Result<(), String> {
+    require_live_web_window(&webview, &shell)?;
+    let parsed = sidebar_webview::SidebarNavAction::parse(&action)?;
+    shell.sidebar_browser.nav_action(&app, &tab_id, parsed)
+}
+
+#[tauri::command]
+fn sidebar_browser_close(
+    app: AppHandle,
+    webview: tauri::Webview,
+    shell: State<'_, Shell>,
+    tab_id: String,
+) -> Result<(), String> {
+    require_live_web_window(&webview, &shell)?;
+    shell.sidebar_browser.close(&app, &tab_id)
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -1197,6 +1297,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             notifications,
             notifications_persist,
             downloads: Arc::new(download::DownloadManager::new()),
+            sidebar_browser: Arc::new(sidebar_webview::SidebarBrowserManager::new()),
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
@@ -1216,6 +1317,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             window_zoom_step,
             window_zoom_set,
             shortcut_recording_set,
+            startup_diagnostic_report,
             notification_get_state,
             notification_request_permission,
             notification_set_enabled,
@@ -1225,7 +1327,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             download_cancel,
             download_reveal,
             codex_desktop_installed,
-            open_codex_desktop
+            open_codex_desktop,
+            sidebar_browser_ensure,
+            sidebar_browser_navigate,
+            sidebar_browser_set_bounds,
+            sidebar_browser_nav_action,
+            sidebar_browser_close
         ])
         .on_window_event(|window, event| {
             if window.label() != MAIN {
@@ -1235,7 +1342,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 {
                     let app = window.app_handle();
                     let main_visible = app
-                        .get_webview_window(MAIN)
+                        .get_window(MAIN)
                         .is_some_and(|main| main.is_visible().unwrap_or(false));
                     if !main_visible
                         && !preview_window::has_other_preview_windows(app, window.label())
@@ -1287,6 +1394,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     // flips to true. Secondary-display unfocus keeps visible=true and
                     // minimized=false across every check, so it never pauses.
                     schedule_window_hidden_refresh(window.app_handle());
+                }
+                WindowEvent::Destroyed => {
+                    if let Some(shell) = window.app_handle().try_state::<Shell>() {
+                        shell.sidebar_browser.close_all(window.app_handle());
+                    }
                 }
                 _ => (),
             }
@@ -1350,6 +1462,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     let recovery = {
                         let shell = page_load_app.state::<Shell>();
+                        shell.sidebar_browser.close_all(&page_load_app);
                         let view = shell.view.lock().unwrap();
                         main_page_recovery_url(&view.page, view.last_login.as_ref(), payload.url())
                     };
@@ -1390,6 +1503,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .on_download(download::handler)
                 .build()?;
+            // With Tauri's `unstable` multi-webview feature enabled, the initial
+            // webview is built as a child webview and skips initial undecorated
+            // resize subclassing on Windows; explicitly re-applying resizable
+            // restores edge resizing without altering window style.
+            #[cfg(target_os = "windows")]
+            {
+                let _ = window.set_resizable(true);
+            }
             #[cfg(target_os = "macos")]
             if let Some(path) = drop_path {
                 let install = window.with_webview(move |webview| {
@@ -1489,6 +1610,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             #[cfg(target_os = "macos")]
             drop(drop_staging.take());
             if let Some(shell) = app.try_state::<Shell>() {
+                shell.sidebar_browser.close_all(app);
                 // Flush any queued or in-flight zoom update before exiting (no-op if unchanged).
                 persist_latest_zoom(&shell.zoom, &shell.zoom_persist, &shell.launcher.data_dir);
                 persist_latest_notifications(
@@ -1527,6 +1649,37 @@ mod tests {
         permission_response,
     };
     use crate::navigation::LOADING;
+
+    #[test]
+    fn declares_startup_diagnostics_for_the_main_web_window() {
+        let capabilities: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/startup-diagnostics.json")).unwrap();
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+
+        assert_eq!(capabilities["webviews"], serde_json::json!([crate::MAIN]));
+        assert_eq!(
+            capabilities["permissions"],
+            serde_json::json!(["allow-startup-diagnostic-report"])
+        );
+        assert_eq!(capabilities["local"], serde_json::json!(false));
+        assert_eq!(
+            capabilities["remote"]["urls"],
+            serde_json::json!(["http://127.0.0.1:*/*", "http://localhost:*/*"])
+        );
+        assert!(
+            config["app"]["security"]["capabilities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item == "startup-diagnostics"),
+            "tauri.conf.json must enable the startup-diagnostics capability"
+        );
+        assert!(
+            include_str!("../build.rs").contains("\"startup_diagnostic_report\""),
+            "the command must be listed for the generated permission"
+        );
+    }
 
     #[test]
     fn desktop_shell_user_agent_keeps_platform_and_shell_token() {

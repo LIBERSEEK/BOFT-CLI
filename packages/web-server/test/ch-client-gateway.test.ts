@@ -10,10 +10,15 @@ import { it } from "node:test";
 import { gunzipSync } from "node:zlib";
 import {
   AGENT_ROLES_CAPABILITY,
+  EXTENSION_STAR_BACKFILL_GET_METHOD,
+  EXTENSION_STAR_BACKFILL_SET_METHOD,
   GITHUB_STAR_ADD_METHOD,
+  GITHUB_STAR_PROMPT_ACTION_METHOD,
+  GITHUB_STAR_PROMPT_GET_METHOD,
   GITHUB_STAR_STATUS_METHOD,
   GROUP_ROOMS_CAPABILITY,
   GROUP_TURN_NOTIFICATIONS_CAPABILITY,
+  HARNESS_ACCOUNTS_CHANGED_CAPABILITY,
   HOST_EXTENSIONS_RPC,
   HOST_EXTENSION_ASSETS_PREFIX,
   HOST_EXTENSION_UPLOAD_PATH,
@@ -21,6 +26,7 @@ import {
   PEER_WATCH_NUDGE_METHOD,
   THREAD_SECTION_CAPABILITY,
   clientChannelEventSchema,
+  harnessIdSchema,
 } from "@codexhost/shared-contracts";
 import { FakeChChannel, startFakeChChannel } from "./support/ch-channel.ts";
 import { startFakeChDebugger } from "./support/ch-host.ts";
@@ -55,8 +61,21 @@ it(
     let githubStarHostCalls = 0;
     t.mock.method(host, "request", (method: string, params: Record<string, unknown>) => {
       if (method === HOST_EXTENSIONS_RPC.list) return Promise.resolve(list);
-      if (method === GITHUB_STAR_STATUS_METHOD || method === GITHUB_STAR_ADD_METHOD) {
+      if (
+        method === GITHUB_STAR_STATUS_METHOD ||
+        method === GITHUB_STAR_ADD_METHOD ||
+        method === GITHUB_STAR_PROMPT_GET_METHOD ||
+        method === GITHUB_STAR_PROMPT_ACTION_METHOD ||
+        method === EXTENSION_STAR_BACKFILL_GET_METHOD ||
+        method === EXTENSION_STAR_BACKFILL_SET_METHOD
+      ) {
         githubStarHostCalls += 1;
+        if (method === EXTENSION_STAR_BACKFILL_GET_METHOD)
+          return Promise.resolve({ show: true, count: 2 });
+        if (method === EXTENSION_STAR_BACKFILL_SET_METHOD)
+          return Promise.resolve({ status: "done", starred: 2 });
+        if (method === GITHUB_STAR_PROMPT_GET_METHOD || method === GITHUB_STAR_PROMPT_ACTION_METHOD)
+          return Promise.resolve({ ghAvailable: true, starred: false, showCard: true });
         assert.deepEqual(params, {});
         return Promise.resolve({ ghAvailable: true, starred: method === GITHUB_STAR_ADD_METHOD });
       }
@@ -158,6 +177,27 @@ it(
       }
       assert.equal(githubStarHostCalls, callsBeforeRemote);
     }
+    // The installed-plugins Star prompt also uses Host gh credentials: hidden for remote tokens.
+    const callsBeforeBackfill = githubStarHostCalls;
+    for (const [method, params, hidden] of [
+      [EXTENSION_STAR_BACKFILL_GET_METHOD, {}, { show: false, count: 0 }],
+      [EXTENSION_STAR_BACKFILL_SET_METHOD, { action: "star" }, { status: "failed", starred: 0 }],
+      [GITHUB_STAR_PROMPT_GET_METHOD, {}, { ghAvailable: false, starred: false, showCard: false }],
+      [
+        GITHUB_STAR_PROMPT_ACTION_METHOD,
+        { action: "dismiss" },
+        { ghAvailable: false, starred: false, showCard: false },
+      ],
+    ] as const) {
+      const remoteReply = await fetch(`${origin}/api/ch/v1/rpc`, {
+        method: "POST",
+        headers: remoteHeaders,
+        body: JSON.stringify({ method, params }),
+      });
+      assert.equal(remoteReply.status, 200);
+      assert.deepEqual(await remoteReply.json(), { result: hidden });
+    }
+    assert.equal(githubStarHostCalls, callsBeforeBackfill);
     assert.equal(
       (
         await fetch(`${origin}/api/ch/v1/events`, {
@@ -524,6 +564,67 @@ it("gates group-turn-notification behind groupTurnNotificationsV1 independently 
     changed,
   ]);
   assert.deepEqual(capableFrames.slice(1), [groupsEvent, notificationEvent, changed]);
+});
+
+it("gates harness-accounts-changed behind harnessAccountsChangedV1", async (t) => {
+  const host = new FakeChChannel();
+  const server = createServer((request, response) => {
+    void serveChClientGateway(host, request, response);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const controller = new AbortController();
+  t.after(() => {
+    controller.abort();
+    server.closeAllConnections();
+    server.close();
+  });
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ch/v1/events`;
+  const options = { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]) };
+  const [legacy, capable] = await Promise.all([
+    fetch(url, options),
+    fetch(`${url}?${HARNESS_ACCOUNTS_CHANGED_CAPABILITY}=1`, options),
+  ]);
+  const cursor = { epoch: host.epoch, sequence: ++host.sequence };
+  const event = {
+    type: "harness-accounts-changed" as const,
+    cursor,
+    harnessId: harnessIdSchema.parse("pi"),
+  };
+  for (const listener of host.listeners) listener(event);
+  host.changed("shared", "thread/name/updated");
+  const changed = {
+    type: "changed",
+    cursor: { epoch: host.epoch, sequence: cursor.sequence + 1 },
+    threadId: "shared",
+    method: "thread/name/updated",
+  };
+
+  async function readThree(response: Response) {
+    assert.equal(response.status, 200);
+    const reader = defined(response.body).pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      let text = "";
+      while (text.split("\n").length <= 3) {
+        const next = await reader.read();
+        assert.equal(next.done, false);
+        text += next.value;
+      }
+      return text
+        .trim()
+        .split("\n")
+        .map((line) => clientChannelEventSchema.parse(JSON.parse(line)));
+    } finally {
+      await reader.cancel();
+    }
+  }
+
+  const [legacyFrames, capableFrames] = await Promise.all([readThree(legacy), readThree(capable)]);
+  assert.deepEqual(legacyFrames.slice(1), [
+    { type: "hello", version: 1, reset: true, cursor },
+    changed,
+  ]);
+  assert.deepEqual(capableFrames.slice(1), [event, changed]);
 });
 
 it("preserves numeric Host errors on every native client operation", async (t) => {

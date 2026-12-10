@@ -10,6 +10,7 @@ import {
   AGENT_ROLES_CAPABILITY,
   GROUP_ROOMS_CAPABILITY,
   GROUP_TURN_NOTIFICATIONS_CAPABILITY,
+  HARNESS_ACCOUNTS_CHANGED_CAPABILITY,
   THREAD_SECTION_CAPABILITY,
   jsonRpcErrorSchema,
   type ClientChannelDescriptor,
@@ -112,14 +113,37 @@ export class HostClientChannel {
   private async connect(): Promise<void> {
     if (this.stopped) return;
     const controller = new AbortController();
+    const { signal } = controller;
     this.controller = controller;
     this.generation++;
     let deadline: ReturnType<typeof setTimeout> | undefined;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    // Retire the connection on abort even if the transport never settles a pending read.
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(deadline);
+        if (this.controller !== controller) return;
+        this.controller = undefined;
+        this.online = false;
+        this.ready.reject(new Error("Host event connection unavailable"));
+        if (!this.stopped) {
+          this.retry = setTimeout(() => {
+            void this.connect();
+          }, 1000);
+          this.retry.unref();
+          this.publish({ type: "connection", online: false });
+        }
+        void reader?.cancel().catch(() => {});
+      },
+      { once: true },
+    );
     try {
       await this.ensureOwner?.();
-      if (this.stopped) return;
+      signal.throwIfAborted();
       deadline = setTimeout(() => controller.abort(), 5000);
       const descriptor = await discoverHostClientChannel(this.directory);
+      signal.throwIfAborted();
       if (!descriptor) throw new Error("Host unavailable");
       this.descriptor = descriptor;
       const url = new URL(`http://127.0.0.1:${descriptor.port}/v1/events`);
@@ -127,6 +151,7 @@ export class HostClientChannel {
       url.searchParams.set(GROUP_ROOMS_CAPABILITY, "1");
       url.searchParams.set(AGENT_ROLES_CAPABILITY, "1");
       url.searchParams.set(GROUP_TURN_NOTIFICATIONS_CAPABILITY, "1");
+      url.searchParams.set(HARNESS_ACCOUNTS_CHANGED_CAPABILITY, "1");
       if (this.cursor) {
         url.searchParams.set("epoch", this.cursor.epoch);
         url.searchParams.set("after", String(this.cursor.sequence));
@@ -134,23 +159,28 @@ export class HostClientChannel {
       const response = await fetch(url, {
         redirect: "error",
         headers: { authorization: `Bearer ${descriptor.token}` },
-        signal: controller.signal,
+        signal,
       });
+      if (signal.aborted) {
+        void response.body?.cancel().catch(() => {});
+        return;
+      }
       clearTimeout(deadline);
       deadline = setTimeout(() => controller.abort(), 45_000);
       if (!response.ok || !response.body) throw new Error("Host event channel refused");
-      const reader = response.body.getReader();
+      reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      for (;;) {
+      while (!signal.aborted) {
         const chunk = await reader.read();
+        signal.throwIfAborted();
         if (chunk.done) throw new Error("Host event channel ended");
         clearTimeout(deadline);
         deadline = setTimeout(() => controller.abort(), 45_000);
         buffer += decoder.decode(chunk.value, { stream: true });
         if (buffer.length > 256 * 1024) throw new Error("Host event frame exceeds limit");
         let end: number;
-        while ((end = buffer.indexOf("\n")) !== -1) {
+        while (!signal.aborted && (end = buffer.indexOf("\n")) !== -1) {
           const line = buffer.slice(0, end);
           buffer = buffer.slice(end + 1);
           if (!line.trim()) continue;
@@ -181,20 +211,9 @@ export class HostClientChannel {
         }
       }
     } catch {
-      this.ready.reject(new Error("Host event connection unavailable"));
-      if (!this.stopped) {
-        this.online = false;
-        this.publish({ type: "connection", online: false });
-      }
+      // Transport errors and timeouts share the abort cleanup above.
     } finally {
-      clearTimeout(deadline);
       controller.abort();
-      if (!this.stopped) {
-        this.retry = setTimeout(() => {
-          void this.connect();
-        }, 1000);
-        this.retry.unref();
-      }
     }
   }
   private async post<T>(route: string, body: unknown, timeoutMs = 120_000): Promise<T> {

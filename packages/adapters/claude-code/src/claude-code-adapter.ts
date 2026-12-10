@@ -96,7 +96,10 @@ import {
 } from "@codexhost/shared-contracts";
 
 import { ClaudeBackgroundOccupancy } from "./background-occupancy.js";
-import { fetchClaudeCustomProviderAccounts } from "./custom-provider-quota.js";
+import {
+  probeClaudeCustomProviderAccounts,
+  type ClaudeCustomProviderAccountsProbeResult,
+} from "./custom-provider-quota.js";
 import { ClaudeUltracodeUnavailableError, claudeUltracodeFailure } from "./ultracode.js";
 import { ClaudeSessionImportIndex } from "./claude-session-import.js";
 import { SessionImportScope } from "@codexhost/harness-adapter/session-import";
@@ -117,6 +120,7 @@ import {
   writeClaudeLongContext,
 } from "./long-context.js";
 import { readClaudeQueuedCommand } from "./claude-queued-command.js";
+import { withCloseFailureDetail } from "./close-diagnostics.js";
 import {
   CLAUDE_DEFAULT_MODEL_REF,
   decodeClaudeModelRef,
@@ -134,6 +138,7 @@ import {
   type ClaudePermissionMode,
 } from "./permission-modes.js";
 import { ClaudeSdkModelInspector, ClaudeSdkTransport } from "./sdk-transport.js";
+import { DEFAULT_WINDOWS_CLOSE_TIMEOUT_MS } from "./process-fence.js";
 import {
   CLAUDE_DEFAULT_THINKING_OPTION_ID,
   CLAUDE_THINKING_OPTIONS,
@@ -349,6 +354,10 @@ function parseClaudeHarnessCommand(
   }
   return { ok: true, value: { id: "claude.compact", text: customInstructions } };
 }
+/**
+ * Unix closes converge on signals; Windows `taskkill /T /F` on a loaded machine needs far longer
+ * than 7s and still has to fit the Host ExternalThreadIdleRelease 60s budget.
+ */
 const DEFAULT_CLOSE_TIMEOUT_MS = 7_000;
 const DEFAULT_CANCEL_TIMEOUT_MS = 2_000;
 const DEFAULT_TOOL_OUTPUT_LIMIT = 64_000;
@@ -713,6 +722,7 @@ class ClaudeHarnessSession implements HarnessSession {
   readonly #channel = new HarnessOutputChannel<HarnessOutput>();
   readonly #cancelTimeoutMs: number;
   readonly #closeTimeoutMs: number;
+  readonly #closeBudgetMs: number;
   readonly #createTransport: ClaudeAdapterDependencies["createTransport"];
   readonly #bypassPermissionsAvailable: boolean;
   readonly #cwd: string;
@@ -770,6 +780,8 @@ class ClaudeHarnessSession implements HarnessSession {
   #contextRefreshWake: (() => void) | null = null;
   #contextUsageFreshUntilMs = 0;
   #contextUsageCooldownUntilMs = 0;
+  #contextSummaryCooldownUntilMs = 0;
+  #resumedSession: boolean;
   #requestUsageBoundary = 0;
   #autonomousOrdinal = 0;
   /** The Host Turn that receives the native Segment Claude started on its own. */
@@ -801,6 +813,8 @@ class ClaudeHarnessSession implements HarnessSession {
       modelCatalog: () => HarnessModelCatalog | undefined;
       toolOutputLimit: number;
       cancelTimeoutMs: number;
+      /** Shutdown budget: wider than the wait for transcript writes on Windows. */
+      closeBudgetMs: number;
       continuationQuiescenceMs: number;
       /** Native requests already in the transcript, replayed for Host usage metering. */
       usageHistory: {
@@ -833,9 +847,11 @@ class ClaudeHarnessSession implements HarnessSession {
     this.#readSessionMessages = dependencies.readSessionMessages;
     this.#cancelTimeoutMs = options.cancelTimeoutMs;
     this.#closeTimeoutMs = closeTimeoutMs;
+    this.#closeBudgetMs = options.closeBudgetMs;
     this.#onClosed = onClosed;
     this.#onPlanLimitObserved = onPlanLimitObserved;
     this.#openMode = options.openMode;
+    this.#resumedSession = options.openMode === "resume";
     this.#requestedModel = options.requestedModel;
     this.#longContextEnabled = options.longContextEnabled;
     this.#requestedPermissionModeId = options.requestedPermissionModeId;
@@ -1110,6 +1126,7 @@ class ClaudeHarnessSession implements HarnessSession {
     this.#usageGeneration += 1;
     this.#contextUsageFreshUntilMs = 0;
     this.#contextUsageCooldownUntilMs = 0;
+    this.#contextSummaryCooldownUntilMs = 0;
     let resolveCompletion = (): void => undefined;
     const completion = new Promise<void>((resolve) => {
       resolveCompletion = resolve;
@@ -1316,6 +1333,7 @@ class ClaudeHarnessSession implements HarnessSession {
     this.#usageGeneration += 1;
     this.#contextUsageFreshUntilMs = 0;
     this.#contextUsageCooldownUntilMs = 0;
+    this.#contextSummaryCooldownUntilMs = 0;
     let resolveCompletion = (): void => undefined;
     const completion = new Promise<void>((resolve) => {
       resolveCompletion = resolve;
@@ -1523,6 +1541,7 @@ class ClaudeHarnessSession implements HarnessSession {
     this.#usageGeneration += 1;
     this.#contextUsageFreshUntilMs = 0;
     this.#contextUsageCooldownUntilMs = 0;
+    this.#contextSummaryCooldownUntilMs = 0;
     let resolveConfiguration = (): void => undefined;
     this.#configurationTask = new Promise<void>((resolve) => {
       resolveConfiguration = resolve;
@@ -1604,6 +1623,7 @@ class ClaudeHarnessSession implements HarnessSession {
     this.#usageGeneration += 1;
     this.#contextUsageFreshUntilMs = 0;
     this.#contextUsageCooldownUntilMs = 0;
+    this.#contextSummaryCooldownUntilMs = 0;
     let resolveConfiguration = (): void => undefined;
     this.#configurationTask = new Promise<void>((resolve) => {
       resolveConfiguration = resolve;
@@ -1684,6 +1704,7 @@ class ClaudeHarnessSession implements HarnessSession {
     this.#usageGeneration += 1;
     this.#contextUsageFreshUntilMs = 0;
     this.#contextUsageCooldownUntilMs = 0;
+    this.#contextSummaryCooldownUntilMs = 0;
     let resolveConfiguration = (): void => undefined;
     this.#configurationTask = new Promise<void>((resolve) => {
       resolveConfiguration = resolve;
@@ -1958,6 +1979,7 @@ class ClaudeHarnessSession implements HarnessSession {
       this.#usageGeneration += 1;
       this.#contextUsageFreshUntilMs = 0;
       this.#contextUsageCooldownUntilMs = 0;
+      this.#contextSummaryCooldownUntilMs = 0;
       this.#contextRefreshPending = null;
       this.#requestUsageBoundary += 1;
       this.#contextRefreshWake?.();
@@ -1966,9 +1988,23 @@ class ClaudeHarnessSession implements HarnessSession {
       this.#clearContinuationQuiescence();
     }
     const failures: unknown[] = [];
+    // Windows closes are one bounded budget with a little headroom over the Transport's own, so the
+    // Transport's specific failure surfaces instead of a generic timeout here. Per-stage guards
+    // would multiply 45s past the Host ExternalThreadIdleRelease 60s budget; Unix keeps its backstop.
+    // Proportional headroom: a fixed 2s would swamp an explicit short timeout while still giving the
+    // default Windows budget room for the Transport's own failure to surface instead of a generic one.
+    const settleDeadline =
+      process.platform === "win32"
+        ? Date.now() + this.#closeBudgetMs + Math.min(2_000, this.#closeBudgetMs)
+        : null;
     const settle = async (task: Promise<unknown> | undefined): Promise<void> => {
       if (!task) return;
-      const timeout = rejectAfter(this.#closeTimeoutMs * 4, "Claude Code Session close timed out");
+      const timeout = rejectAfter(
+        settleDeadline === null
+          ? this.#closeBudgetMs * 4
+          : Math.max(1, settleDeadline - Date.now()),
+        "Claude Code Session close timed out",
+      );
       try {
         await Promise.race([task, timeout.promise]);
       } catch (error) {
@@ -1997,7 +2033,12 @@ class ClaudeHarnessSession implements HarnessSession {
       this.#channel.end();
     }
     if (failures.length > 0)
-      throw new AggregateError(failures, "Claude Code Session could not stop safely");
+      throw new AggregateError(
+        failures,
+        // The summary stays first for Host diagnostics and existing callers; the concrete reason
+        // follows it so a blocked Thread reports why shutdown could not be confirmed.
+        withCloseFailureDetail("Claude Code Session could not stop safely", failures),
+      );
     this.#phase = "closed";
     this.#onClosed();
   }
@@ -2896,6 +2937,7 @@ class ClaudeHarnessSession implements HarnessSession {
           return;
         }
         if (context === null) continue;
+        this.#contextSummaryCooldownUntilMs = 0;
         if (request.detail === "full") {
           this.#contextUsageFreshUntilMs = Date.now() + CONTEXT_USAGE_TTL_MS;
           this.#contextUsageCooldownUntilMs = 0;
@@ -2913,12 +2955,15 @@ class ClaudeHarnessSession implements HarnessSession {
       }
     }
     if (
-      request.detail === "full" &&
       this.#phase === "open" &&
       this.#transport === request.transport &&
       this.#usageGeneration === request.generation
     ) {
-      this.#contextUsageCooldownUntilMs = Date.now() + CONTEXT_USAGE_FAILURE_COOLDOWN_MS;
+      if (request.detail === "full") {
+        this.#contextUsageCooldownUntilMs = Date.now() + CONTEXT_USAGE_FAILURE_COOLDOWN_MS;
+      } else {
+        this.#contextSummaryCooldownUntilMs = Date.now() + CONTEXT_USAGE_FAILURE_COOLDOWN_MS;
+      }
     }
   }
 
@@ -3022,6 +3067,18 @@ class ClaudeHarnessSession implements HarnessSession {
       },
       active.command.turnId,
     );
+    // A resumed Session does not know its effective context window until a Turn
+    // completes; query the lightweight native summary once on the first live
+    // request so the Context ring appears during long resumed Turns too.
+    if (
+      this.#resumedSession &&
+      promptTokens > 0 &&
+      contextWindowTokens === undefined &&
+      this.#transport &&
+      Date.now() >= this.#contextSummaryCooldownUntilMs
+    ) {
+      this.#requestContextUsage(this.#transport, active.command.turnId, [0], "summary");
+    }
   }
 
   #applyResultUsage(
@@ -3396,6 +3453,7 @@ class ClaudeHarnessSession implements HarnessSession {
           if (this.#phase !== "open" || this.#active !== active) return;
           this.#transport = null;
           this.#openMode = "resume";
+          this.#resumedSession = true;
           this.#finish(active, { status: "cancelled", reason: "Cancelled by user" });
         },
         () => this.#fault(faultError(), false),
@@ -3411,6 +3469,7 @@ class ClaudeHarnessSession implements HarnessSession {
     this.#usageGeneration += 1;
     this.#contextUsageFreshUntilMs = 0;
     this.#contextUsageCooldownUntilMs = 0;
+    this.#contextSummaryCooldownUntilMs = 0;
     this.#contextRefreshPending = null;
     this.#requestUsageBoundary += 1;
     this.#contextRefreshWake?.();
@@ -3432,6 +3491,7 @@ class ClaudeHarnessSession implements HarnessSession {
 }
 
 const CUSTOM_PROVIDER_REFRESH_INTERVAL_MS = 60_000;
+const CUSTOM_PROVIDER_TRANSIENT_RETRY_MS = 15_000;
 
 export class ClaudeCodeAdapter implements HarnessAdapter {
   readonly normalizeStoredModelRef = normalizeStoredClaudeModelRef;
@@ -3579,6 +3639,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   };
   readonly #cancelTimeoutMs: number;
   readonly #closeTimeoutMs: number;
+  readonly #closeBudgetMs: number;
   readonly #dependencies: ClaudeAdapterDependencies;
   readonly #environment: NodeJS.ProcessEnv;
   readonly #importIndex: ClaudeSessionImportIndex;
@@ -3607,9 +3668,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   #quotaGeneration = 0;
   #committedQuotaGeneration = 0;
   #customProviderActive = false;
+  #customProviderIdentity: string | null = null;
   #customProviderCredits: AccountCreditsSnapshot | null = null;
   #customProviderBalance: AccountBalanceSnapshot | null = null;
-  #customProviderRefreshAt = Number.NEGATIVE_INFINITY;
+  #customProviderNextRefreshAt = Number.NEGATIVE_INFINITY;
+  #customProviderTransientFailures = 0;
   #customProviderRefresh: Promise<void> | null = null;
 
   constructor(options: ClaudeCodeAdapterOptions = {}, dependencies?: ClaudeAdapterDependencies) {
@@ -3618,7 +3681,13 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     this.#importIndex = new ClaudeSessionImportIndex(environment);
     this.usageStatistics = createClaudeUsageStatistics(environment);
     this.#pendingSessions = new ClaudePendingSessions(environment);
+    // An explicit timeout stays authoritative; only the platform default differs. Windows needs the
+    // longer budget for `taskkill` alone, so it applies to Session/Transport shutdown and not to
+    // transcript reads or inspector waits, which the same value also bounds.
     this.#closeTimeoutMs = options.closeTimeoutMs ?? DEFAULT_CLOSE_TIMEOUT_MS;
+    this.#closeBudgetMs =
+      options.closeTimeoutMs ??
+      (process.platform === "win32" ? DEFAULT_WINDOWS_CLOSE_TIMEOUT_MS : DEFAULT_CLOSE_TIMEOUT_MS);
     this.#cancelTimeoutMs = options.cancelTimeoutMs ?? DEFAULT_CANCEL_TIMEOUT_MS;
     if (!Number.isSafeInteger(this.#cancelTimeoutMs) || this.#cancelTimeoutMs <= 0) {
       throw new RangeError("Claude Code cancel timeout must be a positive safe integer");
@@ -3645,8 +3714,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           environment: options.environment ?? process.env,
         });
       },
-      inspectCustomProviderAccounts: (signal) =>
-        fetchClaudeCustomProviderAccounts({
+      probeCustomProviderAccounts: (signal) =>
+        probeClaudeCustomProviderAccounts({
           environment: options.environment ?? process.env,
           ...(signal ? { signal } : {}),
         }),
@@ -3662,7 +3731,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           ...input,
           ...(options.command ? { command: options.command } : {}),
           environment: input.environment ?? options.environment ?? process.env,
-          closeTimeoutMs: this.#closeTimeoutMs,
+          closeTimeoutMs: this.#closeBudgetMs,
           abortTimeoutMs: this.#cancelTimeoutMs,
         }),
       deleteSession: ({ cwd, sessionId }) => deleteClaudeSession(sessionId, { dir: cwd }),
@@ -3781,23 +3850,70 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     return true;
   }
 
+  async #probeCustomProviderAccounts(
+    signal: AbortSignal,
+  ): Promise<ClaudeCustomProviderAccountsProbeResult> {
+    if (this.#dependencies.inspectCustomProviderAccounts) {
+      try {
+        const accounts = await this.#dependencies.inspectCustomProviderAccounts(signal);
+        return accounts.length > 0
+          ? { status: "ready", accounts }
+          : { status: "empty", accounts: [] };
+      } catch {
+        return { status: "transientError", accounts: [] };
+      }
+    }
+    if (this.#dependencies.probeCustomProviderAccounts) {
+      try {
+        return await this.#dependencies.probeCustomProviderAccounts(signal);
+      } catch {
+        return { status: "transientError", accounts: [] };
+      }
+    }
+    return { status: "unconfigured", accounts: [] };
+  }
+
+  #recordCustomProviderTransientFailure(generation: number, providerIdentity?: string): void {
+    if (this.#closePromise || generation < this.#committedQuotaGeneration) return;
+    // Only retain cached credits/balance across transient failures when the
+    // configured custom Provider identity has not changed; if the user switched
+    // endpoints or keys, revoke the previous account's cache before backing off.
+    if (
+      providerIdentity !== undefined &&
+      this.#customProviderIdentity !== null &&
+      providerIdentity !== this.#customProviderIdentity
+    ) {
+      if (!this.#applyCustomProviderAccounts([], generation)) return;
+      this.#customProviderIdentity = providerIdentity;
+      this.#customProviderTransientFailures = 0;
+    }
+    const exponent = Math.min(2, this.#customProviderTransientFailures);
+    this.#customProviderTransientFailures = Math.min(3, this.#customProviderTransientFailures + 1);
+    const delayMs = Math.min(
+      CUSTOM_PROVIDER_REFRESH_INTERVAL_MS,
+      CUSTOM_PROVIDER_TRANSIENT_RETRY_MS * 2 ** exponent,
+    );
+    this.#customProviderNextRefreshAt = Date.now() + delayMs;
+  }
+
   #refreshCustomProvider(): Promise<void> {
     if (this.#closePromise) return Promise.resolve();
     if (this.#accountInspection) return this.#accountInspection.then(() => undefined);
     if (this.#customProviderRefresh) return this.#customProviderRefresh;
     const generation = ++this.#quotaGeneration;
     this.#customProviderRefresh = (async () => {
-      let committed = false;
-      try {
-        const accounts =
-          (await this.#dependencies.inspectCustomProviderAccounts?.(
-            this.#abortController.signal,
-          )) ?? [];
-        committed = this.#applyCustomProviderAccounts(accounts, generation);
-      } catch {
-        committed = this.#applyCustomProviderAccounts([], generation);
-      } finally {
-        if (committed && !this.#closePromise) this.#customProviderRefreshAt = Date.now();
+      const result = await this.#probeCustomProviderAccounts(this.#abortController.signal);
+      if (this.#closePromise) return;
+      if (result.status === "transientError") {
+        this.#recordCustomProviderTransientFailure(generation, result.providerIdentity);
+        return;
+      }
+      const committed = this.#applyCustomProviderAccounts(result.accounts, generation);
+      if (committed && !this.#closePromise) {
+        this.#customProviderIdentity =
+          result.status === "ready" ? (result.providerIdentity ?? null) : null;
+        this.#customProviderTransientFailures = 0;
+        this.#customProviderNextRefreshAt = Date.now() + CUSTOM_PROVIDER_REFRESH_INTERVAL_MS;
       }
     })().finally(() => {
       this.#customProviderRefresh = null;
@@ -3807,28 +3923,31 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   async #readAccounts(): Promise<readonly HarnessAccountSnapshot[]> {
     const generation = ++this.#quotaGeneration;
-    try {
-      const customAccounts =
-        (await this.#dependencies.inspectCustomProviderAccounts?.(this.#abortController.signal)) ??
-        [];
-      if (this.#closePromise) return [];
-      if (customAccounts.length > 0) {
-        if (this.#applyCustomProviderAccounts(customAccounts, generation)) {
-          this.#customProviderActive = true;
-          this.#creditsSeeded = true;
-          this.#customProviderRefreshAt = Date.now();
-        }
-        return customAccounts;
+    const customResult = await this.#probeCustomProviderAccounts(this.#abortController.signal);
+    if (this.#closePromise) return [];
+    if (customResult.status === "ready" && customResult.accounts.length > 0) {
+      if (this.#applyCustomProviderAccounts(customResult.accounts, generation)) {
+        this.#customProviderActive = true;
+        this.#customProviderIdentity = customResult.providerIdentity ?? null;
+        this.#creditsSeeded = true;
+        this.#customProviderTransientFailures = 0;
+        this.#customProviderNextRefreshAt = Date.now() + CUSTOM_PROVIDER_REFRESH_INTERVAL_MS;
       }
-    } catch {
-      if (this.#closePromise) return [];
+      return customResult.accounts;
+    }
+    if (customResult.status === "transientError") {
+      this.#recordCustomProviderTransientFailure(generation, customResult.providerIdentity);
+      return [];
     }
     if (generation >= this.#committedQuotaGeneration) {
       this.#committedQuotaGeneration = generation;
       const hadCustomProvider = this.#customProviderActive || this.#customProviderCredits !== null;
       this.#customProviderActive = false;
+      this.#customProviderIdentity = null;
       this.#customProviderCredits = null;
       this.#customProviderBalance = null;
+      this.#customProviderTransientFailures = 0;
+      this.#customProviderNextRefreshAt = Number.NEGATIVE_INFINITY;
       if (hadCustomProvider && this.#latestPlanLimit === null) {
         for (const session of this.#sessions) {
           session.replacePlanLimit(null);
@@ -4180,6 +4299,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         },
         toolOutputLimit: this.#toolOutputLimit,
         cancelTimeoutMs: this.#cancelTimeoutMs,
+        closeBudgetMs: this.#closeBudgetMs,
         continuationQuiescenceMs: this.#continuationQuiescenceMs,
       },
     );
@@ -4240,8 +4360,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     if (this.#latestPlanLimit) {
       this.#committedQuotaGeneration = ++this.#quotaGeneration;
       this.#customProviderActive = false;
+      this.#customProviderIdentity = null;
       this.#customProviderCredits = null;
       this.#customProviderBalance = null;
+      this.#customProviderTransientFailures = 0;
+      this.#customProviderNextRefreshAt = Number.NEGATIVE_INFINITY;
       this.#creditsSeeded = true;
       this.#accountCreditsSupported = true;
       for (const session of this.#sessions) {
@@ -4288,13 +4411,16 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       if (
         !this.#customProviderRefresh &&
         !this.#accountInspection &&
-        Date.now() - this.#customProviderRefreshAt < CUSTOM_PROVIDER_REFRESH_INTERVAL_MS
+        Date.now() < this.#customProviderNextRefreshAt
       ) {
         return Promise.resolve(this.credits());
       }
       return this.#refreshCustomProvider().then(() => (this.#closePromise ? null : this.credits()));
     }
     if (this.#creditsSeeded) return Promise.resolve(this.credits());
+    if (!this.#accountInspection && Date.now() < this.#customProviderNextRefreshAt) {
+      return Promise.resolve(this.credits());
+    }
     return this.inspectAccounts().then(() => (this.#closePromise ? null : this.credits()));
   }
 
@@ -4309,9 +4435,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       this.#committedQuotaGeneration = ++this.#quotaGeneration;
       this.#creditsSeeded = false;
       this.#customProviderActive = false;
+      this.#customProviderIdentity = null;
       this.#customProviderCredits = null;
       this.#customProviderBalance = null;
-      this.#customProviderRefreshAt = Number.NEGATIVE_INFINITY;
+      this.#customProviderTransientFailures = 0;
+      this.#customProviderNextRefreshAt = Number.NEGATIVE_INFINITY;
       this.#inspectionCache.clear();
       this.#closePromise = Promise.all([
         this.#importScope.close(),

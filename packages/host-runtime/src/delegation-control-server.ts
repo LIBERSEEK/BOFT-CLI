@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { sessionsRecycleParamsSchema } from "@codexhost/shared-contracts";
 
 import {
   attachCallerAuthContext,
@@ -26,10 +27,12 @@ import { validateThreadExportInput, type ThreadExportInput } from "./delegation-
 import {
   GROUP_CLI_LIST,
   GROUP_CLI_MEMBER_REBIND,
+  GROUP_CLI_MEMBER_RESET,
   GROUP_CLI_MEMORY_READ,
   GROUP_CLI_MEMORY_UPDATE,
   GROUP_CLI_POST,
   GROUP_CLI_READ,
+  GROUP_CLI_RESET,
   routeGroupCliRequest,
 } from "./group-cli.js";
 import { readThreadResultFile } from "./thread-result-file.js";
@@ -270,6 +273,8 @@ export async function routeDelegationRequest(
     case GROUP_CLI_READ:
     case GROUP_CLI_POST:
     case GROUP_CLI_MEMBER_REBIND:
+    case GROUP_CLI_MEMBER_RESET:
+    case GROUP_CLI_RESET:
     case GROUP_CLI_MEMORY_READ:
     case GROUP_CLI_MEMORY_UPDATE:
       return routeGroupCliRequest(handlers.api.groups, route, body, callerAuth);
@@ -301,6 +306,48 @@ export async function routeDelegationRequest(
       return handlers.api.inspect(
         attachCallerAuth(body, callerAuth) as unknown as HarnessInspectInput,
       );
+    }
+    case "/v1/harness/recycle": {
+      const hostId = normalizeOptionalHostId(body.hostId);
+      const params = sessionsRecycleParamsSchema.safeParse(body);
+      if (!params.success) {
+        throw new DelegationControlError(
+          "INVALID_ARGUMENT",
+          "harnessId or refreshAccount is invalid",
+        );
+      }
+      if (!handlers.api.recycleHarness) {
+        throw new DelegationControlError(
+          "UNSUPPORTED",
+          "This Host Runtime does not support recycling idle Sessions",
+        );
+      }
+      const { harnessId, refreshAccount } = params.data;
+      return handlers.api.recycleHarness({
+        ...(harnessId !== undefined ? { harnessId } : {}),
+        ...(refreshAccount !== undefined ? { refreshAccount } : {}),
+        ...(hostId ? { hostId } : {}),
+      });
+    }
+    case "/v1/harness/accounts": {
+      const hostId = normalizeOptionalHostId(body.hostId);
+      if (
+        (body.harnessId !== undefined && (typeof body.harnessId !== "string" || !body.harnessId)) ||
+        (body.refresh !== undefined && typeof body.refresh !== "boolean")
+      ) {
+        throw new DelegationControlError("INVALID_ARGUMENT", "harnessId or refresh is invalid");
+      }
+      if (!handlers.api.listHarnessAccounts) {
+        throw new DelegationControlError(
+          "UNSUPPORTED",
+          "This Host Runtime does not support listing Harness Accounts",
+        );
+      }
+      return handlers.api.listHarnessAccounts({
+        ...(typeof body.harnessId === "string" ? { harnessId: body.harnessId } : {}),
+        ...(typeof body.refresh === "boolean" ? { refresh: body.refresh } : {}),
+        ...(hostId ? { hostId } : {}),
+      });
     }
     case "/v1/delegate/start": {
       const hostId = normalizeOptionalHostId(body.hostId);

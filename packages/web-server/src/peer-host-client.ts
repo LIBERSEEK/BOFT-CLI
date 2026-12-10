@@ -860,6 +860,7 @@ export class PeerHostClient {
           [c.GROUP_ROOMS_CAPABILITY]: "1",
           [c.AGENT_ROLES_CAPABILITY]: "1",
           [c.GROUP_TURN_NOTIFICATIONS_CAPABILITY]: "1",
+          [c.HARNESS_ACCOUNTS_CHANGED_CAPABILITY]: "1",
         });
         if (this.cursor) {
           query.set("epoch", this.cursor.epoch);
@@ -1311,6 +1312,7 @@ export class PeerHostClient {
           cwd: op.cwd,
           historyMode: "paginated",
           model: op.model,
+          ...(op.permissionModeId ? { permissions: op.permissionModeId } : {}),
           ...(op.serviceTier ? { serviceTier: op.serviceTier } : {}),
           ...(op.reasoningEffort ? { config: { model_reasoning_effort: op.reasoningEffort } } : {}),
         })) as { thread: { id: string } };

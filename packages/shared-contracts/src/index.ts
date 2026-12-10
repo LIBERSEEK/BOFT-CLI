@@ -62,6 +62,21 @@ export {
   type LoadedSession,
 } from "./loaded-sessions.js";
 export {
+  SESSIONS_RECYCLE_METHOD,
+  sessionRecycleHarnessOutcomeSchema,
+  sessionRecycleSkippedThreadSchema,
+  sessionRecycleStatusSchema,
+  sessionRecycleThreadEntrySchema,
+  sessionsRecycleParamsSchema,
+  sessionsRecycleResultSchema,
+  type SessionRecycleHarnessOutcome,
+  type SessionRecycleSkippedThread,
+  type SessionRecycleStatus,
+  type SessionRecycleThreadEntry,
+  type SessionsRecycleParams,
+  type SessionsRecycleResult,
+} from "./session-recycle.js";
+export {
   THREAD_MANUAL_COMPACTION_STARTED_METHOD,
   threadManualCompactionStartedSchema,
   type ThreadManualCompactionStarted,
@@ -77,6 +92,8 @@ export {
   harnessAccountInspectResultSchema,
   harnessAccountListParamsSchema,
   harnessAccountListResultSchema,
+  HARNESS_ACCOUNTS_CHANGED_METHOD,
+  harnessAccountsChangedSchema,
 } from "./harness-accounts.js";
 export type {
   AccountBalanceSnapshot,
@@ -87,6 +104,7 @@ export type {
   HarnessAccountInspectResult,
   HarnessAccountListParams,
   HarnessAccountListResult,
+  HarnessAccountsChanged,
 } from "./harness-accounts.js";
 
 export {
@@ -545,6 +563,7 @@ export {
   REMOTE_PEER_HOST_ID_PREFIX,
   REMOTE_PEER_ID_PATTERN,
   REMOTE_PEERS_METHODS,
+  REMOTE_PEER_USAGE_FORWARDED_METHODS,
   REMOTE_PEERS_CHANGED_EVENT,
   REMOTE_PEERS_SSH_AUTH_PROMPT_EVENT,
   REMOTE_PEER_COLORS,
@@ -602,6 +621,7 @@ export {
   remotePeerPromptResultSchema,
   remotePeerDirectoryEntrySchema,
   remotePeerListDirsParamsSchema,
+  remotePeerUsageParamsSchema,
   remotePeerListDirsResultSchema,
   remotePeerCreateDirParamsSchema,
   remotePeerCreateDirResultSchema,
@@ -688,6 +708,7 @@ export {
   type RemotePeerPromptResult,
   type RemotePeerDirectoryEntry,
   type RemotePeerListDirsParams,
+  type RemotePeerUsageParams,
   type RemotePeerListDirsResult,
   type RemotePeerCreateDirParams,
   type RemotePeerCreateDirResult,

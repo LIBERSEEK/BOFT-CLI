@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { groupAttachmentSchema } from "./group-chat.js";
+import {
+  MODEL_PRICE_DEFAULT_METHOD,
+  MODEL_PRICE_OVERRIDES_GET_METHOD,
+  MODEL_PRICE_OVERRIDES_SET_METHOD,
+} from "./model-price-overrides.js";
+import { USAGE_STATISTICS_METHOD } from "./usage-statistics.js";
 
 export const REMOTE_PEER_HOST_ID_PREFIX = "remote-peer:";
 export const REMOTE_PEER_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/u;
@@ -25,6 +31,7 @@ export const REMOTE_PEERS_METHODS = {
   addSsh: "codexhost/remote-peers/ssh/add",
   installSsh: "codexhost/remote-peers/ssh/install",
   respondSshAuth: "codexhost/remote-peers/ssh/respondAuth",
+  usage: "codexhost/remote-peers/usage",
 } as const;
 
 export const REMOTE_PEERS_CHANGED_EVENT = "codexhost/remote-peers/changed";
@@ -634,6 +641,8 @@ export const remotePeerCapabilitiesSchema = z.object({
   groupSharedMemoryMaxBytes: z.literal(1).optional(),
   /** GET/POST /api/peer/v1/update are available for authenticated remote self-update. */
   selfUpdate: z.literal(1).optional(),
+  /** WS /api/peer/v1/port-forward is available for controlled loopback TCP forwarding. */
+  portForward: z.literal(1).optional(),
 });
 export type RemotePeerCapabilities = z.infer<typeof remotePeerCapabilitiesSchema>;
 
@@ -747,6 +756,26 @@ export const remotePeerDirectoryEntrySchema = z.object({
   kind: z.literal("directory"),
 });
 export type RemotePeerDirectoryEntry = z.infer<typeof remotePeerDirectoryEntrySchema>;
+
+/**
+ * Host methods the usage statistics page may forward to a Peer's own Host: its machine-wide
+ * statistics, its Harness names and its price table. Nothing else passes through.
+ */
+export const REMOTE_PEER_USAGE_FORWARDED_METHODS = [
+  USAGE_STATISTICS_METHOD,
+  "codexhost/harness/plugins/list",
+  MODEL_PRICE_OVERRIDES_GET_METHOD,
+  MODEL_PRICE_OVERRIDES_SET_METHOD,
+  MODEL_PRICE_DEFAULT_METHOD,
+] as const;
+
+/** One usage page request for a Peer's Host; the Peer validates `params` itself. */
+export const remotePeerUsageParamsSchema = z.strictObject({
+  peerId: remotePeerIdSchema,
+  method: z.enum(REMOTE_PEER_USAGE_FORWARDED_METHODS),
+  params: z.record(z.string(), z.unknown()).optional(),
+});
+export type RemotePeerUsageParams = z.infer<typeof remotePeerUsageParamsSchema>;
 
 export const remotePeerListDirsParamsSchema = z.object({
   peerId: remotePeerIdSchema,

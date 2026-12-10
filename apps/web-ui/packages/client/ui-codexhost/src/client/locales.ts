@@ -1136,6 +1136,21 @@ export const en = {
   "extensions.starPrompt.installOnly": "Install only",
   "extensions.starPrompt.installAndStar": "Install & Star",
   "extensions.starPrompt.saveFailed": "Could not save your preference. Please try again.",
+  "extensions.starBackfill.title": "Star the plugins you already use?",
+  "extensions.starBackfill.description":
+    "Uses your local GitHub login to star {count} installed plugin repositories you haven't starred yet. You'll only see this once.",
+  "extensions.starBackfill.descriptionOne":
+    "Uses your local GitHub login to star 1 installed plugin repository you haven't starred yet. You'll only see this once.",
+  "extensions.starBackfill.star": "Star them",
+  "extensions.starBackfill.starring": "Starring…",
+  "extensions.starBackfill.dismiss": "No thanks",
+  "extensions.starBackfill.done": "Starred {count} plugin repositories.",
+  "extensions.starBackfill.doneOne": "Starred 1 plugin repository.",
+  "extensions.starBackfill.alreadyDone": "All your plugin repositories are already starred.",
+  "extensions.starBackfill.partial":
+    "Starred {count}, but some didn't go through. You can star the rest from each plugin's GitHub page.",
+  "extensions.starBackfill.failed":
+    "Couldn't star the repositories. You can still star them from each plugin's GitHub page.",
   "extensions.create.button": "Create plugin",
   "extensions.create.title": "Create a codexhost plugin",
   "extensions.create.step1":
@@ -1419,6 +1434,17 @@ export const en = {
   "summaryIsland.changesTitle": "Changes",
   "summaryIsland.changesCountOne": "{count} file",
   "summaryIsland.changesCount": "{count} files",
+
+  "githubStar.cardLabel": "Star CodexHost on GitHub",
+  "githubStar.cardBody": "Finding CodexHost useful? Give us a star on GitHub.",
+  "githubStar.cardThanks": "Thanks for the star!",
+  "githubStar.star": "Star",
+  "githubStar.starring": "Starring…",
+  "githubStar.starred": "Starred",
+  "githubStar.tipGh":
+    "Stars BytePioneer-AI/codex-host via your local GitHub CLI, without opening a browser",
+  "githubStar.tipBrowser": "Opens BytePioneer-AI/codex-host on GitHub in your browser",
+  "githubStar.close": "Dismiss",
 } as const;
 
 export type ImportLocaleKey = keyof typeof en;
@@ -2104,6 +2130,20 @@ export const zh: Record<ImportLocaleKey, string> = {
   "extensions.starPrompt.installOnly": "仅安装",
   "extensions.starPrompt.installAndStar": "安装并点 Star",
   "extensions.starPrompt.saveFailed": "未能保存偏好设置，请重试。",
+  "extensions.starBackfill.title": "给已经在用的插件点个 Star？",
+  "extensions.starBackfill.description":
+    "会用本机登录的 GitHub 账号，给已安装插件里还没点过 Star 的 {count} 个仓库点上。这个提示只出现一次。",
+  "extensions.starBackfill.descriptionOne":
+    "会用本机登录的 GitHub 账号，给已安装插件里还没点过 Star 的 1 个仓库点上。这个提示只出现一次。",
+  "extensions.starBackfill.star": "一键点 Star",
+  "extensions.starBackfill.starring": "正在点 Star…",
+  "extensions.starBackfill.dismiss": "暂不需要",
+  "extensions.starBackfill.done": "已给 {count} 个插件仓库点 Star。",
+  "extensions.starBackfill.doneOne": "已给 1 个插件仓库点 Star。",
+  "extensions.starBackfill.alreadyDone": "插件仓库都已经点过 Star 了。",
+  "extensions.starBackfill.partial":
+    "点上了 {count} 个，还有几个没点上，可以去对应插件的 GitHub 页面手动点。",
+  "extensions.starBackfill.failed": "没能点上 Star，之后可以去插件的 GitHub 页面手动点。",
   "extensions.create.button": "制作插件",
   "extensions.create.title": "制作 codexhost 插件",
   "extensions.create.step1": "复制下方提示词，把【】里的需求换成你的想法，直接发给你的 AI。",
@@ -2744,4 +2784,14 @@ export const zh: Record<ImportLocaleKey, string> = {
   "summaryIsland.changesTitle": "更改",
   "summaryIsland.changesCountOne": "{count} 个文件",
   "summaryIsland.changesCount": "{count} 个文件",
+
+  "githubStar.cardLabel": "在 GitHub 上 Star CodexHost",
+  "githubStar.cardBody": "如果 CodexHost 帮到了你，点一颗 Star 支持我们。",
+  "githubStar.cardThanks": "谢谢你的 Star！",
+  "githubStar.star": "Star",
+  "githubStar.starring": "正在 Star…",
+  "githubStar.starred": "已 Star",
+  "githubStar.tipGh": "通过本机 GitHub CLI 直接点 Star，不打开浏览器",
+  "githubStar.tipBrowser": "在浏览器中打开 GitHub 上的 BytePioneer-AI/codex-host",
+  "githubStar.close": "关闭",
 };
