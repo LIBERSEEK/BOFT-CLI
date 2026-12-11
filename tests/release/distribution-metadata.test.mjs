@@ -72,5 +72,19 @@ describe("release distribution metadata", () => {
         target: "linux-arm64",
       }),
     ).toMatchObject({ target: "linux-arm64" });
+    expect(
+      createDistributionMetadata({
+        version: "1.2.3",
+        distribution: "installer",
+        target: "macos-universal",
+      }),
+    ).toMatchObject({ target: "macos-universal" });
+    expect(() =>
+      createDistributionMetadata({
+        version: "1.2.3",
+        distribution: "npm",
+        target: "macos-universal",
+      }),
+    ).toThrow("only for installer");
   });
 });

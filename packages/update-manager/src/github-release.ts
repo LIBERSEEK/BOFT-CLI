@@ -27,7 +27,13 @@ function isBoftReleaseDownloadUrl(url: string, version?: string): boolean {
 }
 
 export type ReleaseTarget =
-  "macos-arm64" | "macos-x64" | "windows-x64" | "windows-arm64" | "linux-x64" | "linux-arm64";
+  | "macos-arm64"
+  | "macos-x64"
+  | "macos-universal"
+  | "windows-x64"
+  | "windows-arm64"
+  | "linux-x64"
+  | "linux-arm64";
 
 export interface CodexhostLatestRelease {
   version: string;

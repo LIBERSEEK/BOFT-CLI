@@ -39,12 +39,17 @@ describe("workflow and form contracts", () => {
 
   it("builds both macOS targets on Apple Silicon runners", async () => {
     const workflow = await read(".github/workflows/release-packages.yml");
+    expect(workflow).toMatch(/- target: macos-arm64\s+rustTarget: aarch64-apple-darwin/u);
+    expect(workflow).toMatch(/- target: macos-x64\s+rustTarget: x86_64-apple-darwin/u);
     expect(workflow).toMatch(
-      /- target: macos-arm64\s+runner: macos-26\s+rustTarget: aarch64-apple-darwin/u,
+      /package-macos:\s+name: Build \$\{\{ matrix.target \}\} macOS installer\s+needs: prepare\s+runs-on: macos-26/u,
     );
     expect(workflow).toMatch(
-      /- target: macos-x64\s+runner: macos-26\s+rustTarget: x86_64-apple-darwin/u,
+      /macos-universal:\s+name: Build universal macOS installer\s+needs: \[prepare, package-macos\]/u,
     );
+    expect(workflow).toContain("ditto -c -k --sequesterRsrc --keepParent");
+    expect(workflow).toContain("ditto -x -k");
+    expect(workflow).toContain("verify-macos-app-artifact.mjs");
   });
 
   it("cancels superseded PR runs without cancelling main release evidence", async () => {
@@ -118,7 +123,7 @@ describe("workflow and form contracts", () => {
     const workflow = await read(".github/workflows/release-packages.yml");
     expect(workflow).not.toContain("ref: ${{ needs.prepare.outputs.tag }}");
     expect(workflow.match(/ref: \$\{\{ needs\.prepare\.outputs\.commit_sha \}\}/gu)).toHaveLength(
-      4,
+      6,
     );
     expect(
       workflow.match(/ref: \$\{\{ needs\.prepare\.outputs\.automation_sha \}\}/gu),
