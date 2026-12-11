@@ -68,6 +68,49 @@ describe("installed update context", () => {
     });
   });
 
+  it.each(["arm64", "x64"] as const)(
+    "accepts the universal macOS installer on %s hosts",
+    async (architecture) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), "codexhost-distribution-"));
+      roots.push(root);
+      const app = path.join(root, "codexhost.app");
+      const host = path.join(app, "Contents", "Resources", "app", "host-runtime.mjs");
+      await file(host);
+      await file(path.join(app, "Contents", "Resources", "libexec", "codexhost-updater"));
+      await file(path.join(root, "bin", "codexhost"));
+      await file(
+        path.join(app, "Contents", "Resources", "app", "codexhost-distribution.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          version: "1.2.3",
+          distribution: "installer",
+          target: "macos-universal",
+        }),
+      );
+
+      await expect(
+        resolveInstalledUpdateContext({
+          hostRuntimePath: host,
+          environment: runtimeEnvironment(root),
+          platform: "darwin",
+          architecture,
+          stateDirectory: path.join(root, "state"),
+        }),
+      ).resolves.toMatchObject({ metadata: { target: "macos-universal" } });
+    },
+  );
+
+  it("rejects universal distribution metadata for npm packages", () => {
+    expect(() =>
+      parseDistributionMetadata({
+        schemaVersion: 1,
+        version: "1.2.3",
+        distribution: "npm",
+        target: "macos-universal",
+      }),
+    ).toThrow("invalid");
+  });
+
   it("resolves a Linux archive installation from its extracted directory", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "codexhost-distribution-"));
     roots.push(root);

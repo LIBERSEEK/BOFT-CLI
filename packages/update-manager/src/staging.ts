@@ -44,6 +44,7 @@ const NPM_CACHE_FILE_PATTERN =
 const RELEASE_TARGETS = new Set<ReleaseTarget>([
   "macos-arm64",
   "macos-x64",
+  "macos-universal",
   "windows-x64",
   "windows-arm64",
   "linux-x64",

@@ -85,6 +85,7 @@ export function parseDistributionMetadata(value: unknown): DistributionMetadata 
     ![
       "macos-arm64",
       "macos-x64",
+      "macos-universal",
       "windows-x64",
       "windows-arm64",
       "linux-x64",
@@ -92,6 +93,9 @@ export function parseDistributionMetadata(value: unknown): DistributionMetadata 
     ].includes(String(metadata.target)) ||
     typeof metadata.version !== "string"
   ) {
+    throw new Error("distribution metadata is invalid");
+  }
+  if (metadata.target === "macos-universal" && metadata.distribution !== "installer") {
     throw new Error("distribution metadata is invalid");
   }
   return {
@@ -426,7 +430,10 @@ export async function resolveInstalledUpdateContext(
     JSON.parse(await readFile(path.join(appDirectory, "codexhost-distribution.json"), "utf8")),
   );
   const target = expectedTarget(platform, architecture);
-  if (metadata.target !== target) {
+  if (
+    metadata.target !== target &&
+    !(metadata.target === "macos-universal" && platform === "darwin")
+  ) {
     throw new Error(`installed target ${metadata.target} does not match ${target}`);
   }
   const launcherPid = positiveEnvironmentInteger(environment, UPDATE_RUNTIME_ENV.launcherPid);
