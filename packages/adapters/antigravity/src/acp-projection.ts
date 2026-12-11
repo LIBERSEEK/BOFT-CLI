@@ -68,6 +68,61 @@ function bodyText(content: unknown): string {
     .join("\n");
 }
 
+function isDaemonToolInput(args: unknown, depth = 0): boolean {
+  if (depth > 8) return false;
+  let raw: Record<string, unknown>;
+  if (typeof args === "string") {
+    try {
+      raw = record(JSON.parse(args));
+    } catch {
+      return false;
+    }
+  } else {
+    raw = record(args);
+  }
+  if (raw.IsDaemon === true || raw.isDaemon === true) return true;
+  for (const wrapper of ["input", "arguments", "params", "parameters"] as const) {
+    if (raw[wrapper] !== undefined && isDaemonToolInput(raw[wrapper], depth + 1)) return true;
+  }
+  return false;
+}
+
+function firstNonEmptyLine(value: string, maxLength: number): string {
+  for (const rawLine of value.split(/\r?\n/u)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    return trimmed.length <= maxLength ? trimmed : `${trimmed.slice(0, maxLength - 1)}…`;
+  }
+  return "";
+}
+
+function unwrapSubagentInput(args: unknown, depth = 0): Record<string, unknown> {
+  if (depth > 6) return {};
+  let raw: Record<string, unknown>;
+  if (typeof args === "string") {
+    try {
+      raw = record(JSON.parse(args));
+    } catch {
+      return {};
+    }
+  } else {
+    raw = record(args);
+  }
+  const subagentsList = Array.isArray(raw.Subagents)
+    ? raw.Subagents
+    : Array.isArray(raw.subagents)
+      ? raw.subagents
+      : undefined;
+  const firstSpec = subagentsList && subagentsList.length > 0 ? record(subagentsList[0]) : {};
+  for (const wrapper of ["input", "arguments", "params", "parameters"] as const) {
+    if (raw[wrapper] !== undefined) {
+      const nested = unwrapSubagentInput(raw[wrapper], depth + 1);
+      if (Object.keys(nested).length > 0) return { ...firstSpec, ...raw, ...nested };
+    }
+  }
+  return Object.keys(firstSpec).length > 0 ? { ...raw, ...firstSpec } : raw;
+}
+
 export interface AntigravityElicitationQuestionMapping {
   questionId: string;
   selectKey: string;
@@ -468,12 +523,16 @@ export class AntigravityToolTracker {
           error: { code: "nativeFailure", message: output || `${name} failed`, retryable: false },
         }
       : succeeded;
-    const command = synthesizeAntigravityCommand(
-      tool.kind === "execute" ? "run_command" : name,
-      args,
-      this.options.cwd,
-    );
-    if (command || tool.kind === "execute" || compactToolName(name) === "runcommand") {
+    const compactName = compactToolName(name);
+    const isSchedule = compactName === "schedule";
+    const command = isSchedule
+      ? null
+      : synthesizeAntigravityCommand(
+          tool.kind === "execute" ? "run_command" : name,
+          args,
+          this.options.cwd,
+        );
+    if (!isSchedule && (command || tool.kind === "execute" || compactName === "runcommand")) {
       state.item = {
         type: "commandExecution",
         itemId,
@@ -484,40 +543,68 @@ export class AntigravityToolTracker {
           : {}),
         ...(terminal ? { exitCode: failed ? 1 : 0 } : {}),
       };
-    } else if (["invokesubagent", "sendmessage"].includes(compactToolName(name))) {
-      const input = record(decodeToolJson(args));
-      const operation = compactToolName(name) === "sendmessage" ? "send" : "spawn";
-      const recipient = operation === "send" ? firstToolText(input.Recipient, input.recipient) : "";
-      const nativeId = recipient
-        ? uuidPattern.exec(recipient)?.[0]
-        : (subagentIdInOutput(tool.rawOutput) ??
-          subagentIdInOutput(contentText) ??
-          (previous?.type === "subagentDelegation"
-            ? previous.subagents[0]?.nativeSubagentId
-            : undefined) ??
-          uuidPattern.exec(text(tool.rawOutput) || contentText)?.[0] ??
-          uuidPattern.exec(
-            firstToolText(
-              input.subagentId,
-              input.subagent_id,
-              input.agentId,
-              input.agent_id,
-              input.sessionId,
-              input.session_id,
-            ),
-          )?.[0]);
-      const description = firstToolText(
-        input.description,
-        input.Role,
-        input.role,
-        input.TypeName,
-        input.typeName,
-        tool.title,
-        name,
+    } else if (["invokesubagent", "sendmessage"].includes(compactName)) {
+      const subagentInput = unwrapSubagentInput(decodeToolJson(args));
+      const operation = compactName === "sendmessage" ? "send" : "spawn";
+      const recipient = firstToolText(subagentInput.Recipient, subagentInput.recipient);
+      const nativeId =
+        operation === "send" && recipient
+          ? uuidPattern.exec(recipient)?.[0]
+          : (subagentIdInOutput(tool.rawOutput) ??
+            subagentIdInOutput(contentText) ??
+            (previous?.type === "subagentDelegation"
+              ? previous.subagents[0]?.nativeSubagentId
+              : undefined) ??
+            uuidPattern.exec(fullOutput)?.[0] ??
+            uuidPattern.exec(
+              firstToolText(
+                subagentInput.subagent_id,
+                subagentInput.agent_id,
+                subagentInput.session_id,
+                subagentInput.subagentId,
+                subagentInput.agentId,
+                subagentInput.sessionId,
+                subagentInput.SubagentId,
+                subagentInput.AgentId,
+                subagentInput.SessionId,
+                subagentInput.CascadeId,
+                subagentInput.ConversationId,
+              ),
+            )?.[0]);
+      const nativeConfiguration = subagentConfiguration(subagentInput);
+      const prompt = firstToolText(
+        subagentInput.Prompt,
+        subagentInput.prompt,
+        subagentInput.Message,
+        subagentInput.message,
+        subagentInput.Task,
+        subagentInput.task,
       );
-      const role = firstToolText(input.role, input.Role, input.typeName, input.TypeName);
-      const prompt = firstToolText(input.prompt, input.Prompt, input.message, input.Message);
-      const nativeConfiguration = subagentConfiguration(input);
+      const roleLabel = firstToolText(
+        subagentInput.Role,
+        subagentInput.role,
+        subagentInput.Description,
+        subagentInput.description,
+        subagentInput.Title,
+        subagentInput.title,
+        subagentInput.Name,
+        subagentInput.name,
+      );
+      const typeName = firstToolText(
+        subagentInput.TypeName,
+        subagentInput.typeName,
+        subagentInput.type_name,
+        subagentInput.subagent_type,
+        subagentInput.subagentType,
+        subagentInput.agent_type,
+        subagentInput.agentType,
+      );
+      const explicitToolTitle =
+        tool.title && compactToolName(tool.title) !== compactName ? tool.title.trim() : "";
+      const promptHeadline = firstNonEmptyLine(prompt, 80);
+      const description =
+        roleLabel || explicitToolTitle || typeName || promptHeadline || "Antigravity Subagent";
+      const subagentRole = typeName || firstToolText(subagentInput.Role, subagentInput.role);
       state.item = {
         type: "subagentDelegation",
         itemId,
@@ -528,11 +615,16 @@ export class AntigravityToolTracker {
             subagentId: nativeId ?? event.toolCallId,
             ...(nativeId ? { nativeSubagentId: nativeId } : {}),
             description,
-            ...(role ? { role } : {}),
+            ...(subagentRole ? { role: subagentRole } : {}),
             ...this.options.parentConfiguration,
             ...nativeConfiguration,
-            background: input.run_in_background === true,
-            status: failed ? "failed" : terminal && nativeId ? "completed" : "running",
+            background:
+              subagentInput.run_in_background === true || subagentInput.RunInBackground === true,
+            status: failed
+              ? "failed"
+              : terminal && (nativeId || operation === "send")
+                ? "completed"
+                : "running",
             ...(output ? { resultSummary: output } : {}),
           },
         ],
@@ -684,9 +776,13 @@ export class AntigravityToolTracker {
   detachPending(pendingToolCallIds: ReadonlySet<string> = new Set()): Set<string> {
     const detached = new Set<string>();
     for (const state of this.#tools.values()) {
+      const compactName = compactToolName(state.event.name ?? state.event.title ?? "");
+      const args = state.event.args ?? state.event.rawInput;
       if (
         state.snapshot ||
         state.detached ||
+        compactName === "schedule" ||
+        (state.item?.type === "commandExecution" && isDaemonToolInput(args)) ||
         (state.item?.type !== "commandExecution" &&
           !(
             state.item?.type === "toolExecution" &&

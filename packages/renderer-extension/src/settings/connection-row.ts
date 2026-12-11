@@ -379,6 +379,10 @@ export function createConnectionRowView(
         if (groupToggleButton.getAttribute("aria-label") !== group.moveLabel) {
           groupToggleButton.setAttribute("aria-label", group.moveLabel);
         }
+        const pressedValue = String(group.section === "main");
+        if (groupToggleButton.getAttribute("aria-pressed") !== pressedValue) {
+          groupToggleButton.setAttribute("aria-pressed", pressedValue);
+        }
         if (groupToggleSection !== group.section) {
           groupToggleSection = group.section;
           groupToggleButton.replaceChildren(

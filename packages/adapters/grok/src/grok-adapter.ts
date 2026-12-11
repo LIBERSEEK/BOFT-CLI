@@ -1704,6 +1704,7 @@ export class GrokAdapter implements HarnessAdapter {
   readonly sessionImport: GrokSessionImport;
   readonly usageStatistics: ReturnType<typeof createGrokUsageStatistics>;
   readonly subagents: HarnessSubagentCapability = {
+    supportsAvailableOnly: true,
     readSnapshot: async (input) => {
       if (input.parent.harnessId !== this.harnessId || input.nativeSubagentId.trim().length === 0) {
         return {
