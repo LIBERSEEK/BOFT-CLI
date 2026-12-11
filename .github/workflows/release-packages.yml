@@ -379,11 +379,19 @@ jobs:
           --version ${{ needs.prepare.outputs.version }}
           --pack
 
-      - name: Upload app for universal packaging
+      - name: Archive app for universal packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="build/release/${{ needs.prepare.outputs.version }}/${{ matrix.target }}/BOFT.app"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent \
+            "$APP_PATH" "$APP_PATH.zip"
+
+      - name: Upload app archive for universal packaging
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos-universal-input-${{ matrix.target == 'macos-arm64' && 'arm64' || 'x64' }}
-          path: build/release/${{ needs.prepare.outputs.version }}/${{ matrix.target }}/BOFT.app/**
+          path: build/release/${{ needs.prepare.outputs.version }}/${{ matrix.target }}/BOFT.app.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -424,13 +432,25 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: macos-universal-input-arm64
-          path: build/universal-input/macos-arm64/BOFT.app
+          path: build/universal-input/macos-arm64
 
       - name: Download macOS x64 app
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: macos-universal-input-x64
-          path: build/universal-input/macos-x64/BOFT.app
+          path: build/universal-input/macos-x64
+
+      - name: Extract and check macOS app archives
+        run: |
+          set -euo pipefail
+          for ARCH in arm64 x64; do
+            EXTRACT_ROOT="build/universal-input/extracted/${ARCH}"
+            /usr/bin/ditto -x -k \
+              "build/universal-input/macos-${ARCH}/BOFT.app.zip" \
+              "$EXTRACT_ROOT"
+            node scripts/release/verify-macos-app-artifact.mjs \
+              "$EXTRACT_ROOT/BOFT.app"
+          done
 
       - name: Merge and verify universal app
         run: |
@@ -439,8 +459,8 @@ jobs:
           OUTPUT_ROOT="build/release/${VERSION}/macos-universal"
           mkdir -p "$OUTPUT_ROOT"
           node scripts/release/macos-universal.mjs \
-            build/universal-input/macos-arm64/BOFT.app \
-            build/universal-input/macos-x64/BOFT.app \
+            build/universal-input/extracted/arm64/BOFT.app \
+            build/universal-input/extracted/x64/BOFT.app \
             "$OUTPUT_ROOT/BOFT.app"
           node scripts/release/verify-macos-universal.mjs "$OUTPUT_ROOT/BOFT.app"
           /usr/bin/codesign --verify --deep --strict "$OUTPUT_ROOT/BOFT.app"

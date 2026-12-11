@@ -47,6 +47,9 @@ describe("workflow and form contracts", () => {
     expect(workflow).toMatch(
       /macos-universal:\s+name: Build universal macOS installer\s+needs: \[prepare, package-macos\]/u,
     );
+    expect(workflow).toContain("ditto -c -k --sequesterRsrc --keepParent");
+    expect(workflow).toContain("ditto -x -k");
+    expect(workflow).toContain("verify-macos-app-artifact.mjs");
   });
 
   it("cancels superseded PR runs without cancelling main release evidence", async () => {
