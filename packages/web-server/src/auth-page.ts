@@ -61,8 +61,15 @@ export function signInDocument(request: IncomingMessage, notice?: SignInNotice):
   });
   return `<!doctype html>
 <html lang="${copy.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BOFT CLI</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="BOFT CLI">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151517" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=boft">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="128x128" href="/assets/boft-icon.png">
+<title>BOFT CLI</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#151517;--muted:#6b6b72;--line:#e3e3e8;--accent:#151517;--accent-fg:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#151517;--fg:#f2f2f5;--muted:#9a9aa3;--line:#2c2c31;--accent:#f2f2f5;--accent-fg:#151517}}

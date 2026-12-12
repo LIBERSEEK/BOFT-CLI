@@ -32,6 +32,7 @@ export function creditsPeriodLabel(
   periodType: AccountCreditsSnapshot["periodType"],
   messages: RendererSettingsMessages,
 ): string {
+  if (periodType === "daily") return messages.accountCreditsPeriodDaily;
   if (periodType === "weekly") return messages.accountCreditsPeriodWeekly;
   if (periodType === "monthly") return messages.accountCreditsPeriodMonthly;
   if (periodType === "five_hour") return messages.accountCreditsPeriodFiveHour;
@@ -73,7 +74,16 @@ export function resetCreditDetailLine(
     .replace("{time}", formatAccountCreditsReset(expiresAt, messages.locale, now));
 }
 
-type AccountUsagePeriod = "five_hour" | "seven_day";
+type AccountUsagePeriod = Exclude<AccountCreditsSnapshot["periodType"], "unknown">;
+
+const quotaPeriodOrder: Record<AccountCreditsSnapshot["periodType"], number> = {
+  five_hour: 0,
+  daily: 1,
+  weekly: 2,
+  seven_day: 2,
+  monthly: 3,
+  unknown: 4,
+};
 
 interface AccountUsageAmount {
   readonly used?: number | undefined;
@@ -83,6 +93,7 @@ interface AccountUsageAmount {
 
 interface AccountUsageWindow {
   readonly label: string;
+  readonly periodType: AccountCreditsSnapshot["periodType"];
   readonly usedPercent: number;
   readonly resetsAt: string | undefined;
   readonly scoped: boolean;
@@ -106,9 +117,7 @@ export function accountUsageColumnLabel(
 function comparisonPeriod(
   periodType: AccountCreditsSnapshot["periodType"],
 ): AccountUsagePeriod | null {
-  if (periodType === "five_hour") return "five_hour";
-  if (periodType === "weekly" || periodType === "seven_day") return "seven_day";
-  return null;
+  return periodType === "unknown" ? null : periodType;
 }
 
 /** Generic limits occupy the first row; related scoped limits add aligned quota-only rows. */
@@ -144,6 +153,13 @@ function splitUsageWindows(
     period: AccountUsagePeriod | null,
     scope?: AccountCreditsSnapshot["scope"],
   ): void => {
+    if (
+      filter === "weekly-only" &&
+      window.periodType !== "weekly" &&
+      window.periodType !== "seven_day"
+    ) {
+      return;
+    }
     if (scope && period) addScoped(scope, period, window);
     else if (!scope && period && !generic.columns[period]) generic.columns[period] = window;
     else additional.push(window);
@@ -153,6 +169,7 @@ function splitUsageWindows(
     label: accountCreditsWindowLabel(credits, messages.locale, (period) =>
       creditsPeriodLabel(period, messages),
     ),
+    periodType: credits.periodType,
     usedPercent: credits.usedPercent ?? 0,
     amount: credits,
     resetsAt: credits.resetsAt,
@@ -165,6 +182,7 @@ function splitUsageWindows(
       label: accountCreditsWindowLabel(product, messages.locale, (period) =>
         creditsPeriodLabel(period, messages),
       ),
+      periodType: product.periodType ?? "unknown",
       usedPercent: product.usagePercent,
       amount: product,
       resetsAt: product.resetsAt,
@@ -180,13 +198,27 @@ function splitUsageWindows(
     rows = rows
       .map((row) => ({
         ...row,
-        columns: row.columns.seven_day ? { seven_day: row.columns.seven_day } : {},
+        columns: {
+          ...(row.columns.weekly ? { weekly: row.columns.weekly } : {}),
+          ...(row.columns.seven_day ? { seven_day: row.columns.seven_day } : {}),
+        },
       }))
-      .filter((row) => row.columns.seven_day);
+      .filter((row) => row.columns.weekly || row.columns.seven_day);
     if (rows.length === 0) rows = [{ columns: {} }];
     return { rows, additional: [] };
   }
   return { rows, additional };
+}
+
+function orderUsageWindows(windows: AccountUsageWindow[]): AccountUsageWindow[] {
+  return windows
+    .map((window, index) => ({ window, index }))
+    .sort(
+      (a, b) =>
+        quotaPeriodOrder[a.window.periodType] - quotaPeriodOrder[b.window.periodType] ||
+        a.index - b.index,
+    )
+    .map(({ window }) => window);
 }
 
 function renderUsageWindow(
@@ -251,13 +283,14 @@ export function renderAccountUsage(
   messages: RendererSettingsMessages,
   display: AccountUsageDisplay,
   onRetry: () => void,
-  options: { usageColumns?: 1 | 2; filter?: AccountUsageWindowFilter } = {},
+  options:
+    { usageColumns?: 1 | 2; filter?: AccountUsageWindowFilter } | AccountUsageWindowFilter = {},
 ): {
   cells: HTMLTableCellElement[];
   continuationCells: HTMLTableCellElement[][];
 } {
-  const usageColumns = options.usageColumns ?? 2;
-  const filter = options.filter ?? "all";
+  const usageColumns = typeof options === "string" ? 2 : (options.usageColumns ?? 2);
+  const filter = typeof options === "string" ? options : (options.filter ?? "all");
   if (state?.status !== "ready") {
     const cell = document.createElement("td");
     cell.colSpan = usageColumns;
@@ -316,15 +349,16 @@ export function renderAccountUsage(
   // This keeps Kimi's weekly and scoped 5-hour windows in the same Account row.
   const windows = [
     ...rows.flatMap((row) =>
-      (["five_hour", "seven_day"] as const).flatMap((period) =>
+      (["five_hour", "daily", "weekly", "seven_day", "monthly"] as const).flatMap((period) =>
         row.columns[period] ? [row.columns[period]] : [],
       ),
     ),
     ...additional,
   ];
+  const orderedWindows = orderUsageWindows(windows);
   const packed: HTMLTableCellElement[][] = [];
-  for (let index = 0; index < windows.length; index += 2) {
-    const pair = windows.slice(index, index + 2);
+  for (let index = 0; index < orderedWindows.length; index += 2) {
+    const pair = orderedWindows.slice(index, index + 2);
     packed.push(
       pair.map((window) => {
         const cell = document.createElement("td");

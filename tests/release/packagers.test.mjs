@@ -152,6 +152,7 @@ describe("platform packagers", () => {
 
     expect(workflow).not.toContain("smoke-npm:");
     expect(workflow).not.toContain("npm view");
+    expect(workflow).toContain("relay-v2-binaries:");
     expect(workflow).toContain("publish-release:");
     const publishRelease = workflow.slice(workflow.indexOf("  publish-release:"));
     expect(publishRelease).toContain("gh release create");
@@ -164,6 +165,8 @@ describe("platform packagers", () => {
     expect(workflow).toContain("verify-macos-universal.mjs");
     expect(publishRelease).toContain('"boft-cli-${VERSION}-linux-x64.tar.gz"');
     expect(publishRelease).toContain('"boft-cli-${VERSION}-linux-arm64.tar.gz"');
+    expect(publishRelease).toContain('"codexhost-relay-v2-linux-amd64"');
+    expect(publishRelease).toContain('"codexhost-relay-v2-linux-arm64"');
     expect(publishRelease).not.toContain('"codexhost-${VERSION}');
     expect(workflow).not.toContain("softprops/action-gh-release");
     expect(workflow).not.toContain("codexhost-*.sha256");
