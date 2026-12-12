@@ -293,6 +293,10 @@ describe("release Payload", () => {
           "Qoder Product Service Terms",
         );
       }
+      expect(notice).toContain("@microsoft/copilot-sdk");
+      expect(notice).toContain("licenses/Copilot-SDK-LICENSE.txt");
+      expect(notice).toContain("licenses/lossless-json-LICENSE.md");
+      expect(notice).toContain("licenses/VSCode-JSONRPC-LICENSE.txt");
       expect(notice).toContain("@qoder-ai/qoder-agent-sdk");
       expect(notice).toContain("@qodercn-ai/qodercn-agent-sdk");
       expect(notice).toContain("@opencode-ai/sdk");

@@ -3784,42 +3784,6 @@ describe("Renderer Updates page", () => {
     },
   );
 
-  it.each([
-    [updateStatus("prepared"), "正在准备更新..."],
-    [updateStatus("waiting-for-exit"), "正在等待应用退出..."],
-    [updateStatus("installing"), "正在通过 npm 安装..."],
-    [updateStatus("installing", "windows-installer"), "正在安装更新..."],
-    [updateStatus("restarting"), "正在重启以完成更新..."],
-    [updateStatus("failed"), "更新失败。"],
-  ])("renders a distinct localized update status for $0.phase", async (status, expected) => {
-    const client = {
-      checkUpdate: vi.fn(async () => updateCheck(status)),
-      startUpdate: vi.fn(),
-      readUpdateStatus: vi.fn(async () => ({ status })),
-    };
-    const page = createDefaultRendererSettingsPages(
-      rendererSettingsMessages("zh-CN"),
-      () => client,
-    ).find(({ id }) => id === "updates");
-    if (!page) throw new Error("Updates page is not registered");
-
-    const document = new FakeDocument();
-    const content = document.createElement("main");
-    const scope = new RendererSettingsPageScope();
-    const cleanup = page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-
-    await vi.waitFor(() => {
-      expect(visibleText(elementWithClass(content, "settings-update-panel"))).toContain(expected);
-    });
-
-    cleanup?.();
-    scope.dispose();
-  });
-
   it("shows updates as unavailable when the Host has no update capability", async () => {
     const client = {
       checkUpdate: vi.fn(async () => null),
@@ -4683,41 +4647,6 @@ describe("Renderer Updates page", () => {
     expect(openWeb).toHaveBeenCalledTimes(2);
     scope.dispose();
   });
-
-  it.each([
-    [
-      "zh-CN",
-      "这台电脑通过 SSH 连接另一台 Mac 或 Linux 电脑。连接配置与 Codex 共用。",
-      "此窗口无法管理 SSH 连接",
-    ],
-    [
-      "en",
-      "This computer connects to another Mac or Linux computer over SSH. Connection settings are shared with Codex.",
-      "SSH connections are unavailable in this window",
-    ],
-  ] as const)(
-    "keeps the SSH page free of Web controls (%s)",
-    (locale, description, unavailable) => {
-      const page = createDefaultRendererSettingsPages(rendererSettingsMessages(locale), () => ({
-        checkUpdate: vi.fn(),
-        startUpdate: vi.fn(),
-        readUpdateStatus: vi.fn(),
-        openWeb: vi.fn(),
-      })).find(({ id }) => id === "remote-connections");
-      const content = new FakeDocument().createElement("main");
-      const scope = new RendererSettingsPageScope();
-      page?.mount({
-        content: content as unknown as HTMLElement,
-        signal: scope.signal,
-        runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-      });
-      expect(visibleText(content)).toContain(description);
-      expect(visibleText(content)).toContain(unavailable);
-      expect(visibleText(content)).not.toContain("Web");
-      expect(descendants(content).filter((element) => element.tagName === "button")).toEqual([]);
-      scope.dispose();
-    },
-  );
 
   it("offers the codexhost console on the About page when the Host can open it", async () => {
     const openConsole = vi

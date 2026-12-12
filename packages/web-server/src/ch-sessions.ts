@@ -24,6 +24,7 @@ import {
   clientThreadSectionMoveSchema,
   desktopProjectPathKey,
   clientThreadSectionMutationResultSchema,
+  webThreadMarkdownRequestSchema,
   webTurnDiffsRequestSchema,
   webToolOutputReferenceSchema,
   encodeHarnessPluginRoute,
@@ -66,6 +67,7 @@ import {
 } from "./ch-project-groups.ts";
 import { projectRootTitles } from "./workspaces.ts";
 import { threadListTitle } from "./ch-thread-title.ts";
+import { readThreadMarkdown } from "./ch-thread-markdown.ts";
 import { threadRecencyMs } from "./ch-thread-time.ts";
 import { ChThreadHistory } from "./ch-thread-history.ts";
 import { WebThreadStates, type UsageLoad } from "./web-thread-state.ts";
@@ -197,6 +199,13 @@ function modelSupportsThinkingOption(
   }
   return inspection.catalog.thinkingOptionsScope === "activeModel";
 }
+
+/**
+ * Internal non-wire marker passed only by `peer-attachments-http.ts` so Peer prompt
+ * replies can return the started `turnId` without altering the public Web `session/prompt`
+ * `{ accepted: true }` response contract.
+ */
+export const PEER_PROMPT_INCLUDE_TURN_ID = Symbol("codexhost.peerPromptIncludeTurnId");
 
 export class ChSessions {
   private readonly fileReferences: WebFileReferences;
@@ -2534,6 +2543,15 @@ export class ChSessions {
         ),
       };
     });
+    rpc.register("codexhost/threadMarkdown", async (args) => {
+      const parsed = webThreadMarkdownRequestSchema.safeParse(requestOf(args));
+      if (!parsed.success)
+        throw new RpcError("session/markdown-invalid", "Invalid Thread Markdown request.");
+      const id = this.id(parsed.data.sessionId);
+      if (this.drafts.has(id)) return { markdown: "", turnCount: 0 };
+      await this.readOwnership(id);
+      return readThreadMarkdown(this.host, id);
+    });
     rpc.register("codexhost/resumeInterruptedTurn", async (args) => {
       const { sessionId, turnId } = requestOf<{ sessionId: string; turnId: string }>(args);
       if (typeof sessionId !== "string" || !sessionId || typeof turnId !== "string" || !turnId)
@@ -3086,6 +3104,7 @@ export class ChSessions {
         targetModel?: string;
         targetThinkingOptionId?: string;
         rebindGroupMembers?: boolean;
+        rebindWatches?: boolean;
         expectedGroupMember?: { roomId?: unknown; memberId?: unknown };
       }>(args);
       const rawExpected = request.expectedGroupMember;
@@ -3119,7 +3138,8 @@ export class ChSessions {
           (typeof request.targetThinkingOptionId !== "string" ||
             !request.targetThinkingOptionId.trim())) ||
         (request.rebindGroupMembers !== undefined &&
-          typeof request.rebindGroupMembers !== "boolean")
+          typeof request.rebindGroupMembers !== "boolean") ||
+        (request.rebindWatches !== undefined && typeof request.rebindWatches !== "boolean")
       )
         throw new RpcError("session/handoff-invalid", "Invalid handoff request.");
       const id = this.id(request.sessionId);
@@ -3141,6 +3161,7 @@ export class ChSessions {
         ...(request.rebindGroupMembers !== undefined
           ? { rebindGroupMembers: request.rebindGroupMembers }
           : {}),
+        ...(request.rebindWatches !== undefined ? { rebindWatches: request.rebindWatches } : {}),
         ...(expectedGroupMember !== undefined ? { expectedGroupMember } : {}),
       });
       this.handoffs.set(result.sessionId, result.handoff);
@@ -3393,6 +3414,7 @@ export class ChSessions {
           : await this.owner(threadId));
       if (this.planChanges.has(threadId))
         throw new RpcError("session/busy", "Wait for Codex to confirm plan mode before sending.");
+      let startedTurnId: string | undefined;
       if (steerTurnId) {
         await this.host.request("turn/steer", {
           threadId,
@@ -3401,8 +3423,9 @@ export class ChSessions {
           ...(owner.owner === "external" ? { [THREAD_STEER_STRICT_TARGET_PARAM]: true } : {}),
           ...(request.requestId ? { clientUserMessageId: request.requestId } : {}),
         });
+        startedTurnId = steerTurnId;
       } else {
-        await this.host.request("turn/start", {
+        const startedRaw = await this.host.request("turn/start", {
           threadId,
           input,
           ...(request.mode === "queue"
@@ -3410,6 +3433,18 @@ export class ChSessions {
             : {}),
           ...(request.requestId ? { clientUserMessageId: request.requestId } : {}),
         });
+        if (typeof startedRaw === "object" && startedRaw !== null) {
+          const rec = startedRaw as Record<string, unknown>;
+          const turn =
+            typeof rec.turn === "object" && rec.turn !== null
+              ? (rec.turn as Record<string, unknown>)
+              : undefined;
+          if (typeof turn?.id === "string" && turn.id.length > 0) {
+            startedTurnId = turn.id;
+          } else if (typeof rec.turnId === "string" && rec.turnId.length > 0) {
+            startedTurnId = rec.turnId;
+          }
+        }
       }
       // Record only accepted user submissions, including continuations of existing Threads.
       const row = this.rows.get(threadId);
@@ -3462,7 +3497,11 @@ export class ChSessions {
       } else if (this.threads.view(threadId)) {
         void this.view(threadId).catch(() => undefined);
       }
-      return { accepted: true };
+      const includeTurnId =
+        (args as Record<PropertyKey, unknown>)[PEER_PROMPT_INCLUDE_TURN_ID] === true;
+      return includeTurnId && startedTurnId !== undefined
+        ? { accepted: true, turnId: startedTurnId }
+        : { accepted: true };
     });
     rpc.register("session/toolOutput", async (args) => {
       const parsed = webToolOutputReferenceSchema.safeParse(requestOf(args));

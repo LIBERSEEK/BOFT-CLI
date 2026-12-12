@@ -360,7 +360,11 @@ async function runWithConsoleControl(
     ? await startClientChannelServer({
         target: host,
         peerDelegation: (params) => registry.handlePeerDelegationChannelRequest(params),
-        peerWatchNudge: (params) => registry.handlePeerWatchNudgeChannelRequest(params),
+        peerWatchNudge: (params) => {
+          const result = registry.handlePeerWatchNudgeChannelRequest(params);
+          host.observeRemotePeerEvent(params);
+          return result;
+        },
         environment,
       }).catch((error: unknown) => {
         process.stderr.write(
@@ -522,6 +526,7 @@ export async function runHostRuntime(input: {
                   false,
                   input.hostRuntimeUrl,
                 ),
+                watchRebindRegistry: registry,
                 onDelegationApi,
                 ...announcementOptions,
                 ...(updateCoordinator ? { updateCoordinator } : {}),
@@ -558,6 +563,7 @@ export async function runHostRuntime(input: {
           try {
             await mappingStore.initialize();
             const common = {
+              watchRebindRegistry: registry,
               harnessEnablementWritable: false,
               stockCodexPath,
               environment: delegationEnvironment,
