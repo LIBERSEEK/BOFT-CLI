@@ -30,6 +30,8 @@ import {
   GROUPS_GET_METHOD,
   GROUPS_INSPECT_CWD_METHOD,
   GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
+  GROUPS_INSPECT_USAGE_METHOD,
+  GROUPS_COMPACT_MEMBER_METHOD,
   GROUPS_CREATE_MEMBER_THREAD_METHOD,
   GROUPS_LIST_METHOD,
   GROUPS_POST_MESSAGE_METHOD,
@@ -58,6 +60,10 @@ import {
   PRODUCT_TELEMETRY_SET_METHOD,
   PRODUCT_TELEMETRY_SIGNAL_METHOD,
 } from "./telemetry.js";
+import {
+  PROJECTLESS_WORKSPACE_GET_METHOD,
+  PROJECTLESS_WORKSPACE_SET_METHOD,
+} from "./projectless-workspace.js";
 
 import { NATIVE_CODEX_GOAL_METHOD } from "./native-codex-goal.js";
 import { VOICE_CONFIG_GET_METHOD, VOICE_CONFIG_SET_METHOD } from "./voice.js";
@@ -77,6 +83,7 @@ import {
   CODEX_INSTALLATION_STATUS_METHOD,
   CODEX_STATUS_METHOD,
 } from "./codex-engine.js";
+import { CODEX_RESET_CREDITS_CONSUME_METHOD } from "./codex-accounts.js";
 
 /** Authenticated local owner channel. Notifications invalidate state; they are
  * NOT appendable transcript deltas. Clients reconcile absolute snapshots. */
@@ -91,6 +98,7 @@ export const AGENT_ROLES_CAPABILITY = "agentRolesV1";
 export const GROUP_TURN_NOTIFICATIONS_CAPABILITY = "groupTurnNotificationsV1";
 export const HARNESS_ACCOUNTS_CHANGED_CAPABILITY = "harnessAccountsChangedV1";
 export const RELATED_THREADS_CHANGED_CAPABILITY = "relatedThreadsChangedV1";
+export const WATCH_SETS_CHANGED_CAPABILITY = "watchSetsChangedV1";
 export const LIVE_DELTA_CAPABILITY = "liveDeltaV1";
 const threadSectionName = z.string().trim().min(1);
 const threadSectionId = z.string().min(1);
@@ -168,6 +176,8 @@ export const CLIENT_CHANNEL_METHODS = [
   GROUPS_INSPECT_CWD_METHOD,
   GROUPS_INSPECT_MEMBER_CONFIG_METHOD,
   GROUPS_UPDATE_MEMBER_CONFIG_METHOD,
+  GROUPS_INSPECT_USAGE_METHOD,
+  GROUPS_COMPACT_MEMBER_METHOD,
   GROUPS_CREATE_MEMBER_THREAD_METHOD,
   "codexhost/voice/status",
   "codexhost/voice/transcribe",
@@ -243,6 +253,8 @@ export const CLIENT_CHANNEL_METHODS = [
   "codexhost/harness/session-import/list",
   "codexhost/harness/session-import/import",
   // Host settings shared across Desktop and Web.
+  PROJECTLESS_WORKSPACE_GET_METHOD,
+  PROJECTLESS_WORKSPACE_SET_METHOD,
   GITHUB_STAR_STATUS_METHOD,
   GITHUB_STAR_ADD_METHOD,
   GITHUB_STAR_PROMPT_GET_METHOD,
@@ -259,6 +271,7 @@ export const CLIENT_CHANNEL_METHODS = [
   CODEX_INSTALLATION_METHOD,
   CODEX_INSTALLATION_START_METHOD,
   CODEX_INSTALLATION_STATUS_METHOD,
+  CODEX_RESET_CREDITS_CONSUME_METHOD,
   "codexhost/harness/launch-settings/get",
   "codexhost/harness/launch-settings/set",
   "codexhost/harness/web-ui/open",
@@ -448,6 +461,11 @@ export const clientChannelEventSchema = z.discriminatedUnion("type", [
     parentId: z.string().min(1),
     kind: relatedThreadKindSchema,
     childId: z.string().min(1).optional(),
+  }),
+  z.object({
+    type: z.literal("watch-sets-changed"),
+    cursor: clientChannelCursorSchema,
+    threadId: z.string().min(1),
   }),
 ]);
 export type ClientChannelEvent = z.infer<typeof clientChannelEventSchema>;

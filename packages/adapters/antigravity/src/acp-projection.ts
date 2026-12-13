@@ -382,6 +382,7 @@ export interface AntigravityToolTrackerOptions {
   parentConfiguration?: SubagentConfiguration;
   emit: (event: HostEvent) => void;
   onSubagentSpawned?: (subagentId: string, item: HostItemSnapshot) => void;
+  readNativeToolOutput?: (toolCallId: string) => string | undefined;
 }
 type ToolEvent = Extract<AntigravityAcpEvent, { type: "tool.call" | "tool.update" }>;
 interface ToolState {
@@ -393,6 +394,7 @@ interface ToolState {
   diffSnapshot?: HostItemSnapshot;
 }
 const uuidPattern = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/iu;
+const backgroundSubagentOutputPattern = /\bCreated the following subagents?:/iu;
 const succeeded: HostItemOutcome = { status: "succeeded" };
 
 function decodeToolJson(value: unknown): unknown {
@@ -438,6 +440,67 @@ function subagentIdInOutput(value: unknown): string | undefined {
   )?.[0];
 }
 
+function isSubagentToolName(name: string): boolean {
+  const compact = compactToolName(name);
+  return compact === "invokesubagent" || compact === "sendmessage";
+}
+
+function mergeToolEvent(existing: ToolEvent | undefined, incoming: ToolEvent): ToolEvent {
+  if (!existing) return incoming;
+  return {
+    ...existing,
+    ...Object.fromEntries(Object.entries(incoming).filter(([, value]) => value !== undefined)),
+    ...(incoming.args !== undefined || incoming.rawInput !== undefined
+      ? { args: incoming.args ?? incoming.rawInput }
+      : {}),
+  } as ToolEvent;
+}
+
+function toolFullOutput(tool: ToolEvent): string {
+  return tool.rawOutput === undefined
+    ? bodyText(tool.content)
+    : typeof tool.rawOutput === "string"
+      ? tool.rawOutput
+      : JSON.stringify(tool.rawOutput);
+}
+
+function extractNativeSubagentId(
+  rawOutput: unknown,
+  fullOutput: string,
+  subagentInput: Record<string, unknown>,
+): string | undefined {
+  const result = record(rawOutput);
+  return (
+    uuidPattern.exec(
+      firstToolText(
+        result.subagent_id,
+        result.agent_id,
+        result.session_id,
+        result.cascade_id,
+        result.conversation_id,
+        result.conversationId,
+        result.subagentId,
+        result.agentId,
+      ),
+    )?.[0] ??
+    uuidPattern.exec(fullOutput)?.[0] ??
+    uuidPattern.exec(
+      firstToolText(
+        subagentInput.subagent_id,
+        subagentInput.agent_id,
+        subagentInput.session_id,
+        subagentInput.SubagentId,
+        subagentInput.AgentId,
+        subagentInput.SessionId,
+        subagentInput.CascadeId,
+        subagentInput.ConversationId,
+        subagentInput.Recipient,
+        subagentInput.recipient,
+      ),
+    )?.[0]
+  );
+}
+
 export class AntigravityToolTracker {
   #tools = new Map<string, ToolState>();
   #spawned = new Set<string>();
@@ -446,6 +509,23 @@ export class AntigravityToolTracker {
   rawToolInput(toolCallId: string): unknown {
     const event = this.#tools.get(toolCallId)?.event;
     return event?.args ?? event?.rawInput;
+  }
+
+  isSubagentToolCall(event: ToolEvent): boolean {
+    const merged = mergeToolEvent(this.#tools.get(event.toolCallId)?.event, event);
+    return isSubagentToolName(merged.name ?? merged.title ?? "");
+  }
+
+  needsNativeSubagentLookup(event: ToolEvent): boolean {
+    if (event.status !== "completed") return false;
+    const state = this.#tools.get(event.toolCallId);
+    if (state?.snapshot) return false;
+    const merged = mergeToolEvent(state?.event, event);
+    const name = merged.name ?? merged.title ?? "";
+    if (!isSubagentToolName(name)) return false;
+    const subagentInput = unwrapSubagentInput(merged.args ?? merged.rawInput);
+    const fullOutput = toolFullOutput(merged);
+    return !extractNativeSubagentId(merged.rawOutput, fullOutput, subagentInput);
   }
 
   activeToolItemId(toolCallId: string): HostItemId | undefined {
@@ -497,14 +577,7 @@ export class AntigravityToolTracker {
     if (!state) {
       state = { event, item: null };
       this.#tools.set(event.toolCallId, state);
-    } else
-      state.event = {
-        ...state.event,
-        ...Object.fromEntries(Object.entries(event).filter(([, value]) => value !== undefined)),
-        ...(event.args != null || event.rawInput != null
-          ? { args: event.args ?? event.rawInput }
-          : {}),
-      } as ToolEvent;
+    } else state.event = mergeToolEvent(state.event, event);
     const tool = state.event;
     const name = tool.name ?? tool.title ?? "Tool";
     const itemId = hostItemIdSchema.parse(
@@ -512,14 +585,9 @@ export class AntigravityToolTracker {
     );
     const args = tool.args ?? tool.rawInput;
     const contentText = bodyText(tool.content);
-    const fullOutput =
-      tool.rawOutput == null
-        ? contentText
-        : typeof tool.rawOutput === "string"
-          ? tool.rawOutput
-          : JSON.stringify(tool.rawOutput);
+    let fullOutput = toolFullOutput(tool);
     const limit = this.options.outputLimit ?? 64_000;
-    const output = fullOutput.slice(0, limit);
+    let output = fullOutput.slice(0, limit);
     const terminal = tool.status === "completed" || tool.status === "failed";
     const failed = tool.status === "failed";
     const outcome: HostItemOutcome = failed
@@ -548,15 +616,16 @@ export class AntigravityToolTracker {
           : {}),
         ...(terminal ? { exitCode: failed ? 1 : 0 } : {}),
       };
-    } else if (["invokesubagent", "sendmessage"].includes(compactName)) {
+    } else if (isSubagentToolName(name)) {
       const subagentInput = unwrapSubagentInput(decodeToolJson(args));
       const operation = compactName === "sendmessage" ? "send" : "spawn";
       const recipient = firstToolText(subagentInput.Recipient, subagentInput.recipient);
-      const nativeId =
+      let nativeId =
         operation === "send" && recipient
           ? uuidPattern.exec(recipient)?.[0]
           : (subagentIdInOutput(tool.rawOutput) ??
             subagentIdInOutput(contentText) ??
+            extractNativeSubagentId(tool.rawOutput, fullOutput, subagentInput) ??
             (previous?.type === "subagentDelegation"
               ? previous.subagents[0]?.nativeSubagentId
               : undefined) ??
@@ -576,6 +645,15 @@ export class AntigravityToolTracker {
                 subagentInput.ConversationId,
               ),
             )?.[0]);
+      if (!nativeId && terminal && !failed && this.options.readNativeToolOutput) {
+        const fallbackOutput = this.options.readNativeToolOutput(event.toolCallId);
+        if (fallbackOutput) {
+          tool.rawOutput = fallbackOutput;
+          fullOutput = fallbackOutput;
+          output = fullOutput.slice(0, limit);
+          nativeId = extractNativeSubagentId(fallbackOutput, fullOutput, subagentInput);
+        }
+      }
       const nativeConfiguration = subagentConfiguration(subagentInput);
       const prompt = firstToolText(
         subagentInput.Prompt,
@@ -610,6 +688,13 @@ export class AntigravityToolTracker {
       const description =
         roleLabel || explicitToolTitle || typeName || promptHeadline || "Antigravity Subagent";
       const subagentRole = typeName || firstToolText(subagentInput.Role, subagentInput.role);
+      const backgroundLaunch =
+        subagentInput.run_in_background === true ||
+        subagentInput.RunInBackground === true ||
+        (compactName === "invokesubagent" && backgroundSubagentOutputPattern.test(fullOutput));
+      const continuesInBackground = Boolean(
+        this.options.onSubagentSpawned && nativeId && backgroundLaunch,
+      );
       state.item = {
         type: "subagentDelegation",
         itemId,
@@ -623,11 +708,10 @@ export class AntigravityToolTracker {
             ...(subagentRole ? { role: subagentRole } : {}),
             ...this.options.parentConfiguration,
             ...nativeConfiguration,
-            background:
-              subagentInput.run_in_background === true || subagentInput.RunInBackground === true,
+            background: backgroundLaunch,
             status: failed
               ? "failed"
-              : terminal && (nativeId || operation === "send")
+              : terminal && !continuesInBackground
                 ? "completed"
                 : "running",
             ...(output ? { resultSummary: output } : {}),

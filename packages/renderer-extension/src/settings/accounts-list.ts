@@ -270,9 +270,11 @@ export function renderAccountRows(
     display: AccountUsageDisplay;
     resetExpanded: boolean;
     onRetry: () => void;
+    onResetExpanded: (open: boolean) => void;
+    onUseResetCredit?: () => void;
+    resetCreditBusy?: boolean;
     importAction?: HTMLElement | null;
     onOpenSite?: (url: string) => void;
-    onResetExpanded: (open: boolean) => void;
     hideEmails?: boolean;
   },
 ): HTMLTableRowElement[] {
@@ -346,7 +348,18 @@ export function renderAccountRows(
   row.append(personCell, ...usage.cells, actionsCell);
   const reset =
     input.usage?.status === "ready"
-      ? renderAccountResetCredits(document, input.usage.credits, messages)
+      ? renderAccountResetCredits(
+          document,
+          input.usage.credits,
+          messages,
+          input.onUseResetCredit
+            ? {
+                onUseResetCredit: input.onUseResetCredit,
+                ...(input.resetCreditBusy ? { busy: true } : {}),
+                focusKey: `${account.accountId}:reset-use`,
+              }
+            : undefined,
+        )
       : null;
   if (!reset) return [row, ...continuationRows];
   const detailsRow = document.createElement("tr");

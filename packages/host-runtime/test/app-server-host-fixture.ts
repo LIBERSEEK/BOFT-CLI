@@ -309,6 +309,7 @@ export function createFixture(
     onCreateRequestRoute?: AppServerHostOptions["onCreateRequestRoute"];
     modelPrices?: AppServerHostOptions["modelPrices"];
     usageStatistics?: AppServerHostOptions["usageStatistics"];
+    codexResetCreditsFetch?: AppServerHostOptions["codexResetCreditsFetch"];
   } = {},
 ) {
   const adapter =
@@ -406,6 +407,9 @@ export function createFixture(
     ...(options.watchRebindRegistry ? { watchRebindRegistry: options.watchRebindRegistry } : {}),
     ...(options.onDelegationApi ? { onDelegationApi: options.onDelegationApi } : {}),
     ...(options.onCreateRequestRoute ? { onCreateRequestRoute: options.onCreateRequestRoute } : {}),
+    ...(options.codexResetCreditsFetch
+      ? { codexResetCreditsFetch: options.codexResetCreditsFetch }
+      : {}),
   });
   const running = host.run();
   void running.then(

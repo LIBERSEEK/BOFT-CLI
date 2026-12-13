@@ -20,6 +20,7 @@ import {
   RELATED_THREADS_FOLLOW_METHOD,
   RELATED_THREADS_LIST_METHOD,
   RELATED_THREADS_READ_METHOD,
+  WATCH_SETS_LIST_METHOD,
   remotePeerColorSchema,
   remotePeerPromptParamsSchema,
   remoteQueueSnapshotSchema,
@@ -4160,6 +4161,7 @@ export class RemoteSessions {
 
   install(rpc: RpcRegistry, streams: StreamRegistry): void {
     rpc.routeSessions(async (method, args, next) => {
+      if (method === WATCH_SETS_LIST_METHOD) return next();
       if (method === RELATED_THREADS_LIST_METHOD || method === RELATED_THREADS_READ_METHOD) {
         assertLocalRelatedRoute(args);
         return next();
@@ -4455,11 +4457,12 @@ export class RemoteSessions {
     if (!draft.target.hostId.startsWith(REMOTE_PEER_HOST_ID_PREFIX)) {
       throw new RpcError("command/unavailable", "Commands are unavailable for this remote host.");
     }
-    if (draft.selection?.provider !== "codex") {
+    const harnessId = draft.selection?.provider;
+    if (!harnessId) {
       return { commands: [] };
     }
     const peerSource = this.requireOnlinePeerSource(draft.target.hostId);
-    return peerSource.inspectHarnessCommands("codex", draft.target.cwd);
+    return peerSource.inspectHarnessCommands(harnessId, draft.target.cwd);
   }
   private async peerCommandThread(id: string, hostId: string): Promise<PeerThreadSource> {
     let source = this.requireOnlinePeerSource(hostId);

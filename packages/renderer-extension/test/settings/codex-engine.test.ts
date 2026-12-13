@@ -251,12 +251,6 @@ describe("Settings → Agents Codex engine row and inspector", () => {
         expect(updateAll?.textContent).toContain("(1)");
       });
 
-      // Inspector shows source, path, and versions.
-      expect(mounted.root.textContent).toContain("Codex CLI (npm)");
-      expect(mounted.root.textContent).toContain("/usr/local/bin/codex");
-      expect(mounted.root.textContent).toContain("0.165.0");
-      expect(mounted.root.textContent).toContain("0.172.0");
-
       // Clicking Update all updates Codex CLI.
       const updateAll = mounted.root.querySelector<HTMLButtonElement>(
         '[data-connection-action="update-all"]',

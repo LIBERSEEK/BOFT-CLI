@@ -19,6 +19,11 @@
  */
 import type { ReactNode } from "react";
 import clsx from "clsx";
+import {
+  delegationMentionMatcher,
+  parseDelegationMentionFooter,
+  restoreDelegationMentionCarriers,
+} from "@codexhost/shared-contracts/mentions";
 import { ReferenceIconRegular } from "./ReferenceIcon.tsx";
 import { parseFencedCodeBlocks, trimCodeAdjacentNewlines } from "./fenced-code.ts";
 import { planUserTextRanges } from "./user-text-ranges.ts";
@@ -34,6 +39,19 @@ export interface UserTextReferences {
   openSkill: (name: string) => void;
 }
 
+/**
+ * Split one sent text into inline plain runs and reference chips.
+ * @param text - the logged model text of the message or queue row.
+ * @param sessionLabels - exact session mention labels associated by an adjacent recall.
+ * @param slashNames - names a `/name` token may decorate as: the skills the
+ * host loaded for this message, or the command a command bubble echoes
+ * (unsent queue rows pass none).
+ * @param slashKind - the chip kind those tokens render as.
+ * @param references - optional file and skill preview actions; session and command tokens stay labels.
+ * @param webLinks - enable HTTP(S) anchors in message bubbles; queue previews stay noninteractive.
+ * @param unresolvedLabels - delegation labels from a footer removed before this projection.
+ * @returns inline nodes covering the whole text.
+ */
 function projectInlineUserText(
   text: string,
   sessionLabels: readonly string[],
@@ -41,21 +59,30 @@ function projectInlineUserText(
   slashKind: "skill" | "command",
   references: UserTextReferences | undefined,
   webLinks: boolean,
+  unresolvedLabels: readonly string[] = [],
   keyPrefix = "",
 ): ReactNode {
-  const ranges = planUserTextRanges(text, sessionLabels, slashNames, webLinks);
+  const sourceText = restoreDelegationMentionCarriers(text);
+  const ranges = planUserTextRanges(sourceText, sessionLabels, slashNames, webLinks);
+  const targets =
+    sourceText === text
+      ? unresolvedLabels.map((label) => ({ label }))
+      : parseDelegationMentionFooter(text)?.mentions;
+  const targetAt = targets?.length ? delegationMentionMatcher(sourceText, targets) : undefined;
   const parts: ReactNode[] = [];
   let cursor = 0;
   const pushPlain = (from: number, to: number): void => {
     parts.push(
       <span key={`${keyPrefix}t${from}`} className={css.plainRun}>
-        {text.slice(from, to)}
+        {sourceText.slice(from, to)}
       </span>,
     );
   };
   for (const range of ranges) {
     if (range.start < cursor) continue;
     const { start: tokenStart, end, label, kind } = range;
+    // An unresolved delegation label is literal text, not a file to open.
+    if (kind === "plain" && targetAt?.(tokenStart)) continue;
     if (tokenStart > cursor) pushPlain(cursor, tokenStart);
     if (kind === "web" && range.href !== undefined) {
       parts.push(
@@ -153,11 +180,11 @@ function projectInlineUserText(
   if (parts.length === 0) {
     return (
       <span key={`${keyPrefix}plain`} className={css.plainRun}>
-        {text}
+        {sourceText}
       </span>
     );
   }
-  if (cursor < text.length) pushPlain(cursor, text.length);
+  if (cursor < sourceText.length) pushPlain(cursor, sourceText.length);
   return <>{parts}</>;
 }
 
@@ -181,14 +208,36 @@ export function projectUserText(
   slashKind: "skill" | "command" = "skill",
   references?: UserTextReferences,
   webLinks = false,
+  unresolvedLabelsOrFencedCode: readonly string[] | boolean = [],
   fencedCode = false,
 ): ReactNode {
-  if (!fencedCode) {
-    return projectInlineUserText(text, sessionLabels, slashNames, slashKind, references, webLinks);
+  const unresolvedLabels = Array.isArray(unresolvedLabelsOrFencedCode)
+    ? unresolvedLabelsOrFencedCode
+    : [];
+  const renderFencedCode =
+    typeof unresolvedLabelsOrFencedCode === "boolean" ? unresolvedLabelsOrFencedCode : fencedCode;
+  if (!renderFencedCode) {
+    return projectInlineUserText(
+      text,
+      sessionLabels,
+      slashNames,
+      slashKind,
+      references,
+      webLinks,
+      unresolvedLabels,
+    );
   }
   const segments = parseFencedCodeBlocks(text);
   if (!segments.some((segment) => segment.kind === "code")) {
-    return projectInlineUserText(text, sessionLabels, slashNames, slashKind, references, webLinks);
+    return projectInlineUserText(
+      text,
+      sessionLabels,
+      slashNames,
+      slashKind,
+      references,
+      webLinks,
+      unresolvedLabels,
+    );
   }
   const nodes: ReactNode[] = [];
   for (let i = 0; i < segments.length; i += 1) {
@@ -222,6 +271,7 @@ export function projectUserText(
           slashKind,
           references,
           webLinks,
+          unresolvedLabels,
           `p${segment.start}:`,
         )}
       </div>,
