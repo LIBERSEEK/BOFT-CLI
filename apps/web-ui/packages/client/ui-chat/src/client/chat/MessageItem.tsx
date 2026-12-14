@@ -409,6 +409,7 @@ function UserStyleBubble({
                 className={
                   collapse.collapsible ? `${css.bubble} ${css.bubbleCollapsible}` : css.bubble
                 }
+                data-user-bubble=""
                 data-user-bubble-collapsed={collapse.collapsed || undefined}
               >
                 <div
@@ -438,6 +439,7 @@ function UserStyleBubble({
                         true,
                         unresolvedDelegationLabels(content),
                         true,
+                        links?.resolve.autoLinkPattern,
                       )}
                   {rest.map((block, i) => (
                     <JsonBlock

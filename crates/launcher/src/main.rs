@@ -336,6 +336,7 @@ const USAGE: &str = "usage:
   boft status
   boft autostart on|off|status
   boft shortcut install|remove|status [--json]
+  boft shortcut install|remove --windows-taskbar
   boft macos-signing status|setup|remove [--app <path>] [--json]
   boft console
   boft update
@@ -1282,6 +1283,11 @@ fn supervise_desktop(
         &environment.variables,
         proxy_arguments,
     );
+    // Both WindowsDirect and DirectExecutable share this pre-spawn path.
+    // A missing icon or a user-owned shortcut must never change launch recovery.
+    if let Err(error) = shortcut::sync_windows_taskbar(&installation.desktop_executable) {
+        startup_trace(&format!("skipped Windows taskbar shortcut sync: {error}"));
+    }
     let mut desktop = launch_desktop_with_removed_environment(
         installation,
         &options.shim,

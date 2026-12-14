@@ -145,9 +145,8 @@ describe("platform packagers", () => {
     expect(workflow).toContain("release:npm:publish");
     expect(workflow).toContain('--tag "$NPM_TAG"');
     expect(workflow).toContain("id-token: write");
-    expect(workflow).toContain("NPM_TOKEN: ${{ secrets.NPM_TOKEN }}");
-    expect(workflow).toContain('npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"');
-    expect(workflow).toContain("npm config delete //registry.npmjs.org/:_authToken || true");
+    expect(workflow).toContain("--provenance");
+    expect(workflow).not.toContain("NPM_TOKEN");
     expect(workflow).not.toContain("NODE_AUTH_TOKEN");
 
     expect(workflow).not.toContain("smoke-npm:");
@@ -160,13 +159,10 @@ describe("platform packagers", () => {
     expect(publishRelease).toContain('"boft-cli-${VERSION}-windows-arm64.exe"');
     expect(publishRelease).toContain('"boft-cli-${VERSION}-macos-x64.dmg"');
     expect(publishRelease).toContain('"boft-cli-${VERSION}-macos-arm64.dmg"');
-    expect(publishRelease).toContain('"boft-cli-${VERSION}-macos-universal.dmg"');
-    expect(workflow).toContain("Build universal macOS installer");
-    expect(workflow).toContain("verify-macos-universal.mjs");
     expect(publishRelease).toContain('"boft-cli-${VERSION}-linux-x64.tar.gz"');
     expect(publishRelease).toContain('"boft-cli-${VERSION}-linux-arm64.tar.gz"');
-    expect(publishRelease).toContain('"codexhost-relay-v2-linux-amd64"');
-    expect(publishRelease).toContain('"codexhost-relay-v2-linux-arm64"');
+    expect(publishRelease).toContain('"boft-cli-relay-v2-linux-amd64"');
+    expect(publishRelease).toContain('"boft-cli-relay-v2-linux-arm64"');
     expect(publishRelease).not.toContain('"codexhost-${VERSION}');
     expect(workflow).not.toContain("softprops/action-gh-release");
     expect(workflow).not.toContain("codexhost-*.sha256");
@@ -207,7 +203,7 @@ describe("platform packagers", () => {
     expect(installer).not.toMatch(/taskkill|powershell|\[Run\]/i);
   });
 
-  it("runs service shutdown and autostart removal only during uninstall, before deleting files", async () => {
+  it("stops services and removes autostart and the optional taskbar shortcut only on uninstall", async () => {
     const installer = await readFile(
       path.join(root, "scripts/release/windows/Installer.iss"),
       "utf8",
@@ -216,6 +212,7 @@ describe("platform packagers", () => {
     expect(uninstall.trim().split(/\r?\n/u)).toEqual([
       'Filename: "{app}\\bin\\codexhost.exe"; Parameters: "stop"; Flags: runhidden; RunOnceId: "StopCodexhostServices"',
       'Filename: "{app}\\bin\\codexhost.exe"; Parameters: "autostart off"; Flags: runhidden; RunOnceId: "DisableCodexhostAutostart"',
+      'Filename: "{app}\\bin\\codexhost.exe"; Parameters: "shortcut remove --windows-taskbar"; Flags: runhidden; RunOnceId: "RemoveCodexhostTaskbarShortcut"',
     ]);
     expect(installer.split("[Code]")[1]).not.toMatch(/autostart|unins|Serve/u);
     expect(installer).not.toMatch(/\[Registry\]|RegDelete|taskkill|powershell/iu);

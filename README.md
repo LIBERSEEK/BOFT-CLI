@@ -488,3 +488,7 @@ npm start
 - 感谢 [Paseo](https://github.com/getpaseo/paseo) 项目在多 Harness 接入思路与架构设计方面带来的启发与参考。
 - 感谢 [Codexhost](https://github.com/BytePioneer-AI/codex-host) 项目带来的启发与参考。
 - 感谢 [DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness)，Web 客户端基于 DSH Web 开发。
+
+## License
+
+Released under the [LGPL-3.0](LICENSE) License.

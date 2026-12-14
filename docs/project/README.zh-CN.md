@@ -346,3 +346,7 @@ npm start
     <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=bytepioneer-ai/codex-host&type=date&legend=top-left" />
   </picture>
 </a>
+
+## 许可证
+
+本项目采用 [LGPL-3.0](../../LICENSE) 开源许可证。

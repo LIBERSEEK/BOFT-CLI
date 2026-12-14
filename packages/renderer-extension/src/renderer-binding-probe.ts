@@ -12,6 +12,7 @@ import {
 import { isOrbitComposer, orbitComposerKind } from "./renderer-composer-kind.js";
 import { handleRemoteConnectionsRequest } from "./remote-connections-request.js";
 import {
+  GROUPS_LIST_METHOD,
   ROLES_AVATAR_METHOD,
   ROLES_LIST_METHOD,
   catalogModelForRef,
@@ -21,6 +22,7 @@ import {
   decodeHarnessPluginRoute,
   harnessIdSchema,
   permissionModeFixedAtCreate,
+  type GroupsListResult,
   type HarnessCommandDescriptor,
   type HarnessEnablementGetResult,
   type HarnessInspection,
@@ -185,7 +187,11 @@ import {
   openCodexSchedules,
   openCodexThread,
 } from "./codex-schedule-navigation.js";
-import { createDesktopTreeRelay, openLocalExtensionThread } from "./desktop-extension-api.js";
+import {
+  createDesktopGroupsRelay,
+  createDesktopTreeRelay,
+  openLocalExtensionThread,
+} from "./desktop-extension-api.js";
 import { installDesktopExtensionHost } from "./desktop-extension-host.js";
 import { createDesktopExtensionWidgetHost } from "./desktop-extension-widget-host.js";
 import { openRendererThread } from "./renderer-fork-control.js";
@@ -1190,6 +1196,7 @@ export function installRendererBindingProbe(
     disposed: () => disposed,
   });
   let desktopSurfaces: DesktopSurfacesLifecycleControl | null = null;
+  let groupsRelay: ReturnType<typeof createDesktopGroupsRelay> | null = null;
   const settingsLifecycle = installRendererSettingsLifecycle(window, {
     harnessSchedules: {
       openSchedules: (signal) => openCodexSchedules(signal),
@@ -1399,6 +1406,8 @@ export function installRendererBindingProbe(
   };
   desktopSurfaces = installDesktopSurfacesLifecycle(window, {
     getClient: () => modelClientForHost("local"),
+    setGroupMemberProjectExclusions: sidebarThreadState.setGroupMemberProjectExclusions,
+    refreshGroupProjectFilter: sidebarThreadState.refreshGroupProjectFilter,
     getLocale: () => settingsLifecycle.locale,
     getWorkspaceRoots: () => [...draftWorkspaces.values()],
     openThread: (threadId, signal) => openLocalDesktopThread(threadId, signal),
@@ -1452,6 +1461,19 @@ export function installRendererBindingProbe(
         ? undefined
         : hostHarnessAvailabilityState("local").plugins?.find(({ id }) => id === agent);
     return compatibleRendererPluginPresentation(plugin, reference);
+  }
+  function syncDesktopSurfaceHarnessPlugins(): void {
+    const byId = new Map<string, HarnessPluginDescriptor>();
+    for (const [hostId, state] of harnessAvailabilityByHost) {
+      if (hostId === "local") continue;
+      for (const plugin of state.plugins ?? []) {
+        if (!byId.has(plugin.id)) byId.set(plugin.id, plugin);
+      }
+    }
+    for (const plugin of hostHarnessAvailabilityState("local").plugins ?? []) {
+      byId.set(plugin.id, plugin);
+    }
+    desktopSurfaces?.syncHarnessPlugins([...byId.values()]);
   }
   const codexAccountsForHost = (hostId: string | null): RendererCodexAccountState | null => {
     if (!hostId) return null;
@@ -4046,6 +4068,7 @@ export function installRendererBindingProbe(
     }
     if (state.directoryClient !== client) {
       state.plugins = null;
+      syncDesktopSurfaceHarnessPlugins();
       state.codex = null;
       state.codexRequest = null;
       state.availability = {};
@@ -4132,6 +4155,7 @@ export function installRendererBindingProbe(
           );
           controller.setEnabledAgents(enabledAgents);
           sidebarAgentIcons.refresh();
+          syncDesktopSurfaceHarnessPlugins();
           for (const mounted of mountedByComposer.values()) {
             if (mounted.hostId === hostId || hostId === "local") renderMounted(mounted);
           }
@@ -4151,6 +4175,7 @@ export function installRendererBindingProbe(
             state.errors = {};
             state.webUi = {};
             sidebarAgentIcons.refresh();
+            syncDesktopSurfaceHarnessPlugins();
             for (const mounted of mountedByComposer.values()) {
               if (mounted.hostId === hostId) renderMounted(mounted);
             }
@@ -5030,6 +5055,7 @@ export function installRendererBindingProbe(
   });
   const onHostRouteChange = (): void => {
     desktopSurfaces?.syncLocalHostClient();
+    groupsRelay?.syncClient();
     // Reapply each draft's selection after its native connection changes.
     // Do this before rebinding Hosts: an old local draft is not a remote choice.
     for (const mounted of mountedByComposer.values()) {
@@ -5071,6 +5097,7 @@ export function installRendererBindingProbe(
   };
   const onAdapterStatus = () => {
     desktopSurfaces?.syncLocalHostClient();
+    groupsRelay?.syncClient();
     publishConnectionStatus();
     if (shouldRefreshCodexAccountsForAdapterState(adapterStatus.state)) {
       reconcileHarnessAvailabilityHost();
@@ -5096,6 +5123,7 @@ export function installRendererBindingProbe(
   mutationObserver.observe(document.documentElement, {
     attributes: true,
     attributeFilter: [
+      "data-app-shell-active-page",
       "hidden",
       "aria-hidden",
       "aria-label",
@@ -5335,11 +5363,21 @@ export function installRendererBindingProbe(
   const treeRelay = createDesktopTreeRelay(
     (callback) => modelClientForHost("local")?.watchThreadTree?.(callback) ?? (() => undefined),
   );
+  groupsRelay = createDesktopGroupsRelay(() => {
+    const client = modelClientForHost("local");
+    if (!client?.sendDesktopSurfaceRequest || !client.subscribeGroupsChanged) return null;
+    return {
+      identity: client,
+      listGroups: () => client.sendDesktopSurfaceRequest!<GroupsListResult>(GROUPS_LIST_METHOD, {}),
+      subscribeGroupsChanged: (listener) => client.subscribeGroupsChanged!(() => listener()),
+    };
+  });
   const unbindDesktopExtensions = installDesktopExtensionHost().bind({
     ready: () =>
       !disposed && window.__codexhostRendererBindingProbeV1?.status().adapter.state === "ready",
     sidebar: sidebarDom,
     watchTree: treeRelay.subscribe,
+    watchGroups: groupsRelay.subscribe,
     watchUnread: createDesktopThreadUnreadWatcher(window),
     describe: (id) => {
       const plugin = pluginForHost("local", id);
@@ -5477,6 +5515,7 @@ export function installRendererBindingProbe(
       subagentRowMeta.refresh();
       widgets.refresh();
       treeRelay.reconnect();
+      groupsRelay?.reconnect();
       publishConnectionStatus();
       const installedModelControl = modelControl;
       queueMicrotask(() => {
@@ -5498,6 +5537,7 @@ export function installRendererBindingProbe(
         if (state.retryTimer !== null) window.clearTimeout(state.retryTimer);
       }
       harnessAvailabilityByHost.clear();
+      syncDesktopSurfaceHarnessPlugins();
       nativeDraftWorkspaces.clear();
       activeAvailabilityHostId = "local";
       sidebarAgentIcons.refresh();

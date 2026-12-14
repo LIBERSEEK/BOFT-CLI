@@ -734,17 +734,7 @@ export async function runReleaseCli(arguments_) {
     console.log(releaseUsage());
     return;
   }
-  if (parsed.prepareOnly) {
-    const prepared = await prepareReleasePayload({ target: parsed.target });
-    console.log(`version=${prepared.version}`);
-    console.log(`payload=${prepared.payloadRoot}`);
-    return;
-  }
-  const result = await packageReleaseTarget({
-    target: parsed.target,
-    packageOnly: parsed.packageOnly,
-  });
-  console.log(`version=${result.version}`);
+  const result = await packageReleaseTarget({ target: parsed.target });
   console.log(`payload=${result.payloadRoot}`);
   console.log(`artifact=${result.artifactPath}`);
 }
