@@ -381,7 +381,69 @@ export function createAccountsSettingsPage(
         cancelButton.focus();
       };
 
+      let bodyPointerActive = false;
+      let renderDeferred = false;
+      let releaseBodyPointerTimer: ReturnType<typeof setTimeout> | null = null;
+      const ownerWindow = document.defaultView;
+
+      const clearReleaseBodyPointerTimer = (): void => {
+        if (releaseBodyPointerTimer === null) return;
+        clearTimeout(releaseBodyPointerTimer);
+        releaseBodyPointerTimer = null;
+      };
+
+      const flushDeferredRender = (): void => {
+        if (!renderDeferred || context.signal.aborted) return;
+        renderDeferred = false;
+        render();
+      };
+
+      const finishBodyPointerInteraction = (): void => {
+        clearReleaseBodyPointerTimer();
+        bodyPointerActive = false;
+        flushDeferredRender();
+      };
+
+      const onBodyPointerDown = (event: Event): void => {
+        if ("button" in event && typeof event.button === "number" && event.button !== 0) return;
+        clearReleaseBodyPointerTimer();
+        bodyPointerActive = true;
+      };
+
+      const onBodyPointerRelease = (event: Event): void => {
+        if (!bodyPointerActive) return;
+        const isTouch = "pointerType" in event && event.pointerType === "touch";
+        clearReleaseBodyPointerTimer();
+        releaseBodyPointerTimer = setTimeout(finishBodyPointerInteraction, isTouch ? 80 : 0);
+      };
+
+      const onBodyClickCapture = (): void => {
+        if (!bodyPointerActive) return;
+        clearReleaseBodyPointerTimer();
+        bodyPointerActive = false;
+        if (renderDeferred) {
+          releaseBodyPointerTimer = setTimeout(() => {
+            releaseBodyPointerTimer = null;
+            flushDeferredRender();
+          }, 0);
+        }
+      };
+
+      context.content.addEventListener("pointerdown", onBodyPointerDown, true);
+      context.content.addEventListener("mousedown", onBodyPointerDown, true);
+      context.content.addEventListener("click", onBodyClickCapture, true);
+      document.addEventListener("pointerup", onBodyPointerRelease, true);
+      document.addEventListener("mouseup", onBodyPointerRelease, true);
+      document.addEventListener("dragstart", onBodyPointerRelease, true);
+      document.addEventListener("pointercancel", finishBodyPointerInteraction, true);
+      ownerWindow?.addEventListener("blur", finishBodyPointerInteraction);
+
       const render = (): void => {
+        if (bodyPointerActive) {
+          renderDeferred = true;
+          return;
+        }
+        renderDeferred = false;
         const restoreFocus = accountListFocusRestorer(groups, search);
         apiGroup.body.replaceChildren();
         chatGroup.body.replaceChildren();
@@ -666,6 +728,17 @@ export function createAccountsSettingsPage(
       void harnessAccounts.refresh();
       load();
       return () => {
+        clearReleaseBodyPointerTimer();
+        bodyPointerActive = false;
+        renderDeferred = false;
+        context.content.removeEventListener("pointerdown", onBodyPointerDown, true);
+        context.content.removeEventListener("mousedown", onBodyPointerDown, true);
+        context.content.removeEventListener("click", onBodyClickCapture, true);
+        document.removeEventListener("pointerup", onBodyPointerRelease, true);
+        document.removeEventListener("mouseup", onBodyPointerRelease, true);
+        document.removeEventListener("dragstart", onBodyPointerRelease, true);
+        document.removeEventListener("pointercancel", finishBodyPointerInteraction, true);
+        ownerWindow?.removeEventListener("blur", finishBodyPointerInteraction);
         resetDialog?.remove();
         stopCountdowns();
         unsubscribeAccounts?.();

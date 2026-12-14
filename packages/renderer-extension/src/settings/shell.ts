@@ -147,6 +147,7 @@ export function mountRendererSettingsShell(
   brandMark.append(createRendererColoredBrandMark(ownerDocument, 32));
   const brandCopy = ownerDocument.createElement("span");
   brandCopy.className = "settings-brand__copy";
+  brandCopy.id = "codexhost-settings-page-title";
   const brandName = ownerDocument.createElement("span");
   brandName.className = "settings-brand__name";
   brandName.textContent = "BOFT CLI";
@@ -156,7 +157,6 @@ export function mountRendererSettingsShell(
   brandSeparator.textContent = "·";
   const brandTitle = ownerDocument.createElement("span");
   brandTitle.className = "settings-brand__title";
-  brandTitle.id = "codexhost-settings-page-title";
   brandTitle.textContent = messages.title;
   brandCopy.append(brandName, brandSeparator, brandTitle);
   brand.append(brandMark, brandCopy);
