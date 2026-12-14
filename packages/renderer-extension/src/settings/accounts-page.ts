@@ -432,10 +432,12 @@ export function createAccountsSettingsPage(
       context.content.addEventListener("pointerdown", onBodyPointerDown, true);
       context.content.addEventListener("mousedown", onBodyPointerDown, true);
       context.content.addEventListener("click", onBodyClickCapture, true);
-      document.addEventListener("pointerup", onBodyPointerRelease, true);
-      document.addEventListener("mouseup", onBodyPointerRelease, true);
-      document.addEventListener("dragstart", onBodyPointerRelease, true);
-      document.addEventListener("pointercancel", finishBodyPointerInteraction, true);
+      if (typeof document.addEventListener === "function") {
+        document.addEventListener("pointerup", onBodyPointerRelease, true);
+        document.addEventListener("mouseup", onBodyPointerRelease, true);
+        document.addEventListener("dragstart", onBodyPointerRelease, true);
+        document.addEventListener("pointercancel", finishBodyPointerInteraction, true);
+      }
       ownerWindow?.addEventListener("blur", finishBodyPointerInteraction);
 
       const render = (): void => {
@@ -734,10 +736,12 @@ export function createAccountsSettingsPage(
         context.content.removeEventListener("pointerdown", onBodyPointerDown, true);
         context.content.removeEventListener("mousedown", onBodyPointerDown, true);
         context.content.removeEventListener("click", onBodyClickCapture, true);
-        document.removeEventListener("pointerup", onBodyPointerRelease, true);
-        document.removeEventListener("mouseup", onBodyPointerRelease, true);
-        document.removeEventListener("dragstart", onBodyPointerRelease, true);
-        document.removeEventListener("pointercancel", finishBodyPointerInteraction, true);
+        if (typeof document.removeEventListener === "function") {
+          document.removeEventListener("pointerup", onBodyPointerRelease, true);
+          document.removeEventListener("mouseup", onBodyPointerRelease, true);
+          document.removeEventListener("dragstart", onBodyPointerRelease, true);
+          document.removeEventListener("pointercancel", finishBodyPointerInteraction, true);
+        }
         ownerWindow?.removeEventListener("blur", finishBodyPointerInteraction);
         resetDialog?.remove();
         stopCountdowns();
