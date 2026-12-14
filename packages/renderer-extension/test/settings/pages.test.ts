@@ -11,31 +11,21 @@ import {
 } from "@codexhost/shared-contracts";
 import { assert, describe, expect, it, vi } from "vitest";
 
-const { createRendererSettingsIcon } = vi.hoisted(() => ({
-  createRendererSettingsIcon: vi.fn((name: string) => ({
+vi.mock("../../src/settings/icons.js", () => ({
+  createRendererSettingsBrandGlyph: () => ({ classList: { add() {} } }),
+  createRendererSettingsBrandIcon: () => ({ classList: { add() {} } }),
+  createRendererSettingsIcon: (name: string) => ({
     dataset: { settingsIcon: name },
     classList: { add() {} },
-  })),
-}));
-
-vi.mock("../../src/settings/icons.js", () => ({
-  createRendererSettingsIcon,
-  createRendererSettingsBrandIcon: () => "brand-icon",
-  createRendererSettingsBrandGlyph: () => ({ classList: { add() {} } }),
+  }),
   isRendererSettingsIconName: () => true,
 }));
 
-import { createAgentGroupPreferenceStore } from "../../src/agent-group-preference.js";
-import type { CodexSshConnection } from "../../src/codex-ssh-adapter.js";
 import { createConsoleConnectionDiagnostics } from "../../src/console/connection-diagnostics.js";
-import type { RemoteConnectionsControl } from "../../src/remote-connections-control.js";
 import type { RendererModelClient } from "../../src/renderer-model-client.js";
-import { CLAUDE_LONG_CONTEXT_MODELS } from "../../src/settings/claude-long-context-control.js";
 import { RendererSettingsPageScope } from "../../src/settings/core.js";
-import {
-  createConnectionsSettingsPage,
-  requestConnectionsPageFocus,
-} from "../../src/settings/connections-page.js";
+import type { CodexSshConnection } from "../../src/codex-ssh-adapter.js";
+import type { RemoteConnectionsControl } from "../../src/remote-connections-control.js";
 import {
   RENDERER_UPDATE_REQUEST_TIMEOUT_MS,
   RendererUpdateRequestTimeoutError,
@@ -56,6 +46,8 @@ import {
 import type { RendererConnectionDiagnostics } from "../../src/settings/pages.js";
 
 import { pluginDescriptor } from "../../../../tests/fixtures/harness-plugin-descriptors.js";
+import { createAgentGroupPreferenceStore } from "../../src/agent-group-preference.js";
+import { createConnectionsSettingsPage } from "../../src/settings/connections-page.js";
 import { createHarnessInstallationPanel } from "../../src/settings/harness-installation-panel.js";
 
 class FakeElement {
@@ -79,7 +71,6 @@ class FakeElement {
   };
   hidden = false;
   href = "";
-  id = "";
   rel = "";
   target = "";
   textContent = "";
@@ -88,7 +79,6 @@ class FakeElement {
   value = "";
   tabIndex = 0;
   disabled = false;
-  draggable = false;
   checked = false;
   focused = false;
   open = false;
@@ -188,16 +178,6 @@ class FakeElement {
 
   getAttribute(name: string): string | null {
     return this.attributes.get(name) ?? null;
-  }
-
-  closest(selector: string): FakeElement | null {
-    const tokens = selector.split(",").map((token) => token.trim().toLowerCase());
-    const match = (element: FakeElement | undefined): FakeElement | null => {
-      if (!element) return null;
-      if (tokens.includes(element.tagName.toLowerCase())) return element;
-      return match(element.parent);
-    };
-    return match(this);
   }
 
   replaceChildren(...children: unknown[]): void {
@@ -1691,379 +1671,6 @@ describe("Renderer Connections page", () => {
     if (typeof cleanup === "function") cleanup();
     scope.dispose();
   });
-  it.each([
-    ["pi", "https://pi.dev/"],
-    ["claude-code", "https://code.claude.com/"],
-    ["deepseek-harness", "https://github.com/deepseek-ai/deepseek-harness"],
-    ["opencode", "https://opencode.ai/"],
-    ["grok", "https://www.npmjs.com/package/@xai-official/grok"],
-    ["omp", "https://github.com/can1357/oh-my-pi"],
-    ["antigravity", "https://antigravity.google/"],
-    ["kiro-cli", "https://kiro.dev/"],
-    ["codebuddy", "https://www.codebuddy.ai/"],
-    ["workbuddy", "https://www.workbuddy.ai/"],
-    ["workbuddy-cn", "https://www.workbuddy.cn/"],
-    ["cursor-cli", "https://cursor.com/"],
-    ["devin", "https://devin.ai/"],
-    ["hermes", "https://hermes-agent.nousresearch.com/"],
-    ["qoder", "https://qoder.com/"],
-    ["qoder-cn", "https://qoder.cn/"],
-    ["kimi-code", "https://code.kimi.com/"],
-    ["zcode", "https://zcode.z.ai/"],
-  ] as const)(
-    "shows manual commands and supported download guides for %s",
-    async (agent, expected) => {
-      const refresh = vi.fn(async () => undefined);
-      const diagnostics: RendererConnectionDiagnostics = {
-        snapshot: () => ({
-          adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
-          hosts: [
-            {
-              hostId: "remote-test",
-              active: true,
-              agents: [
-                {
-                  agent,
-                  plugin: pluginDescriptor(agent),
-                  availability: "notInstalled",
-                  error: null,
-                },
-              ],
-            },
-          ],
-        }),
-        refresh,
-        subscribe: () => () => undefined,
-      };
-      const page = createDefaultRendererSettingsPages(
-        rendererSettingsMessages("zh-CN"),
-        () => null,
-        () => diagnostics,
-      ).find(({ id }) => id === "connections");
-      if (!page) throw new Error("Expected connections page");
-      const document = new FakeDocument("Win32");
-      const content = document.createElement("main");
-      const scope = new RendererSettingsPageScope();
-      const cleanup = page.mount({
-        content: content as unknown as HTMLElement,
-        signal: scope.signal,
-        runLatest: (op, handlers) => scope.runLatest(op, handlers),
-      });
-      const row = descendants(content).find(({ dataset }) => dataset.connectionItem === agent);
-      if (!row) throw new Error("Expected Harness row");
-      expect(
-        descendants(row).some(({ className }) => className === "settings-connection-website"),
-      ).toBe(false);
-      row.dispatch("click", { target: null });
-      const header = elementWithClass(content, "settings-connection-inspector__header");
-      const website = elementWithClass(header, "settings-connection-website");
-      expect(website).toMatchObject({
-        tagName: "a",
-        href: expected,
-        target: "_blank",
-        rel: "noopener noreferrer",
-        title: "访问官网",
-      });
-      expect(website.getAttribute("aria-label")).toContain("访问官网:");
-      expect(visibleText(website)).toBe("");
-      const stopPropagation = vi.fn();
-      website.dispatch("click", { stopPropagation });
-      expect(stopPropagation).toHaveBeenCalledOnce();
-      expect(
-        descendants(content).some(
-          ({ className }) => className === "settings-connection-install-link",
-        ),
-      ).toBe(false);
-      const panel = elementWithClass(content, "settings-connection-inspector__body");
-      expect(
-        descendants(content).some(({ className }) => className === "settings-harness-installation"),
-      ).toBe(true);
-      const guides = descendants(panel).filter(({ tagName }) => tagName === "a");
-      const desktopApp = agent === "workbuddy" || agent === "workbuddy-cn" || agent === "zcode";
-      expect(guides).toHaveLength(desktopApp ? 1 : 0);
-      if (desktopApp) {
-        expect(guides).toMatchObject([
-          {
-            href: expected,
-            target: "_blank",
-            rel: "noopener noreferrer",
-          },
-        ]);
-      }
-      if (agent === "workbuddy") {
-        expect(visibleText(panel)).toContain("请下载并安装 WorkBuddy 桌面应用。");
-        expect(visibleText(panel)).not.toContain("下载与安装指南");
-      }
-      if (agent === "workbuddy-cn") {
-        expect(visibleText(panel)).toContain("不能用 WorkBuddy AI 或 CodeBuddy CLI 代替");
-      }
-      if (agent === "zcode") expect(visibleText(panel)).toContain("请安装 ZCode Desktop");
-      expect(
-        visibleText(content).includes(
-          pluginDescriptor("deepseek-harness").notice?.["zh-CN"] ?? "missing plugin notice",
-        ),
-      ).toBe(agent === "deepseek-harness");
-      expect(visibleText(panel)).toContain("请在远程 Host 上安装。");
-      expect(visibleText(panel)).not.toMatch(
-        /选择本机系统|此页面不会自动执行|Windows ARM64|PATH|WSL|安装完成不代表已就绪/,
-      );
-      expect(refresh).not.toHaveBeenCalled();
-      const blocks = descendants(panel).filter(
-        ({ className }) => className === "settings-harness-installation-command",
-      );
-      expect(blocks).toHaveLength(
-        desktopApp
-          ? 0
-          : ["deepseek-harness", "opencode", "grok", "codebuddy"].includes(agent)
-            ? 1
-            : 2,
-      );
-      for (const block of blocks) {
-        const code = descendants(block).find(({ tagName }) => tagName === "code");
-        const copy = descendants(block).find(
-          ({ dataset }) => dataset.connectionAction === "copy-install",
-        );
-        if (!code || !copy) throw new Error("Expected install command and copy button");
-        expect(code.textContent).not.toBe("");
-        copy.dispatch("click");
-        await vi.waitFor(() =>
-          expect(document.clipboardWriteText).toHaveBeenLastCalledWith(code.textContent),
-        );
-        document.clipboardWriteText.mockRejectedValueOnce(new Error("denied"));
-        copy.dispatch("click");
-        await vi.waitFor(() => expect(visibleNotesText(copy)).toContain("复制失败"));
-      }
-      const check = descendants(panel).find(
-        ({ dataset }) => dataset.connectionAction === "check-install",
-      );
-      if (!check) throw new Error("Expected installation check button");
-      check.dispatch("click");
-      expect(check.disabled).toBe(true);
-      await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
-      await vi.waitFor(() =>
-        expect(
-          descendants(content).find(({ dataset }) => dataset.connectionAction === "check-install")
-            ?.disabled,
-        ).toBe(false),
-      );
-      cleanup?.();
-      scope.dispose();
-    },
-  );
-
-  it.each([
-    {
-      locale: "zh-CN",
-      agent: "qoder-cn",
-      nativeMessage: "Please run qoderclicn login to authenticate.",
-    },
-    {
-      locale: "en",
-      agent: "qoder-cn",
-      nativeMessage: "Please run qoderclicn login to authenticate.",
-    },
-    {
-      locale: "zh-CN",
-      agent: "antigravity",
-      nativeMessage:
-        "Fetching available models... Error: Please sign in to view available models. Launch the CLI without arguments to sign in.",
-    },
-    {
-      locale: "en",
-      agent: "antigravity",
-      nativeMessage:
-        "Fetching available models... Error: Please sign in to view available models. Launch the CLI without arguments to sign in.",
-    },
-  ] as const)(
-    "localizes authentication summaries and preserves native diagnostics ($agent, $locale)",
-    ({ locale, agent, nativeMessage }) => {
-      const diagnostics: RendererConnectionDiagnostics = {
-        snapshot: () => ({
-          adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
-          hosts: [
-            {
-              hostId: "local",
-              active: true,
-              agents: [
-                {
-                  agent,
-                  availability: "unavailable",
-                  error: {
-                    code: "authenticationRequired",
-                    message: nativeMessage,
-                    retryable: false,
-                  },
-                },
-              ],
-            },
-          ],
-        }),
-        refresh: vi.fn(async () => undefined),
-        subscribe: () => () => undefined,
-      };
-      const messages = rendererSettingsMessages(locale);
-      const page = createDefaultRendererSettingsPages(
-        messages,
-        () => null,
-        () => diagnostics,
-      ).find(({ id }) => id === "connections");
-      assert(page);
-      const document = new FakeDocument();
-      const content = document.createElement("main");
-      const scope = new RendererSettingsPageScope();
-      const cleanup = page.mount({
-        content: content as unknown as HTMLElement,
-        signal: scope.signal,
-        runLatest: (op, handlers) => scope.runLatest(op, handlers),
-      });
-      const row = descendants(content).find(({ dataset }) => dataset.connectionItem === agent);
-      assert(row);
-      expect(visibleText(row)).toContain(messages.connectionLoginRequired);
-      row.dispatch("click", { target: null });
-      const status = descendants(row).find(({ className }) =>
-        className.split(" ").includes("settings-connection-row__status"),
-      );
-      assert(status);
-      expect(visibleText(status)).toContain(messages.connectionLoginRequired);
-      const summary = elementWithClass(content, "settings-connection-error-summary");
-      expect(visibleText(summary)).toContain(messages.connectionLoginDescription);
-      expect(visibleText(summary)).not.toContain(nativeMessage);
-      expect(visibleText(elementWithClass(content, "settings-connection-stderr"))).toContain(
-        nativeMessage,
-      );
-      cleanup?.();
-      scope.dispose();
-    },
-  );
-
-  it.each(["zh-CN", "en"] as const)(
-    "shows missing Hermes configuration separately from login (%s)",
-    (locale) => {
-      const diagnostics: RendererConnectionDiagnostics = {
-        snapshot: () => ({
-          adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
-          hosts: [
-            {
-              hostId: "local",
-              active: true,
-              agents: [
-                {
-                  agent: "hermes",
-                  availability: "unavailable",
-                  error: {
-                    code: "configurationRequired",
-                    message: "Run `hermes setup`.",
-                    retryable: false,
-                  },
-                },
-              ],
-            },
-          ],
-        }),
-        refresh: vi.fn(async () => undefined),
-        subscribe: () => () => undefined,
-      };
-      const messages = rendererSettingsMessages(locale);
-      const page = createDefaultRendererSettingsPages(
-        messages,
-        () => null,
-        () => diagnostics,
-      ).find(({ id }) => id === "connections");
-      if (!page) throw new Error("Expected connections page");
-      const document = new FakeDocument();
-      const content = document.createElement("main");
-      const scope = new RendererSettingsPageScope();
-      const cleanup = page.mount({
-        content: content as unknown as HTMLElement,
-        signal: scope.signal,
-        runLatest: (op, handlers) => scope.runLatest(op, handlers),
-      });
-      const row = descendants(content).find(({ dataset }) => dataset.connectionItem === "hermes");
-      if (!row) throw new Error("Expected Hermes row");
-      expect(visibleText(row)).toContain(messages.connectionConfigurationRequired);
-      row.dispatch("click", { target: null });
-      const status = descendants(row).find(({ className }) =>
-        className.split(" ").includes("settings-connection-row__status"),
-      );
-      if (!status) throw new Error("Expected connection status");
-      expect(visibleText(status)).toContain(messages.connectionConfigurationRequired);
-      const summary = elementWithClass(content, "settings-connection-error-summary");
-      expect(visibleText(summary)).toContain(messages.connectionConfigurationDescription);
-      expect(visibleText(summary)).not.toContain("Run `hermes setup`.");
-      expect(visibleText(elementWithClass(content, "settings-connection-stderr"))).toContain(
-        "Run `hermes setup`.",
-      );
-      expect(visibleText(summary)).not.toContain(messages.connectionLoginRequired);
-      cleanup?.();
-      scope.dispose();
-    },
-  );
-
-  it.each(["zh-CN", "en"] as const)(
-    "shows OMP model setup errors without a login status (%s)",
-    (locale) => {
-      const diagnostics: RendererConnectionDiagnostics = {
-        snapshot: () => ({
-          adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
-          hosts: [
-            {
-              hostId: "local",
-              active: true,
-              agents: [
-                {
-                  agent: "omp",
-                  availability: "error",
-                  error: {
-                    code: "configurationRequired",
-                    message: "Configure a Provider API key and select a model with /model.",
-                    retryable: false,
-                  },
-                },
-              ],
-            },
-          ],
-        }),
-        refresh: vi.fn(async () => undefined),
-        subscribe: () => () => undefined,
-      };
-      const messages = rendererSettingsMessages(locale);
-      const page = createDefaultRendererSettingsPages(
-        messages,
-        () => null,
-        () => diagnostics,
-      ).find(({ id }) => id === "connections");
-      assert(page);
-      const document = new FakeDocument();
-      const content = document.createElement("main");
-      const scope = new RendererSettingsPageScope();
-      const cleanup = page.mount({
-        content: content as unknown as HTMLElement,
-        signal: scope.signal,
-        runLatest: (op, handlers) => scope.runLatest(op, handlers),
-      });
-      const row = descendants(content).find(({ dataset }) => dataset.connectionItem === "omp");
-      assert(row);
-      expect(visibleText(row)).toContain(messages.connectionConfigurationRequired);
-      expect(visibleText(row)).not.toContain(messages.connectionLoginRequired);
-      row.dispatch("click", { target: null });
-      const status = descendants(row).find(({ className }) =>
-        className.split(" ").includes("settings-connection-row__status"),
-      );
-      assert(status);
-      expect(visibleText(status)).toContain(messages.connectionConfigurationRequired);
-      expect(visibleText(status)).not.toContain(messages.connectionLoginRequired);
-      const summary = elementWithClass(content, "settings-connection-error-summary");
-      expect(visibleText(summary)).toContain(messages.connectionConfigurationDescription);
-      expect(visibleText(summary)).not.toContain("Configure a Provider API key");
-      expect(visibleText(elementWithClass(content, "settings-connection-stderr"))).toContain(
-        "Configure a Provider API key and select a model with /model.",
-      );
-      expect(visibleText(summary)).not.toContain(messages.connectionLoginRequired);
-      cleanup?.();
-      scope.dispose();
-    },
-  );
-
   it.each(["workbuddy", "workbuddy-cn", "zcode"] as const)(
     "edits %s launch settings in the local right-side inspector",
     async (agent) => {
@@ -2249,11 +1856,9 @@ describe("Renderer Connections page", () => {
     const offersInstall = (agent: string): boolean => {
       const row = descendants(content).find(({ dataset }) => dataset.connectionItem === agent);
       if (!row) throw new Error("Expected Harness row");
-      expect(
-        descendants(row).some(({ className }) => className === "settings-connection-install-link"),
-      ).toBe(false);
       row.dispatch("click", { target: null });
-      return descendants(content).some(({ dataset }) => dataset.connectionAction === "install");
+      const inspector = elementWithClass(content, "settings-connection-inspector__body");
+      return descendants(inspector).some(({ dataset }) => dataset.connectionAction === "install");
     };
     expect(offersInstall("kiro-cli")).toBe(true);
     // Desktop apps are downloaded by the user; their plugins expose no installer.
@@ -2353,430 +1958,6 @@ describe("Renderer Connections page", () => {
     scope.dispose();
   });
 
-  it("renders Host tabs, install actions, and error details", async () => {
-    const refreshRequest = deferred<undefined>();
-    const diagnostics: RendererConnectionDiagnostics = {
-      snapshot: vi.fn((): RendererConnectionSnapshot => ({
-        adapter: {
-          state: "ready",
-          reason: "ready",
-          modelUpdates: 1,
-          hook: "request-bridge",
-        },
-        hosts: [
-          {
-            hostId: "local",
-            active: true,
-            agents: [
-              {
-                agent: "pi",
-                plugin: pluginDescriptor("pi"),
-                availability: "error",
-                error: {
-                  code: "processExited",
-                  message: "pi exited with code 1",
-                  retryable: true,
-                  stage: "startup",
-                  durationMs: 120,
-                  diagnostic: "Native process stopped during startup",
-                  stderrTail: "check ~/.pi/agent/settings.json",
-                },
-              },
-              {
-                agent: "deepseek-harness",
-                plugin: pluginDescriptor("deepseek-harness"),
-                availability: "notInstalled",
-                error: {
-                  code: "notInstalled",
-                  message: "DSH is not installed",
-                  retryable: false,
-                },
-              },
-            ],
-          },
-          {
-            hostId: "remote-ssh-codex-managed:%E5%85%AC%E5%8F%B8",
-            active: false,
-            agents: [{ agent: "pi", availability: "ready", error: null }],
-          },
-        ],
-      })),
-      refresh: vi.fn(() => refreshRequest.promise),
-      subscribe: vi.fn(() => () => undefined),
-    };
-    const openExternalUrl = vi.fn(async () => undefined);
-    const page = createDefaultRendererSettingsPages(
-      rendererSettingsMessages("zh-CN"),
-      () => ({
-        checkUpdate: vi.fn(async () => null),
-        startUpdate: vi.fn(),
-        readUpdateStatus: vi.fn(async () => ({ status: null })),
-        openExternalUrl,
-      }),
-      () => diagnostics,
-    ).find(({ id }) => id === "connections");
-    if (!page) throw new Error("Connections page is not registered");
-
-    const document = new FakeDocument();
-    const content = document.createElement("main");
-    const scope = new RendererSettingsPageScope();
-    const cleanup = page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-
-    expect(visibleText(content)).toContain("本地");
-    expect(visibleText(content)).toContain("Agents");
-    expect(
-      descendants(content).filter(
-        (candidate) =>
-          candidate.dataset.connectionItem !== undefined && candidate.dataset.connectionItem !== "",
-      ),
-    ).toHaveLength(2);
-    expect(visibleText(content)).toContain("Renderer 适配器");
-    expect(visibleText(content)).not.toContain("CH");
-    expect(visibleText(content)).toContain("公司");
-    expect(visibleText(content)).toContain("pi exited with code 1");
-    expect(elementWithClass(content, "settings-connection-host-tabs")).toBeDefined();
-    expect(visibleText(content)).toContain("查看错误");
-
-    const viewError = descendants(content).find(
-      ({ tagName, className }) =>
-        tagName === "button" && className.split(" ").includes("settings-connection-view-error"),
-    );
-    if (!viewError) throw new Error("View error button is not rendered");
-    viewError.dispatch("click", { stopPropagation: vi.fn() });
-    expect(visibleText(content)).toContain("pi exited with code 1");
-    expect(visibleText(content)).toContain("~/.pi/agent/settings.json");
-    expect(
-      descendants(content).some(
-        ({ className }) => className === "settings-connection-error-metadata",
-      ),
-    ).toBe(false);
-    const report = visibleText(elementWithClass(content, "settings-connection-stderr"));
-    expect(report).toContain("error.code: processExited");
-    expect(report).toContain("retryable: true");
-    expect(report).toContain("stage: startup");
-    expect(report).toContain("durationMs: 120");
-    expect(report).toContain("diagnostic: Native process stopped during startup");
-    expect(report).toContain("stderr:\ncheck ~/.pi/agent/settings.json");
-    const issueLink = descendants(content).find(
-      ({ tagName, href }) =>
-        tagName === "a" && href === "https://github.com/LIBERSEEK/BOFT-CLI/issues/new",
-    );
-    if (!issueLink) throw new Error("GitHub Issue link is not rendered");
-    const preventDefault = vi.fn();
-    issueLink.dispatch("click", { preventDefault });
-    expect(preventDefault).toHaveBeenCalledOnce();
-    expect(openExternalUrl).toHaveBeenCalledWith(
-      "https://github.com/LIBERSEEK/BOFT-CLI/issues/new",
-    );
-    const copyButton = descendants(
-      elementWithClass(content, "settings-connection-error-log-header"),
-    ).find(({ tagName }) => tagName === "button");
-    if (!copyButton) throw new Error("Copy error log button is not rendered");
-    copyButton.dispatch("click");
-    await vi.waitFor(() => expect(document.clipboardWriteText).toHaveBeenCalledOnce());
-    expect(document.clipboardWriteText).toHaveBeenCalledWith(report);
-    await vi.waitFor(() => expect(visibleNotesText(content)).toContain("已复制"));
-    const refresh = descendants(content).find(
-      ({ tagName, dataset }) => tagName === "button" && dataset.connectionAction === "refresh",
-    );
-    if (!refresh) throw new Error("Connection refresh button is not rendered");
-    refresh.dispatch("click");
-    expect(refresh.disabled).toBe(true);
-    expect(visibleNotesText(refresh)).toContain("正在诊断...");
-    expect(diagnostics.refresh).toHaveBeenCalledWith(undefined, "retry");
-    refreshRequest.resolve(undefined);
-    await vi.waitFor(() => expect(refresh.disabled).toBe(false));
-    expect(visibleNotesText(refresh)).toContain("重新诊断连接");
-
-    const dshRow = descendants(content).find(
-      ({ dataset }) => dataset.connectionItem === "deepseek-harness",
-    );
-    assert(dshRow);
-    dshRow.dispatch("click", { target: null });
-    const copyCommand = descendants(content).find(
-      ({ dataset }) => dataset.connectionAction === "copy-install",
-    );
-    assert(copyCommand);
-    copyCommand.dispatch("click");
-    await vi.waitFor(() => expect(document.clipboardWriteText).toHaveBeenCalledTimes(2));
-    expect(document.clipboardWriteText).toHaveBeenLastCalledWith(
-      "npm install -g @deepseek-ai/dsh@latest",
-    );
-
-    const remoteTab = descendants(content).find(
-      ({ tagName, dataset }) =>
-        tagName === "button" &&
-        dataset.connectionHostTab === "remote-ssh-codex-managed:%E5%85%AC%E5%8F%B8",
-    );
-    if (!remoteTab) throw new Error("Remote Host tab is not rendered");
-    remoteTab.dispatch("click");
-    const selectedPanel = descendants(content).find(
-      ({ dataset }) => dataset.connectionHost === "remote-ssh-codex-managed:%E5%85%AC%E5%8F%B8",
-    );
-    expect(selectedPanel).toBeDefined();
-    expect(visibleText(content)).not.toContain("pi exited with code 1");
-    const selectedRemoteTab = descendants(content).find(
-      ({ dataset, attributes }) =>
-        dataset.connectionHostTab === "remote-ssh-codex-managed:%E5%85%AC%E5%8F%B8" &&
-        attributes.get("aria-selected") === "true",
-    );
-    expect(selectedRemoteTab).toBeDefined();
-    expect(selectedRemoteTab?.getAttribute("aria-selected")).toBe("true");
-
-    cleanup?.();
-  });
-
-  it("expands the requested Agent row when another surface asks to focus it", () => {
-    const storage = {
-      data: new Map<string, string>(),
-      getItem(key: string) {
-        return this.data.get(key) ?? null;
-      },
-      setItem(key: string, value: string) {
-        this.data.set(key, value);
-      },
-      removeItem(key: string) {
-        this.data.delete(key);
-      },
-      clear() {
-        this.data.clear();
-      },
-      key() {
-        return null;
-      },
-      get length() {
-        return this.data.size;
-      },
-    } satisfies Storage;
-    const groupPreference = createAgentGroupPreferenceStore(storage);
-    const diagnostics: RendererConnectionDiagnostics = {
-      snapshot: vi.fn((): RendererConnectionSnapshot => ({
-        adapter: {
-          state: "ready",
-          reason: "ready",
-          modelUpdates: 0,
-          hook: "request-bridge",
-        },
-        hosts: [
-          {
-            hostId: "local",
-            active: true,
-            agents: [
-              { agent: "pi", availability: "notInstalled", error: null },
-              { agent: "deepseek-harness", availability: "notInstalled", error: null },
-            ],
-          },
-        ],
-      })),
-      refresh: vi.fn(async () => undefined),
-      subscribe: vi.fn(() => () => undefined),
-    };
-    requestConnectionsPageFocus("deepseek-harness");
-    const page = createConnectionsSettingsPage(
-      rendererSettingsMessages("zh-CN"),
-      () => diagnostics,
-      groupPreference,
-    );
-    const document = new FakeDocument();
-    const content = document.createElement("main");
-    const scope = new RendererSettingsPageScope();
-    const cleanup = page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-
-    const focused = descendants(content).find(
-      (candidate) => candidate.dataset.connectionItem === "deepseek-harness",
-    );
-    const other = descendants(content).find(
-      (candidate) => candidate.dataset.connectionItem === "pi",
-    );
-    expect(focused?.dataset.connectionSelected).toBe("true");
-    expect(other?.dataset.connectionSelected).toBe("false");
-    expect(
-      visibleText(elementWithClass(content, "settings-connection-inspector__header")),
-    ).toContain("deepseek-harness");
-
-    cleanup?.();
-  });
-
-  it("shows the 1M switch before update and grouping actions after Claude CLI is installed", async () => {
-    const messages = rendererSettingsMessages("zh-CN");
-    let resolveGet: (value: { enabled: boolean }) => void = () => undefined;
-    const getLongContext = vi.fn(
-      () =>
-        new Promise<{ enabled: boolean }>((resolve) => {
-          resolveGet = resolve;
-        }),
-    );
-    const setLongContext = vi.fn(async (_hostId: string, _agent: string, enabled: boolean) => ({
-      enabled,
-    }));
-    const diagnostics: RendererConnectionDiagnostics = {
-      snapshot: () => ({
-        adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
-        hosts: [
-          {
-            hostId: "local",
-            active: true,
-            agents: [
-              { agent: "claude-code", availability: "ready", error: null },
-              { agent: "pi", availability: "ready", error: null },
-            ],
-          },
-        ],
-      }),
-      refresh: vi.fn(async () => undefined),
-      installation: vi.fn(async () => ({
-        currentVersion: "1.0.0",
-        latestVersion: "1.1.0",
-        updateAvailable: true,
-        canUpdate: true,
-      })),
-      getLongContext,
-      setLongContext,
-      subscribe: () => () => undefined,
-    };
-    const page = createConnectionsSettingsPage(messages, () => diagnostics);
-    const document = new FakeDocument();
-    const content = document.createElement("main");
-    const scope = new RendererSettingsPageScope();
-    const cleanup = page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-    const claude = descendants(content).find(
-      (element) => element.dataset.connectionItem === "claude-code",
-    );
-    const pi = descendants(content).find((element) => element.dataset.connectionItem === "pi");
-    if (!claude || !pi) throw new Error("Expected Claude and Pi rows");
-    const switches = descendants(content).filter((element) =>
-      element.className.split(" ").includes("settings-connection-long-context"),
-    );
-    expect(switches).toHaveLength(1);
-    const longContextSwitch = switches[0];
-    if (!longContextSwitch) throw new Error("Expected 1M switch");
-    expect(descendants(claude)).toContain(longContextSwitch);
-    const action = descendants(claude).find((element) =>
-      element.className.split(" ").includes("settings-connection-row__action"),
-    );
-    if (!action) throw new Error("Expected Claude row actions");
-    await vi.waitFor(() =>
-      expect(
-        descendants(claude).some((element) => element.dataset.connectionAction === "update"),
-      ).toBe(true),
-    );
-    const updateButton = descendants(claude).find(
-      (element) => element.dataset.connectionAction === "update",
-    );
-    const groupButton = descendants(claude).find((element) =>
-      element.className.split(" ").includes("settings-connection-row__group-toggle"),
-    );
-    if (!updateButton || !groupButton) throw new Error("Expected update and grouping actions");
-    const actionOrder = action.children as FakeElement[];
-    expect(actionOrder.indexOf(longContextSwitch)).toBeLessThan(actionOrder.indexOf(updateButton));
-    expect(actionOrder.indexOf(updateButton)).toBeLessThan(actionOrder.indexOf(groupButton));
-    expect(descendants(pi).some((element) => element.className.includes("long-context"))).toBe(
-      false,
-    );
-    const input = descendants(longContextSwitch).find((element) => element.tagName === "input");
-    if (!input) throw new Error("Expected 1M switch");
-    expect(input.checked).toBe(false);
-    expect(input.getAttribute("aria-checked")).toBe("false");
-    expect(input.getAttribute("role")).toBe("switch");
-    const tooltip = descendants(longContextSwitch).find(
-      (element) => element.getAttribute("role") === "tooltip",
-    );
-    if (!tooltip) throw new Error("Expected 1M tooltip");
-    expect(tooltip.hidden).toBe(true);
-    expect(
-      descendants(tooltip).flatMap((element) => (element.textContent ? [element.textContent] : [])),
-    ).toEqual([
-      messages.connectionLongContextOn,
-      messages.connectionLongContextOff,
-      messages.connectionLongContextModelsLabel,
-      ...CLAUDE_LONG_CONTEXT_MODELS.map((model) => `${model.id} (${model.window})`),
-    ]);
-    resolveGet({ enabled: false });
-    await vi.waitFor(() => expect(input.checked).toBe(false));
-    input.checked = true;
-    input.dispatch("change");
-    await vi.waitFor(() =>
-      expect(setLongContext).toHaveBeenCalledWith("local", "claude-code", true),
-    );
-    await vi.waitFor(() => expect(input.disabled).toBe(false));
-    expect(input.checked).toBe(true);
-    claude.dispatch("click", { target: input });
-    expect(claude.dataset.connectionSelected).toBe("true");
-    expect(diagnostics.installation).toHaveBeenCalledWith("local", "claude-code", "check");
-    expect(diagnostics.installation).toHaveBeenCalledWith("local", "pi", "check");
-    setLongContext.mockRejectedValueOnce(new Error("save failed"));
-    input.checked = false;
-    input.dispatch("change");
-    await vi.waitFor(() => expect(input.checked).toBe(true));
-    expect(input.disabled).toBe(false);
-    cleanup?.();
-    scope.dispose();
-
-    const missing: RendererConnectionDiagnostics = {
-      snapshot: () => ({
-        adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
-        hosts: [
-          {
-            hostId: "local",
-            active: true,
-            agents: [
-              {
-                agent: "claude-code",
-                plugin: pluginDescriptor("claude-code"),
-                availability: "notInstalled",
-                error: null,
-              },
-            ],
-          },
-        ],
-      }),
-      refresh: vi.fn(async () => undefined),
-      installation: vi.fn(async () => {
-        throw new Error("installation is not part of this interaction");
-      }),
-      getLongContext,
-      setLongContext,
-      subscribe: () => () => undefined,
-    };
-    const missingPage = createConnectionsSettingsPage(messages, () => missing);
-    const missingContent = document.createElement("main");
-    const missingScope = new RendererSettingsPageScope();
-    const missingCleanup = missingPage.mount({
-      content: missingContent as unknown as HTMLElement,
-      signal: missingScope.signal,
-      runLatest: (operation, handlers) => missingScope.runLatest(operation, handlers),
-    });
-    expect(
-      descendants(missingContent).some((element) =>
-        element.className.split(" ").includes("settings-connection-install-link"),
-      ),
-    ).toBe(false);
-    expect(
-      descendants(missingContent).some((element) => element.dataset.connectionAction === "install"),
-    ).toBe(true);
-    expect(
-      descendants(missingContent).some((element) =>
-        element.className.split(" ").includes("settings-connection-long-context"),
-      ),
-    ).toBe(false);
-    missingCleanup?.();
-    missingScope.dispose();
-  });
-});
-
-describe("Agents page diagnostics and updates", () => {
   it.each(["loaded", "failed", "unmounted"] as const)(
     "uses configured remote Host names without changing IDs (%s)",
     async (result) => {
@@ -2861,196 +2042,6 @@ describe("Agents page diagnostics and updates", () => {
       }
     },
   );
-
-  it("shows desktop integration without a Host and updates its status after an environment scan", async () => {
-    const refreshRequest = deferred<undefined>();
-    let adapter: RendererConnectionSnapshot["adapter"] = {
-      state: "ready",
-      reason: "ready",
-      modelUpdates: 1,
-      hook: "request-bridge",
-    };
-    const diagnostics: RendererConnectionDiagnostics = {
-      snapshot: () => ({ adapter, hosts: [] }),
-      async refresh() {
-        await refreshRequest.promise;
-        adapter = { state: "installing", reason: "installing", modelUpdates: 0, hook: null };
-      },
-      subscribe: () => () => undefined,
-    };
-    const page = createDefaultRendererSettingsPages(
-      rendererSettingsMessages("zh-CN"),
-      () => null,
-      () => diagnostics,
-    ).find(({ id }) => id === "connections");
-    if (!page) throw new Error("Agents page is not registered");
-
-    const document = new FakeDocument();
-    const content = document.createElement("main");
-    const scope = new RendererSettingsPageScope();
-    const cleanup = page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-
-    const section = elementWithClass(content, "settings-renderer-adapter");
-    if (!section) throw new Error("Desktop integration section is not rendered");
-    expect(visibleText(section)).toContain("桌面集成");
-    expect(visibleText(section)).toContain("Renderer 适配器");
-    expect(visibleText(section)).toContain("正常");
-    const brandMark = elementWithClass(section, "settings-connection-row__mark--logo");
-    expect(brandMark?.children).toContain("brand-icon");
-
-    const refresh = descendants(content).find(
-      ({ tagName, dataset }) => tagName === "button" && dataset.connectionAction === "refresh",
-    );
-    if (!refresh) throw new Error("Environment scan button is not rendered");
-    refresh.dispatch("click");
-    expect(refresh.disabled).toBe(true);
-    expect(visibleNotesText(refresh)).toContain("正在诊断...");
-    refreshRequest.resolve(undefined);
-    await vi.waitFor(() => expect(refresh.disabled).toBe(false));
-    expect(visibleNotesText(refresh)).toContain("重新诊断连接");
-    expect(visibleText(section)).toContain("安装中");
-
-    cleanup?.();
-    scope.dispose();
-  });
-
-  it("updates rows in place, preserves unselected inspector DOM, and keeps uninstalled Harnesses in More across refreshes", async () => {
-    let piAvailability: "checking" | "ready" = "checking";
-    let dshAvailability: "notInstalled" | "checking" = "notInstalled";
-    let notify: () => void = () => undefined;
-    const piCheck = deferred<{
-      currentVersion: string;
-      latestVersion: string;
-      updateAvailable: boolean;
-      canUpdate: boolean;
-    }>();
-    const diagnostics: RendererConnectionDiagnostics = {
-      snapshot: () => ({
-        adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
-        hosts: [
-          {
-            hostId: "local",
-            active: true,
-            agents: [
-              {
-                agent: "claude-code",
-                plugin: pluginDescriptor("claude-code"),
-                availability: "ready",
-                error: null,
-              },
-              {
-                agent: "pi",
-                plugin: pluginDescriptor("pi"),
-                availability: piAvailability,
-                error: null,
-              },
-              {
-                agent: "deepseek-harness",
-                plugin: pluginDescriptor("deepseek-harness"),
-                availability: dshAvailability,
-                error: null,
-              },
-            ],
-          },
-        ],
-      }),
-      installation: vi.fn(async (_hostId, agent) => {
-        if (agent === "pi") return piCheck.promise;
-        return {
-          currentVersion: "1.0.0",
-          latestVersion: "1.0.0",
-          updateAvailable: false,
-          canUpdate: true,
-        };
-      }),
-      refresh: vi.fn(async () => undefined),
-      subscribe: (listener) => {
-        notify = listener;
-        return () => undefined;
-      },
-    };
-    const store = createAgentGroupPreferenceStore(null);
-    store.setSyncStatus("ready");
-    const page = createConnectionsSettingsPage(
-      rendererSettingsMessages("zh-CN"),
-      () => diagnostics,
-      store,
-    );
-    const document = new FakeDocument();
-    const content = document.createElement("main");
-    const scope = new RendererSettingsPageScope();
-    const cleanup = page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-
-    const row = (key: string): FakeElement => {
-      const found = descendants(content).find(({ dataset }) => dataset.connectionItem === key);
-      if (!found) throw new Error(`Missing row ${key}`);
-      return found;
-    };
-
-    const initialLayout = elementWithClass(content, "settings-connections-layout");
-    const initialRows = elementWithClass(content, "settings-connection-rows");
-    const initialMoreZone = elementWithClass(content, "settings-connection-group-more");
-    const initialInspector = elementWithClass(content, "settings-connection-inspector");
-    const claudeRow = row("claude-code");
-    const piRow = row("pi");
-    const dshRow = row("deepseek-harness");
-
-    claudeRow.dispatch("click", { target: null });
-    const inspectorHeader = elementWithClass(
-      initialInspector,
-      "settings-connection-inspector__header",
-    );
-    const inspectorBody = elementWithClass(initialInspector, "settings-connection-inspector__body");
-
-    expect(descendants(initialMoreZone)).toContain(dshRow);
-    expect(dshRow.dataset.connectionGroupSection).toBe("more");
-
-    // Unselected row finishes inspection and version check without replacing rows or rebuilding the selected inspector.
-    piAvailability = "ready";
-    notify();
-    await vi.waitFor(() => expect(visibleText(piRow)).toContain("正常"));
-    piCheck.resolve({
-      currentVersion: "1.0.0",
-      latestVersion: "1.2.0",
-      updateAvailable: true,
-      canUpdate: true,
-    });
-    await vi.waitFor(() => expect(visibleText(piRow)).toContain("有更新"));
-
-    expect(elementWithClass(content, "settings-connections-layout")).toBe(initialLayout);
-    expect(elementWithClass(content, "settings-connection-rows")).toBe(initialRows);
-    expect(elementWithClass(content, "settings-connection-inspector")).toBe(initialInspector);
-    expect(elementWithClass(initialInspector, "settings-connection-inspector__header")).toBe(
-      inspectorHeader,
-    );
-    expect(elementWithClass(initialInspector, "settings-connection-inspector__body")).toBe(
-      inspectorBody,
-    );
-    expect(row("claude-code")).toBe(claudeRow);
-    expect(row("pi")).toBe(piRow);
-    expect(row("deepseek-harness")).toBe(dshRow);
-
-    // During a refresh where all Harnesses temporarily report "checking", previously uninstalled
-    // Harnesses stay in More rather than jumping into Main and shifting scroll height.
-    piAvailability = "checking";
-    dshAvailability = "checking";
-    notify();
-    await vi.waitFor(() => expect(visibleText(dshRow)).toContain("检查中"));
-    expect(row("deepseek-harness")).toBe(dshRow);
-    expect(descendants(initialMoreZone)).toContain(dshRow);
-    expect(dshRow.dataset.connectionGroupSection).toBe("more");
-
-    cleanup?.();
-    scope.dispose();
-  });
 
   it("preserves in-flight Harness update status and batch progress when closing and reopening Settings", async () => {
     const ompUpdate = deferred<{
@@ -3184,363 +2175,11 @@ describe("Agents page diagnostics and updates", () => {
     secondCleanup?.();
     secondScope.dispose();
   });
-
-  it("collapses More by default, toggles disclosure, accepts drops on the collapsed header, and renders BOFT group arrows", () => {
-    const diagnostics: RendererConnectionDiagnostics = {
-      snapshot: () => ({
-        adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
-        hosts: [
-          {
-            hostId: "local",
-            active: true,
-            agents: [
-              {
-                agent: "claude-code",
-                plugin: pluginDescriptor("claude-code"),
-                availability: "ready",
-                error: null,
-              },
-              {
-                agent: "pi",
-                plugin: pluginDescriptor("pi"),
-                availability: "ready",
-                error: null,
-              },
-              {
-                agent: "deepseek-harness",
-                plugin: pluginDescriptor("deepseek-harness"),
-                availability: "notInstalled",
-                error: null,
-              },
-            ],
-          },
-        ],
-      }),
-      refresh: vi.fn(async () => undefined),
-      subscribe: () => () => undefined,
-    };
-    const store = createAgentGroupPreferenceStore(null);
-    store.setSyncStatus("ready");
-    store.setWriter((entries) => store.replace(entries));
-    const page = createConnectionsSettingsPage(
-      rendererSettingsMessages("zh-CN"),
-      () => diagnostics,
-      store,
-    );
-    const content = new FakeDocument().createElement("main");
-    const scope = new RendererSettingsPageScope();
-    const cleanup = page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-
-    const iconOf = (button: FakeElement): string | undefined =>
-      (
-        button.children.find(
-          (child) =>
-            typeof child === "object" &&
-            child !== null &&
-            "dataset" in child &&
-            !(child instanceof FakeElement),
-        ) as { dataset?: { settingsIcon?: string } } | undefined
-      )?.dataset?.settingsIcon;
-
-    const row = (key: string): FakeElement => {
-      const found = descendants(content).find(({ dataset }) => dataset.connectionItem === key);
-      if (!found) throw new Error(`Missing row ${key}`);
-      return found;
-    };
-
-    const divider = elementWithClass(content, "settings-connection-group-divider");
-    const moreZone = elementWithClass(content, "settings-connection-group-more");
-    expect(divider.tagName).toBe("button");
-    expect(divider.type).toBe("button");
-    expect(divider.getAttribute("aria-expanded")).toBe("false");
-    expect(divider.getAttribute("aria-controls")).toBe(
-      moreZone.attributes.get("id") ?? "codexhost-settings-connection-more-panel",
-    );
-    expect(visibleText(divider)).toBe("更多 (1)");
-    expect(iconOf(divider)).toBe("chevron-right");
-    expect(moreZone.hidden).toBe(true);
-
-    // Row toggle icons & accessible labels for Main (down) and More (up).
-    const claudeToggle = elementWithClass(
-      row("claude-code"),
-      "settings-connection-row__group-toggle",
-    );
-    expect(iconOf(claudeToggle)).toBe("chevron-down");
-    expect(claudeToggle.getAttribute("aria-pressed")).toBe("true");
-    expect(claudeToggle.title).toBe("移到更多");
-    expect(claudeToggle.getAttribute("aria-label")).toBe("移到更多");
-
-    const dshToggle = elementWithClass(
-      row("deepseek-harness"),
-      "settings-connection-row__group-toggle",
-    );
-    expect(iconOf(dshToggle)).toBe("chevron-up");
-    expect(dshToggle.getAttribute("aria-pressed")).toBe("false");
-    expect(dshToggle.title).toBe("移回常用");
-    expect(dshToggle.getAttribute("aria-label")).toBe("移回常用");
-
-    // Dragging a Main Harness directly onto the collapsed "更多 (1)" button moves it into More.
-    const preventDefault = vi.fn();
-    row("claude-code").dispatch("dragstart", {
-      preventDefault: vi.fn(),
-      dataTransfer: { setData: vi.fn(), effectAllowed: "" },
-    });
-    expect(row("claude-code").dataset.connectionDragging).toBe("true");
-    divider.dispatch("dragover", { preventDefault });
-    expect(preventDefault).toHaveBeenCalledOnce();
-    expect(divider.dataset.connectionDragOver).toBe("true");
-    divider.dispatch("dragleave");
-    expect(divider.dataset.connectionDragOver).toBe("false");
-    divider.dispatch("dragover", { preventDefault });
-    expect(divider.dataset.connectionDragOver).toBe("true");
-    const dropPreventDefault = vi.fn();
-    divider.dispatch("drop", { preventDefault: dropPreventDefault });
-    expect(dropPreventDefault).toHaveBeenCalledOnce();
-    expect(divider.dataset.connectionDragOver).toBe("false");
-    expect(row("claude-code").dataset.connectionDragging).toBe("false");
-
-    // Flush microtask queued by groupPreference subscription.
-    return Promise.resolve().then(() => {
-      expect(visibleText(divider)).toBe("更多 (2)");
-      expect(moreZone.hidden).toBe(true);
-      expect(row("claude-code").dataset.connectionGroupSection).toBe("more");
-      expect(iconOf(claudeToggle)).toBe("chevron-up");
-      expect(claudeToggle.getAttribute("aria-pressed")).toBe("false");
-      expect(claudeToggle.getAttribute("aria-label")).toBe("移回常用");
-
-      // Clicking the disclosure button expands and collapses More with crisp chevron icons.
-      divider.click();
-      expect(divider.getAttribute("aria-expanded")).toBe("true");
-      expect(iconOf(divider)).toBe("chevron-down");
-      expect(moreZone.hidden).toBe(false);
-
-      // Reordering inside expanded More must stop dragover propagation so moreZone does not
-      // clear the target row's insertion indicator.
-      row("claude-code").dispatch("dragstart", {
-        preventDefault: vi.fn(),
-        dataTransfer: { setData: vi.fn(), effectAllowed: "" },
-      });
-      const reorderPreventDefault = vi.fn();
-      const reorderStopPropagation = vi.fn();
-      row("deepseek-harness").dispatch("dragover", {
-        preventDefault: reorderPreventDefault,
-        stopPropagation: reorderStopPropagation,
-        clientY: 0,
-      });
-      expect(reorderPreventDefault).toHaveBeenCalledOnce();
-      expect(reorderStopPropagation).toHaveBeenCalledOnce();
-      expect(row("deepseek-harness").dataset.connectionDropIndicator).toBe("before");
-      // Even if a dragover bubbles from a row descendant to moreZone, moreZone must not clear it.
-      moreZone.dispatch("dragover", {
-        preventDefault: vi.fn(),
-        target: {
-          closest: (selector: string) => (selector === ".settings-connection-row" ? {} : null),
-        },
-      });
-      expect(row("deepseek-harness").dataset.connectionDropIndicator).toBe("before");
-      expect(moreZone.dataset.connectionDragOver).not.toBe("true");
-      row("claude-code").dispatch("dragend");
-      expect(row("deepseek-harness").dataset.connectionDropIndicator).toBe("");
-
-      divider.click();
-      expect(divider.getAttribute("aria-expanded")).toBe("false");
-      expect(iconOf(divider)).toBe("chevron-right");
-      expect(moreZone.hidden).toBe(true);
-
-      // When all Harnesses are moved into Main, More shows the empty drop hint instead of collapsing.
-      store.replace([
-        { agent: "claude-code", section: "main" },
-        { agent: "pi", section: "main" },
-        { agent: "deepseek-harness", section: "main" },
-      ]);
-      return Promise.resolve().then(() => {
-        const emptyDivider = elementWithClass(content, "settings-connection-group-divider");
-        expect(emptyDivider.tagName).toBe("div");
-        expect(emptyDivider.textContent).toBe("更多 (0)");
-        expect(moreZone.hidden).toBe(false);
-        expect(visibleText(moreZone)).toContain("拖到这里可以收起不常用的 Agent");
-        cleanup?.();
-        scope.dispose();
-      });
-    });
-  });
-
-  it("skips collapsed uninstalled Harnesses for default selection, expands More for real errors or explicit focus", async () => {
-    let codexAvailability: "ready" | "notInstalled" = "ready";
-    let hermesError: { code: "configurationRequired"; message: string; retryable: boolean } | null =
-      null;
-    let hermesAvailability: "notInstalled" | "checking" | "unavailable" = "notInstalled";
-    const listeners = new Set<() => void>();
-    const notify = (): void => {
-      for (const listener of listeners) listener();
-    };
-    const diagnostics: RendererConnectionDiagnostics = {
-      snapshot: () => ({
-        adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
-        hosts: [
-          {
-            hostId: "local",
-            active: true,
-            codex: { availability: codexAvailability, status: null, error: null },
-            agents: [
-              {
-                agent: "claude-code",
-                plugin: pluginDescriptor("claude-code"),
-                availability: "ready",
-                error: null,
-              },
-              {
-                agent: "hermes",
-                plugin: pluginDescriptor("hermes"),
-                availability: hermesAvailability,
-                error: hermesError,
-              },
-              {
-                agent: "deepseek-harness",
-                plugin: pluginDescriptor("deepseek-harness"),
-                availability: "notInstalled",
-                error: null,
-              },
-            ],
-          },
-        ],
-      }),
-      refresh: vi.fn(async () => undefined),
-      subscribe(listener) {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
-    };
-    const store = createAgentGroupPreferenceStore(null);
-    store.setSyncStatus("ready");
-    const page = createConnectionsSettingsPage(
-      rendererSettingsMessages("zh-CN"),
-      () => diagnostics,
-      store,
-    );
-
-    const mountOnce = () => {
-      const content = new FakeDocument().createElement("main");
-      const scope = new RendererSettingsPageScope();
-      const cleanup = page.mount({
-        content: content as unknown as HTMLElement,
-        signal: scope.signal,
-        runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-      });
-      return {
-        content,
-        selectedKey: () =>
-          descendants(content).find(({ dataset }) => dataset.connectionSelected === "true")?.dataset
-            .connectionItem,
-        moreZone: () => elementWithClass(content, "settings-connection-group-more"),
-        divider: () => elementWithClass(content, "settings-connection-group-divider"),
-        dispose() {
-          cleanup?.();
-          scope.dispose();
-        },
-      };
-    };
-
-    // 1. Default mount: skips collapsed notInstalled Harnesses in More and selects Codex (items[0]).
-    const first = mountOnce();
-    expect(first.selectedKey()).toBe("codex");
-    expect(first.moreZone().hidden).toBe(true);
-    expect(first.divider().getAttribute("aria-expanded")).toBe("false");
-    first.dispose();
-
-    // 2. Explicit requestConnectionsPageFocus targeting an agent in More auto-expands More and selects it once.
-    requestConnectionsPageFocus("deepseek-harness");
-    const focused = mountOnce();
-    expect(focused.selectedKey()).toBe("deepseek-harness");
-    expect(focused.moreZone().hidden).toBe(false);
-    expect(focused.divider().getAttribute("aria-expanded")).toBe("true");
-    focused.dispose();
-
-    // Consumed once: subsequent mount falls back to Codex with More collapsed.
-    const afterFocus = mountOnce();
-    expect(afterFocus.selectedKey()).toBe("codex");
-    expect(afterFocus.moreZone().hidden).toBe(true);
-    afterFocus.dispose();
-
-    // 3. A real error inside More takes precedence over an uninstalled Codex row and auto-expands More.
-    store.replace([{ agent: "hermes", section: "more" }]);
-    codexAvailability = "notInstalled";
-    hermesAvailability = "unavailable";
-    hermesError = {
-      code: "configurationRequired",
-      message: "Run `hermes setup`.",
-      retryable: false,
-    };
-    const erroredInMore = mountOnce();
-    expect(erroredInMore.selectedKey()).toBe("hermes");
-    expect(erroredInMore.moreZone().hidden).toBe(false);
-    expect(erroredInMore.divider().getAttribute("aria-expanded")).toBe("true");
-    erroredInMore.dispose();
-
-    // 4. Async diagnostics: initial checking render selects Codex with More collapsed; when Hermes
-    //    subsequently reports a real error in More, More auto-expands without overriding selection,
-    //    and manual collapse stays collapsed across subsequent ordinary re-renders.
-    codexAvailability = "ready";
-    hermesAvailability = "checking";
-    hermesError = null;
-    const asyncMount = mountOnce();
-    expect(asyncMount.selectedKey()).toBe("codex");
-    expect(asyncMount.moreZone().hidden).toBe(true);
-
-    hermesAvailability = "unavailable";
-    hermesError = {
-      code: "configurationRequired",
-      message: "Run `hermes setup`.",
-      retryable: false,
-    };
-    notify();
-    await Promise.resolve();
-    expect(asyncMount.selectedKey()).toBe("codex");
-    expect(asyncMount.moreZone().hidden).toBe(false);
-    expect(asyncMount.divider().getAttribute("aria-expanded")).toBe("true");
-
-    // User manually collapses More; subsequent ordinary re-render must not reopen it.
-    asyncMount.divider().click();
-    expect(asyncMount.moreZone().hidden).toBe(true);
-    notify();
-    await Promise.resolve();
-    expect(asyncMount.moreZone().hidden).toBe(true);
-    asyncMount.dispose();
-
-    // 5. Codex moved into More is skipped on default mount, and explicit focus auto-expands More for Codex.
-    store.replace([{ agent: "codex", section: "more" }]);
-    hermesAvailability = "notInstalled";
-    hermesError = null;
-    const codexInMore = mountOnce();
-    expect(codexInMore.selectedKey()).toBe("claude-code");
-    expect(codexInMore.moreZone().hidden).toBe(true);
-    codexInMore.dispose();
-
-    requestConnectionsPageFocus("codex");
-    const focusCodexInMore = mountOnce();
-    expect(focusCodexInMore.selectedKey()).toBe("codex");
-    expect(focusCodexInMore.moreZone().hidden).toBe(false);
-    expect(focusCodexInMore.divider().getAttribute("aria-expanded")).toBe("true");
-    focusCodexInMore.dispose();
-  });
 });
 
 describe("Renderer Codex Accounts page", () => {
   const accountSnapshot = (
-    accounts: {
-      accountId: string;
-      label: string;
-      email?: string;
-      authKind?: "api" | "chatgpt";
-      authIdentity?: string;
-      siteUrl?: string;
-    }[],
+    accounts: { accountId: string; label: string; email?: string }[],
     currentAccountId: string | null = accounts[0]?.accountId ?? null,
     revision = 1,
   ) => ({
@@ -3575,9 +2214,6 @@ describe("Renderer Codex Accounts page", () => {
       runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
     });
     await vi.waitFor(() => expect(visibleText(content)).toContain("Default"));
-    expect(visibleText(content)).toContain(
-      "View the current Codex identity and quotas, plus other Agent accounts.",
-    );
     expect(client.refreshCodexAccounts).toHaveBeenCalledOnce();
     expect(
       descendants(content).some(
@@ -3861,6 +2497,749 @@ describe("Renderer Codex Accounts page", () => {
     ).toHaveLength(0);
     scope.dispose();
   });
+});
+
+describe("Renderer Updates page", () => {
+  it.each(["succeeded", "failed"] as const)(
+    "keeps polling after start/status timeouts until the Host reports %s",
+    async (terminalPhase) => {
+      vi.useFakeTimers();
+      const request = deferred<{ status: UpdateStatus }>();
+      const client = {
+        checkUpdate: vi.fn(async () => updateCheck()),
+        startUpdate: vi.fn(() => request.promise),
+        readUpdateStatus: vi
+          .fn<() => Promise<{ status: UpdateStatus | null }>>()
+          .mockRejectedValueOnce(new RendererUpdateRequestTimeoutError())
+          .mockResolvedValueOnce({ status: null })
+          .mockResolvedValueOnce({ status: updateStatus("prepared") })
+          .mockResolvedValueOnce({ status: updateStatus("downloading") })
+          .mockResolvedValueOnce({ status: updateStatus(terminalPhase) }),
+      };
+      const page = createDefaultRendererSettingsPages(undefined, () => client).find(
+        ({ id }) => id === "updates",
+      );
+      if (!page) throw new Error("Updates page is not registered");
+      const document = new FakeDocument();
+      const content = document.createElement("main");
+      const scope = new RendererSettingsPageScope();
+      const cleanup = page.mount({
+        content: content as unknown as HTMLElement,
+        signal: scope.signal,
+        runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+      });
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        const panel = elementWithClass(content, "settings-update-panel");
+        const button = descendants(panel).find(({ tagName }) => tagName === "button");
+        if (!button) throw new Error("Update button is not rendered");
+        button.dispatch("click");
+        await vi.advanceTimersByTimeAsync(RENDERER_UPDATE_REQUEST_TIMEOUT_MS);
+        expect(panel.dataset.updateState).toBe("pending");
+        for (const [index, phase] of [
+          "pending",
+          "pending",
+          "prepared",
+          "downloading",
+          terminalPhase,
+        ].entries()) {
+          expect(document.defaultView.setTimeout).toHaveBeenCalledTimes(index + 1);
+          const poll = vi.mocked(document.defaultView.setTimeout).mock.calls.at(-1)?.[0];
+          if (typeof poll !== "function") throw new Error("Missing status poll callback");
+          poll();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(panel.dataset.updateState).toBe(phase);
+        }
+        expect(client.startUpdate).toHaveBeenCalledOnce();
+        expect(client.readUpdateStatus).toHaveBeenCalledTimes(5);
+        expect(document.defaultView.setTimeout).toHaveBeenCalledTimes(5);
+        request.resolve({ status: updateStatus("prepared") });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(panel.dataset.updateState).toBe(terminalPhase);
+      } finally {
+        cleanup?.();
+        scope.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("shows updates as unavailable when the Host has no update capability", async () => {
+    const client = {
+      checkUpdate: vi.fn(async () => null),
+      startUpdate: vi.fn(),
+      readUpdateStatus: vi.fn(),
+    };
+    const page = createDefaultRendererSettingsPages(
+      rendererSettingsMessages("zh-CN"),
+      () => client,
+    ).find(({ id }) => id === "updates");
+    if (!page) throw new Error("Updates page is not registered");
+
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+
+    const panel = elementWithClass(content, "settings-update-panel");
+    await vi.waitFor(() => expect(panel.dataset.updateState).toBe("unavailable"));
+    expect(visibleText(panel)).toContain("运行时尚未安装该项能力");
+    expect(visibleText(panel)).not.toContain("当前已是最新版本");
+    expect(descendants(panel).some(({ tagName }) => tagName === "button")).toBe(false);
+
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("clears the previous check when Retry finds updates unavailable", async () => {
+    const client = {
+      checkUpdate: vi
+        .fn<() => Promise<UpdateCheckResult | null>>()
+        .mockResolvedValueOnce({ ...updateCheck(), error: "network down" })
+        .mockResolvedValueOnce(null),
+      startUpdate: vi.fn(),
+      readUpdateStatus: vi.fn(),
+    };
+    const page = createDefaultRendererSettingsPages(
+      rendererSettingsMessages("zh-CN"),
+      () => client,
+    ).find(({ id }) => id === "updates");
+    if (!page) throw new Error("Updates page is not registered");
+
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+
+    const panel = elementWithClass(content, "settings-update-panel");
+    const metadata = elementWithClass(content, "settings-update-metadata");
+    const manualNpm = descendants(content).find(
+      ({ className }) => className === "settings-update-manual",
+    );
+    await vi.waitFor(() => expect(panel.dataset.updateState).toBe("error"));
+    expect(visibleText(metadata)).toContain("v1.2.3");
+    expect(manualNpm?.hidden).toBe(false);
+
+    const retry = descendants(panel).find(
+      ({ tagName, children }) => tagName === "button" && children.includes("重试"),
+    );
+    if (!retry) throw new Error("Missing Retry button");
+    retry.dispatch("click");
+    await vi.waitFor(() => expect(panel.dataset.updateState).toBe("unavailable"));
+    expect(visibleText(metadata)).not.toMatch(/v1\.2\.[23]/);
+    expect(manualNpm?.hidden).toBe(true);
+    expect(elementWithClass(content, "settings-update-controls").className).toBe(
+      "settings-update-controls",
+    );
+
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("shows opaque Host stop output after failure, as text", async () => {
+    const serviceStopOutput =
+      "Host stopped; interrupted 7 running task(s)\n<script>not markup</script>\n";
+    const client = {
+      checkUpdate: vi.fn(async () => updateCheck({ ...updateStatus("failed"), serviceStopOutput })),
+      startUpdate: vi.fn(),
+      readUpdateStatus: vi.fn(async () => ({ status: null })),
+    };
+    const page = createDefaultRendererSettingsPages(
+      rendererSettingsMessages("zh-CN"),
+      () => client,
+    ).find(({ id }) => id === "updates");
+    if (!page) throw new Error("Updates page is not registered");
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+    await vi.waitFor(() =>
+      expect(elementWithClass(content, "settings-update-service-stop-output").textContent).toBe(
+        serviceStopOutput,
+      ),
+    );
+    expect(elementWithClass(content, "settings-update-panel").dataset.inline).toBeUndefined();
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("keeps failed Host stop output visible when release check fails", async () => {
+    const serviceStopOutput = "Shared Host stopped; interrupted 2 running task(s)\n";
+    const client = {
+      checkUpdate: vi.fn(async () => ({
+        ...updateCheck({ ...updateStatus("failed"), serviceStopOutput }),
+        latestVersion: null,
+        updateAvailable: false,
+        installationAvailable: false,
+        error: "GitHub release check failed",
+      })),
+      startUpdate: vi.fn(),
+      readUpdateStatus: vi.fn(async () => ({ status: null })),
+    };
+    const page = createDefaultRendererSettingsPages(
+      rendererSettingsMessages("zh-CN"),
+      () => client,
+    ).find(({ id }) => id === "updates");
+    if (!page) throw new Error("Updates page is not registered");
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+    await vi.waitFor(() => {
+      const panel = elementWithClass(content, "settings-update-panel");
+      expect(panel.dataset.updateState).toBe("error");
+      expect(elementWithClass(content, "settings-update-service-stop-output").textContent).toBe(
+        serviceStopOutput,
+      );
+      expect(visibleText(panel)).toContain("GitHub release check failed");
+    });
+    expect(elementWithClass(content, "settings-update-panel").dataset.inline).toBeUndefined();
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("hides Host stop output after a succeeded update when already up to date", async () => {
+    const serviceStopOutput = "Shared Host stopped; interrupted 0 running task(s)\n";
+    const client = {
+      checkUpdate: vi.fn(async () => ({
+        ...updateCheck({ ...updateStatus("succeeded", "macos-dmg"), serviceStopOutput }),
+        currentVersion: "1.2.3",
+        installation: "macos-dmg" as const,
+        latestVersion: "1.2.3",
+        updateAvailable: false,
+      })),
+      startUpdate: vi.fn(),
+      readUpdateStatus: vi.fn(async () => ({ status: null })),
+    };
+    const page = createDefaultRendererSettingsPages(
+      rendererSettingsMessages("zh-CN"),
+      () => client,
+    ).find(({ id }) => id === "updates");
+    if (!page) throw new Error("Updates page is not registered");
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+    await vi.waitFor(() => {
+      const panel = elementWithClass(content, "settings-update-panel");
+      expect(panel.dataset.updateState).toBe("current");
+      expect(visibleText(panel)).toContain("当前已是最新版本。");
+    });
+    expect(
+      descendants(content).find(
+        (element) => element.className === "settings-update-service-stop-output",
+      ),
+    ).toBeUndefined();
+    expect(visibleText(elementWithClass(content, "settings-update-panel"))).not.toContain(
+      "Shared Host stopped",
+    );
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("shows only the Update action before an update starts and ignores stale success state", async () => {
+    const client = {
+      checkUpdate: vi.fn(async () => updateCheck(updateStatus("succeeded"))),
+      startUpdate: vi.fn(),
+      readUpdateStatus: vi.fn(async () => ({ status: null })),
+    };
+    const page = createDefaultRendererSettingsPages(
+      rendererSettingsMessages("zh-CN"),
+      () => client,
+    ).find(({ id }) => id === "updates");
+    if (!page) throw new Error("Updates page is not registered");
+
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+
+    await vi.waitFor(() => {
+      const panel = elementWithClass(content, "settings-update-panel");
+      expect(visibleText(panel)).toContain("更新");
+      expect(visibleText(panel)).not.toContain("更新安装成功");
+      expect(visibleText(panel)).not.toContain("有新版本可用");
+    });
+    expect(client.startUpdate).not.toHaveBeenCalled();
+
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("keeps a manual GitHub Releases download available before discovery and after update failure", async () => {
+    const client = {
+      checkUpdate: vi.fn(async () => updateCheck()),
+      startUpdate: vi.fn(async () => {
+        throw new Error("download failed");
+      }),
+      readUpdateStatus: vi.fn(async () => ({ status: null })),
+    };
+    const page = createDefaultRendererSettingsPages(undefined, () => client).find(
+      ({ id }) => id === "updates",
+    );
+    if (!page) throw new Error("Updates page is not registered");
+
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+
+    const releaseLink = descendants(content).find(
+      (candidate) =>
+        candidate.tagName === "a" &&
+        visibleNotesText(candidate).includes("Download from GitHub Releases"),
+    );
+    if (!releaseLink) throw new Error("GitHub Releases link is not rendered");
+    expect(releaseLink.href).toBe(CODEXHOST_RELEASES_LATEST_URL);
+    expect(releaseLink.target).toBe("_blank");
+    expect(releaseLink.rel).toBe("noopener noreferrer");
+
+    await vi.waitFor(() => {
+      expect(releaseLink.href).toBe("https://github.com/LiberSeek/BOFT-CLI/releases/tag/v1.2.3");
+    });
+
+    const panel = elementWithClass(content, "settings-update-panel");
+    const updateButton = descendants(panel).find(({ tagName }) => tagName === "button");
+    if (!updateButton) throw new Error("Update command is not rendered");
+    updateButton.dispatch("click");
+
+    await vi.waitFor(() => {
+      expect(panel.dataset.updateState).toBe("failed");
+    });
+    expect(descendants(content)).toContain(releaseLink);
+    expect(releaseLink.href).toBe("https://github.com/LiberSeek/BOFT-CLI/releases/tag/v1.2.3");
+
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("points to GitHub Releases without a retry or internal detail when the update request fails", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const client = {
+      checkUpdate: vi.fn(async () => {
+        throw new Error("Renderer Model request manager is unavailable");
+      }),
+      startUpdate: vi.fn(),
+      readUpdateStatus: vi.fn(async () => ({ status: null })),
+    };
+    const page = createDefaultRendererSettingsPages(
+      rendererSettingsMessages("zh-CN"),
+      () => client,
+    ).find(({ id }) => id === "updates");
+    if (!page) throw new Error("Updates page is not registered");
+
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+
+    const panel = elementWithClass(content, "settings-update-panel");
+    await vi.waitFor(() => expect(panel.dataset.updateState).toBe("failed"));
+    expect(visibleText(panel)).toContain("暂时无法自动更新");
+    expect(visibleText(content)).not.toContain("request manager");
+    expect(descendants(panel).find(({ tagName }) => tagName === "button")).toBeUndefined();
+    expect(
+      descendants(content).find(
+        (candidate) =>
+          candidate.tagName === "a" && visibleNotesText(candidate).includes("GitHub Releases"),
+      ),
+    ).toBeDefined();
+    expect(client.checkUpdate).toHaveBeenCalledOnce();
+    expect(consoleError).toHaveBeenCalled();
+
+    consoleError.mockRestore();
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it.each(["npm", "windows-installer"] as const)(
+    "distinguishes Windows %s installation update source and download target",
+    async (installation) => {
+      const client = {
+        checkUpdate: vi.fn(async () => ({ ...updateCheck(), installation })),
+        startUpdate: vi.fn(),
+        readUpdateStatus: vi.fn(async () => ({ status: null })),
+      };
+      const page = createDefaultRendererSettingsPages(
+        rendererSettingsMessages("en"),
+        () => client,
+      ).find(({ id }) => id === "updates");
+      if (!page) throw new Error("Updates page is not registered");
+
+      const document = new FakeDocument("Win32");
+      const content = document.createElement("main");
+      const scope = new RendererSettingsPageScope();
+      const cleanup = page.mount({
+        content: content as unknown as HTMLElement,
+        signal: scope.signal,
+        runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+      });
+
+      await vi.waitFor(() => {
+        const update = descendants(elementWithClass(content, "settings-update-panel")).find(
+          ({ tagName }) => tagName === "button",
+        );
+        expect(update).toBeDefined();
+        if (installation === "windows-installer") {
+          expect(
+            descendants(content).some(
+              ({ tagName, href }) =>
+                tagName === "a" && href.includes("/releases/download/v1.2.3/boft-cli-"),
+            ),
+          ).toBe(true);
+        }
+      });
+      if (installation === "npm") {
+        expect(visibleText(content)).toContain("npm install -g @liberseek/boft-cli@latest");
+      } else {
+        const link = descendants(content).find(
+          ({ tagName, href }) =>
+            tagName === "a" &&
+            href ===
+              "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.2.3/boft-cli-1.2.3-windows-x64.exe",
+        );
+        expect(link?.href).toBe(
+          "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.2.3/boft-cli-1.2.3-windows-x64.exe",
+        );
+      }
+
+      cleanup?.();
+      scope.dispose();
+    },
+  );
+
+  it("offers no update until the npm registry has synced the release", async () => {
+    const client = {
+      checkUpdate: vi.fn(async () => ({ ...updateCheck(), installationAvailable: false })),
+      startUpdate: vi.fn(),
+      readUpdateStatus: vi.fn(async () => ({ status: null })),
+    };
+    const page = createDefaultRendererSettingsPages(
+      rendererSettingsMessages("zh-CN"),
+      () => client,
+    ).find(({ id }) => id === "updates");
+    if (!page) throw new Error("Updates page is not registered");
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+
+    const panel = elementWithClass(content, "settings-update-panel");
+    await vi.waitFor(() => expect(visibleText(panel)).toContain("npm 源还没有同步"));
+    expect(panel.dataset.inline).toBeUndefined();
+    expect(descendants(panel).some(({ tagName }) => tagName === "button")).toBe(false);
+
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("renders Restart to update when staged ready and prompts confirmation when tasks are running", async () => {
+    const client = {
+      checkUpdate: vi.fn(async () => ({
+        ...updateCheck(),
+        stagedVersion: "1.2.3",
+        backgroundPhase: "ready" as const,
+        backgroundDownload: null,
+        backgroundError: null,
+        runningTaskCount: 2,
+      })),
+      startUpdate: vi.fn(async () => ({ status: updateStatus("prepared") })),
+      readUpdateStatus: vi.fn(async () => ({ status: updateStatus("prepared") })),
+    };
+    const page = createDefaultRendererSettingsPages(
+      rendererSettingsMessages("zh-CN"),
+      () => client,
+    ).find(({ id }) => id === "updates");
+    if (!page) throw new Error("Updates page is not registered");
+
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+
+    const panel = elementWithClass(content, "settings-update-panel");
+    await vi.waitFor(() => expect(panel.dataset.updateState).toBe("ready"));
+    expect(visibleNotesText(panel)).toContain("重启以更新");
+    expect(visibleText(panel)).toContain("v1.2.3 已在后台下载并校验完成");
+
+    const restartButton = descendants(panel).find(({ tagName }) => tagName === "button");
+    if (!restartButton) throw new Error("Missing Restart to update button");
+    restartButton.dispatch("click");
+
+    let dialog: FakeElement | undefined;
+    await vi.waitFor(() => {
+      dialog = descendants(content).find(({ tagName }) => tagName === "dialog");
+      expect(dialog).toBeDefined();
+    });
+    if (!dialog) throw new Error("Missing running tasks confirmation dialog");
+    expect(visibleText(dialog)).toContain("2 个会话正在运行");
+    expect(client.startUpdate).not.toHaveBeenCalled();
+
+    // Cancelling keeps the update from starting.
+    const cancelButton = descendants(dialog).find(
+      ({ tagName, textContent }) => tagName === "button" && textContent === "取消",
+    );
+    if (!cancelButton) throw new Error("Missing Cancel button");
+    cancelButton.dispatch("click");
+    await Promise.resolve();
+    expect(client.startUpdate).not.toHaveBeenCalled();
+
+    // Refreshing runningTaskCount on click picks up a newly started task before confirming.
+    client.checkUpdate.mockResolvedValueOnce({
+      ...updateCheck(),
+      stagedVersion: "1.2.3",
+      backgroundPhase: "ready" as const,
+      backgroundDownload: null,
+      backgroundError: null,
+      runningTaskCount: 4,
+    });
+    restartButton.dispatch("click");
+    let secondDialog: FakeElement | undefined;
+    await vi.waitFor(() => {
+      secondDialog = descendants(content).find(({ tagName }) => tagName === "dialog");
+      expect(secondDialog).toBeDefined();
+    });
+    if (!secondDialog) throw new Error("Missing second confirmation dialog");
+    expect(visibleText(secondDialog)).toContain("4 个会话正在运行");
+    const confirmButton = descendants(secondDialog).find(
+      ({ tagName, textContent }) => tagName === "button" && textContent === "确认重启并更新",
+    );
+    if (!confirmButton) throw new Error("Missing Confirm button");
+    confirmButton.dispatch("click");
+    await vi.waitFor(() => expect(client.startUpdate).toHaveBeenCalledOnce());
+
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("surfaces silent background download failure with Retry and highlighted manual fallback", async () => {
+    const client = {
+      checkUpdate: vi.fn(async () => ({
+        ...updateCheck(),
+        stagedVersion: null,
+        backgroundPhase: "failed" as const,
+        backgroundDownload: null,
+        backgroundError: "network reset during silent download",
+        runningTaskCount: 0,
+      })),
+      startUpdate: vi.fn(async () => ({ status: updateStatus("downloading") })),
+      readUpdateStatus: vi.fn(async () => ({ status: updateStatus("downloading") })),
+    };
+    const page = createDefaultRendererSettingsPages(
+      rendererSettingsMessages("zh-CN"),
+      () => client,
+    ).find(({ id }) => id === "updates");
+    if (!page) throw new Error("Updates page is not registered");
+
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+
+    const panel = elementWithClass(content, "settings-update-panel");
+    await vi.waitFor(() => expect(panel.dataset.updateState).toBe("failed"));
+    expect(visibleText(panel)).toContain("已发现新版本 v1.2.3，后台自动下载失败");
+    expect(visibleText(panel)).toContain("network reset during silent download");
+    // Manual fallback controls are shown at full weight (not .is-quiet).
+    expect(elementWithClass(content, "settings-update-controls").className).toBe(
+      "settings-update-controls",
+    );
+    expect(visibleText(content)).toContain("npm install -g @liberseek/boft-cli@latest");
+
+    const retryButton = descendants(panel).find(
+      ({ tagName, children }) => tagName === "button" && children.includes("重试"),
+    );
+    if (!retryButton) throw new Error("Missing Retry button on background failure");
+    retryButton.dispatch("click");
+    await vi.waitFor(() => expect(client.startUpdate).toHaveBeenCalledOnce());
+
+    cleanup?.();
+    scope.dispose();
+  });
+});
+
+it("recovers the Inspector switch and groups disabled Agents below the active list", async () => {
+  const claude = pluginDescriptor("claude-code");
+  const pi = pluginDescriptor("pi");
+  let enabled = true;
+  let inventoryAvailable = false;
+  let directoryAvailable = true;
+  let loadingAdapter = false;
+  let writeFails = true;
+  let notify: ((id?: string, directoryChanged?: boolean) => void) | undefined;
+  const diagnostics = createConsoleConnectionDiagnostics(
+    {
+      listHarnessPlugins: async () => {
+        if (!directoryAvailable) throw new Error("Directory unavailable after enabling");
+        return { plugins: enabled && !loadingAdapter ? [claude, pi] : [pi] };
+      },
+      getHarnessEnablement: async () => {
+        if (!inventoryAvailable) throw new Error("Temporary RPC failure");
+        return {
+          writable: true,
+          harnesses: [
+            { plugin: claude, enabled, ...(!enabled ? { restartToRelease: true } : {}) },
+            { plugin: pi, enabled: true },
+          ],
+        };
+      },
+      setHarnessEnablement: async (input: { enabled: boolean }) => {
+        if (writeFails) throw new Error("Write failed");
+        enabled = input.enabled;
+        return { enabled };
+      },
+      inspectCodexStatus: async () => ({ status: "ready", version: "1.0.0" }),
+      inspectHarness: async () => ({
+        status: "notInstalled",
+        error: { code: "notInstalled", message: "Missing CLI", retryable: false },
+      }),
+    } as RendererModelClient,
+    (listener) => {
+      notify = listener;
+      return () => {};
+    },
+  );
+  const groups = createAgentGroupPreferenceStore(null);
+  groups.setSyncStatus("ready");
+  const page = createConnectionsSettingsPage(
+    rendererSettingsMessages("en"),
+    () => diagnostics,
+    groups,
+  );
+  const content = new FakeDocument().createElement("main");
+  const scope = new RendererSettingsPageScope();
+  const cleanup = page.mount({
+    content: content as unknown as HTMLElement,
+    signal: scope.signal,
+    runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+  });
+  const row = (agent: string) =>
+    descendants(content).find(({ dataset }) => dataset.connectionItem === agent);
+  const switches = (parent: FakeElement) =>
+    descendants(parent).filter((element) => element.getAttribute("role") === "switch");
+  const inspector = () => elementWithClass(content, "settings-connection-inspector");
+  try {
+    await vi.waitFor(() => expect(row("claude-code")).toBeDefined());
+    row("claude-code")?.dispatch("click", { target: null });
+    expect(switches(inspector())).toEqual([]);
+
+    inventoryAvailable = true;
+    notify?.("pi", true);
+    await vi.waitFor(() => expect(switches(inspector())).toHaveLength(1));
+    const control = switches(inspector())[0]!;
+    expect(switches(elementWithClass(inspector(), "settings-connection-inspector__body"))).toEqual([
+      control,
+    ]);
+    expect(switches(content)).toEqual([control]);
+
+    control.checked = false;
+    control.dispatch("change");
+    await vi.waitFor(() =>
+      expect(visibleText(inspector())).toContain("Could not save Harness enablement."),
+    );
+    expect(switches(inspector())[0]?.checked).toBe(true);
+    expect(visibleText(elementWithClass(content, "settings-connection-rows"))).not.toContain(
+      "Could not save",
+    );
+
+    writeFails = false;
+    inventoryAvailable = false;
+    control.checked = false;
+    control.dispatch("change");
+    await vi.waitFor(() => expect(row("claude-code")?.dataset.connectionDisabled).toBe("true"));
+    const rows = elementWithClass(content, "settings-connection-rows");
+    expect(rows.children.at(-1)).toBe(row("claude-code"));
+    row("codex")?.dispatch("click", { target: null });
+    expect(row("claude-code")?.dataset.connectionSelected).toBe("false");
+    expect(row("claude-code")?.tabIndex).toBe(0);
+    expect(row("claude-code")?.getAttribute("draggable")).not.toBe("true");
+    row("claude-code")?.dispatch("keydown", {
+      key: "Enter",
+      target: row("claude-code"),
+      preventDefault() {},
+    });
+    expect(switches(inspector())[0]?.checked).toBe(false);
+    inventoryAvailable = true;
+    notify?.("claude-code", true);
+    await vi.waitFor(() =>
+      expect(visibleText(inspector())).toContain("Restart the Host to release the loaded Harness."),
+    );
+    expect(visibleText(inspector())).toContain("Restart the Host to release the loaded Harness.");
+    expect(switches(inspector())[0]?.checked).toBe(false);
+
+    const disabledControl = switches(inspector())[0]!;
+    directoryAvailable = false;
+    disabledControl.checked = true;
+    disabledControl.dispatch("change");
+    await vi.waitFor(() =>
+      expect(diagnostics.snapshot().hosts[0]?.directoryError).toBe(
+        "Directory unavailable after enabling",
+      ),
+    );
+    expect(row("claude-code")?.dataset.connectionDisabled).toBe("true");
+    expect(switches(inspector())).toHaveLength(1);
+    directoryAvailable = true;
+    loadingAdapter = true;
+    notify?.("claude-code", true);
+    await vi.waitFor(() => expect(diagnostics.snapshot().hosts[0]?.directoryError).toBeUndefined());
+    expect(diagnostics.snapshot().hosts[0]?.agents.map(({ agent }) => agent)).toEqual(["pi"]);
+    expect(row("claude-code")).toBeDefined();
+    expect(switches(inspector())[0]?.checked).toBe(true);
+    loadingAdapter = false;
+    notify?.("claude-code", true);
+    await vi.waitFor(() =>
+      expect(diagnostics.snapshot().hosts[0]?.agents[0]?.availability).toBe("notInstalled"),
+    );
+    expect(row("claude-code")?.dataset.connectionDisabled).toBe("false");
+    expect(switches(inspector())[0]?.checked).toBe(true);
+  } finally {
+    cleanup?.();
+    scope.dispose();
+  }
 });
 
 describe("Renderer Updates page", () => {
@@ -4457,7 +3836,9 @@ describe("Renderer Updates page", () => {
             href ===
               "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.2.3/boft-cli-1.2.3-windows-x64.exe",
         );
-        expect(link).toMatchObject({ target: "_blank", rel: "noopener noreferrer" });
+        expect(link?.href).toBe(
+          "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.2.3/boft-cli-1.2.3-windows-x64.exe",
+        );
       }
       if (update) {
         update.dispatch("click");

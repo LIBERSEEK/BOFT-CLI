@@ -68,6 +68,8 @@ export function accountListFocusRestorer(list: HTMLElement, fallback: HTMLElemen
   };
 }
 
+export type HarnessAccountRowData = HarnessAccountListResult["accounts"][number];
+
 export type AccountTableKind = "api" | "chatgpt";
 
 export function createAccountsTable(

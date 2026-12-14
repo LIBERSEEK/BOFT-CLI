@@ -703,6 +703,7 @@ describe("Renderer fixed Model request client", () => {
       "getMacOsSigningStatus",
       "getReleaseAnnouncement",
       "handoffThread",
+      "harnessAuth",
       "hasDesktopThread",
       "importHarnessSession",
       "inspectCodexAccountUsage",

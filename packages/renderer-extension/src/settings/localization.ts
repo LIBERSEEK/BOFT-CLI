@@ -8,6 +8,11 @@ import {
   type CredentialImportMessages,
 } from "./credential-import-messages.js";
 import {
+  harnessAuthEnglish,
+  harnessAuthChinese,
+  type HarnessAuthMessages,
+} from "./harness-auth-messages.js";
+import {
   delegationEnglish,
   delegationChinese,
   type DelegationMessages,
@@ -234,6 +239,7 @@ const codexEngineChinese: CodexEngineMessages = Object.freeze({
 export interface RendererSettingsMessages {
   readonly codexEngine: CodexEngineMessages;
   readonly credentialImports: CredentialImportMessages;
+  readonly harnessAuth: HarnessAuthMessages;
   readonly delegation: DelegationMessages;
   readonly desktopExtensions: DesktopExtensionsMessages;
   readonly locale: RendererSettingsLocale;
@@ -307,6 +313,7 @@ export interface RendererSettingsMessages {
   readonly accountOpenSite: string;
   readonly accountColumnCredits: string;
   readonly accountSearch: string;
+  readonly accountLoading: string;
   readonly accountEmpty: string;
   readonly accountNoMatches: string;
   readonly accountNativeManagementHint: string;
@@ -586,6 +593,7 @@ export interface RendererSettingsMessages {
 const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   codexEngine: codexEngineEnglish,
   credentialImports: credentialImportEnglish,
+  harnessAuth: harnessAuthEnglish,
   delegation: delegationEnglish,
   desktopExtensions: desktopExtensionsEnglish,
   locale: "en",
@@ -674,6 +682,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountOpenSite: "Open site",
   accountColumnCredits: "Quota",
   accountSearch: "Search accounts or Agents…",
+  accountLoading: "Loading accounts…",
   accountEmpty:
     "No current identities found. Sign in through Codex Desktop or your Harness's native client.",
   accountNoMatches: "No matching accounts.",
@@ -1015,6 +1024,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
 const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   codexEngine: codexEngineChinese,
   credentialImports: credentialImportChinese,
+  harnessAuth: harnessAuthChinese,
   delegation: delegationChinese,
   desktopExtensions: desktopExtensionsChinese,
   locale: "zh-CN",
@@ -1099,6 +1109,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountOpenSite: "前往站点",
   accountColumnCredits: "额度",
   accountSearch: "搜索账号或 Agent…",
+  accountLoading: "正在加载账号信息…",
   accountEmpty: "尚未识别到当前身份，请在 Codex Desktop 或对应 Harness 的原生客户端登录。",
   accountNoMatches: "没有匹配的账号。",
   accountNativeManagementHint:

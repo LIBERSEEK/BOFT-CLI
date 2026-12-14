@@ -102,9 +102,14 @@ function resetCreditErrorMessage(error: unknown, messages: RendererSettingsMessa
   return messages.accountResetCreditsErrorFailed;
 }
 
+export interface AccountsSettingsPageOptions {
+  readonly onCodexLiveAccountMutated?: () => void;
+}
+
 export function createAccountsSettingsPage(
   messages: RendererSettingsMessages,
   getClient: () => RendererCodexAccountClient | null,
+  _options?: AccountsSettingsPageOptions,
 ): RendererSettingsPageDefinition {
   return Object.freeze({
     id: "accounts",

@@ -1,27 +1,26 @@
 import type { IconNode } from "lucide";
+import codexhostBrandIconUrl from "../assets/codexhost-brand-icon.png";
 import createElement from "lucide/dist/esm/createElement.mjs";
 import ArrowUpDown from "lucide/dist/esm/icons/arrow-up-down.mjs";
 import Smartphone from "lucide/dist/esm/icons/smartphone.mjs";
 import Boxes from "lucide/dist/esm/icons/boxes.mjs";
 import CalendarClock from "lucide/dist/esm/icons/calendar-clock.mjs";
 import ChartColumn from "lucide/dist/esm/icons/chart-column.mjs";
+import CheckMark from "lucide/dist/esm/icons/check.mjs";
 import Check from "lucide/dist/esm/icons/circle-check.mjs";
 import CheckTick from "lucide/dist/esm/icons/check.mjs";
 import ChevronDown from "lucide/dist/esm/icons/chevron-down.mjs";
 import ChevronLeft from "lucide/dist/esm/icons/chevron-left.mjs";
 import ChevronRight from "lucide/dist/esm/icons/chevron-right.mjs";
 import ChevronUp from "lucide/dist/esm/icons/chevron-up.mjs";
-import ChevronsDown from "lucide/dist/esm/icons/chevrons-down.mjs";
-import ChevronsUp from "lucide/dist/esm/icons/chevrons-up.mjs";
 import CircleArrowUp from "lucide/dist/esm/icons/circle-arrow-up.mjs";
 import CircleOff from "lucide/dist/esm/icons/circle-off.mjs";
 import Copy from "lucide/dist/esm/icons/copy.mjs";
+import Download from "lucide/dist/esm/icons/download.mjs";
+import ExternalLink from "lucide/dist/esm/icons/external-link.mjs";
 import Eye from "lucide/dist/esm/icons/eye.mjs";
 import EyeOff from "lucide/dist/esm/icons/eye-off.mjs";
 import Ellipsis from "lucide/dist/esm/icons/ellipsis.mjs";
-import Download from "lucide/dist/esm/icons/download.mjs";
-import HardDriveDownload from "lucide/dist/esm/icons/hard-drive-download.mjs";
-import ExternalLink from "lucide/dist/esm/icons/external-link.mjs";
 import FileArchive from "lucide/dist/esm/icons/file-archive.mjs";
 import FolderInput from "lucide/dist/esm/icons/folder-input.mjs";
 import Globe from "lucide/dist/esm/icons/globe.mjs";
@@ -33,11 +32,11 @@ import LayoutGrid from "lucide/dist/esm/icons/layout-grid.mjs";
 import Link from "lucide/dist/esm/icons/link.mjs";
 import Network from "lucide/dist/esm/icons/network.mjs";
 import Palette from "lucide/dist/esm/icons/palette.mjs";
+import Pause from "lucide/dist/esm/icons/pause.mjs";
 import Pin from "lucide/dist/esm/icons/pin.mjs";
 import Play from "lucide/dist/esm/icons/play.mjs";
 import Plug from "lucide/dist/esm/icons/plug.mjs";
 import PlugZap from "lucide/dist/esm/icons/plug-zap.mjs";
-import Plus from "lucide/dist/esm/icons/plus.mjs";
 import Puzzle from "lucide/dist/esm/icons/puzzle.mjs";
 import RefreshCw from "lucide/dist/esm/icons/refresh-cw.mjs";
 import RotateCcw from "lucide/dist/esm/icons/rotate-ccw.mjs";
@@ -47,6 +46,7 @@ import ShieldCheck from "lucide/dist/esm/icons/shield-check.mjs";
 import SlidersHorizontal from "lucide/dist/esm/icons/sliders-horizontal.mjs";
 import Sparkles from "lucide/dist/esm/icons/sparkles.mjs";
 import Stethoscope from "lucide/dist/esm/icons/stethoscope.mjs";
+import Star from "lucide/dist/esm/icons/star.mjs";
 import TriangleAlert from "lucide/dist/esm/icons/triangle-alert.mjs";
 import Ticket from "lucide/dist/esm/icons/ticket.mjs";
 import Trash from "lucide/dist/esm/icons/trash-2.mjs";
@@ -54,12 +54,11 @@ import Terminal from "lucide/dist/esm/icons/terminal.mjs";
 import ScrollText from "lucide/dist/esm/icons/scroll-text.mjs";
 import Search from "lucide/dist/esm/icons/search.mjs";
 import CircleHelp from "lucide/dist/esm/icons/circle-question-mark.mjs";
-import Star from "lucide/dist/esm/icons/star.mjs";
-import Users from "lucide/dist/esm/icons/users.mjs";
-import X from "lucide/dist/esm/icons/x.mjs";
-import codexhostBrandIconUrl from "../assets/codexhost-brand-icon.png";
 import Upload from "lucide/dist/esm/icons/upload.mjs";
+import X from "lucide/dist/esm/icons/x.mjs";
+import Users from "lucide/dist/esm/icons/users.mjs";
 import Workflow from "lucide/dist/esm/icons/workflow.mjs";
+import Plus from "lucide/dist/esm/icons/plus.mjs";
 import Zap from "lucide/dist/esm/icons/zap.mjs";
 
 export const RENDERER_SETTINGS_ICON_NAMES = [
@@ -69,7 +68,6 @@ export const RENDERER_SETTINGS_ICON_NAMES = [
   "github",
   "language",
   "connections",
-  "plugins",
   "delegation",
   "extensions",
   "accounts",
@@ -84,44 +82,36 @@ export const RENDERER_SETTINGS_ICON_NAMES = [
   "about",
   "info",
   "external-link",
+  "refresh",
   "eye",
   "eye-off",
-  "refresh",
   "unavailable",
   "alert",
   "arrow-up",
   "arrow-up-down",
   "check",
-  "tick",
   "check-mark",
-  "category-appearance",
-  "category-interface",
-  "category-workflow",
-  "category-analytics",
-  "category-integrations",
-  "category-tools",
   "diagnose",
   "copy",
-  "ellipsis",
   "download",
-  "hard-drive-download",
   "chevron-left",
   "chevron-right",
   "chevron-down",
   "chevron-up",
-  "chevrons-down",
-  "chevrons-up",
   "grip-vertical",
   "pin",
   "pin-filled",
   "undo",
   "ticket",
+  "tick",
   "trash",
   "terminal",
   "search",
   "help",
+  "ellipsis",
   "dashboard",
   "logs",
+  "pause",
   "play",
   "shield-check",
   "upload",
@@ -136,6 +126,12 @@ export const RENDERER_SETTINGS_ICON_NAMES = [
   "puzzle",
   "sliders",
   "sparkles",
+  "category-appearance",
+  "category-interface",
+  "category-workflow",
+  "category-analytics",
+  "category-integrations",
+  "category-tools",
 ] as const;
 
 export type RendererSettingsIconName = (typeof RENDERER_SETTINGS_ICON_NAMES)[number];
@@ -156,7 +152,6 @@ const iconNodes = {
   ],
   language: Languages,
   connections: PlugZap,
-  plugins: Puzzle,
   delegation: Workflow,
   extensions: Puzzle,
   accounts: Users,
@@ -171,9 +166,9 @@ const iconNodes = {
   about: Info,
   info: Info,
   "external-link": ExternalLink,
+  refresh: RefreshCw,
   eye: Eye,
   "eye-off": EyeOff,
-  refresh: RefreshCw,
   unavailable: CircleOff,
   alert: TriangleAlert,
   "arrow-up": [
@@ -182,8 +177,15 @@ const iconNodes = {
   ],
   "arrow-up-down": ArrowUpDown,
   check: Check,
-  tick: CheckTick,
-  "check-mark": CheckTick,
+  "check-mark": CheckMark,
+  diagnose: Stethoscope,
+  copy: Copy,
+  download: Download,
+  "chevron-left": ChevronLeft,
+  "chevron-right": ChevronRight,
+  "chevron-down": ChevronDown,
+  "chevron-up": ChevronUp,
+  "grip-vertical": GripVertical,
   pin: Pin,
   "pin-filled": [
     ["path", { d: "M12 17v5" }],
@@ -195,11 +197,39 @@ const iconNodes = {
       },
     ],
   ],
+  undo: RotateCcw,
+  ticket: Ticket,
+  tick: CheckTick,
+  trash: Trash,
+  terminal: Terminal,
+  search: Search,
+  help: CircleHelp,
+  ellipsis: Ellipsis,
+  dashboard: LayoutDashboard,
+  logs: ScrollText,
+  pause: Pause,
+  play: Play,
+  "shield-check": ShieldCheck,
+  sliders: SlidersHorizontal,
+  upload: Upload,
+  "file-archive": FileArchive,
+  link: Link,
+  globe: Globe,
+  palette: Palette,
+  "layout-grid": LayoutGrid,
+  zap: Zap,
+  "chart-column": ChartColumn,
+  plug: Plug,
+  puzzle: Puzzle,
+  sparkles: Sparkles,
   "category-appearance": [
     ["path", { d: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" }],
     ["path", { d: "M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" }],
   ],
-  "category-interface": [["rect", { x: "3.5", y: "4.5", width: "17", height: "15", rx: "3" }]],
+  "category-interface": [
+    ["rect", { x: "3.5", y: "4.5", width: "17", height: "15", rx: "3" }],
+    ["line", { x1: "9.5", y1: "4.5", x2: "9.5", y2: "19.5" }],
+  ],
   "category-workflow": [
     ["circle", { cx: "6.5", cy: "7", r: "2.5" }],
     ["circle", { cx: "17.5", cy: "7", r: "2.5" }],
@@ -223,40 +253,6 @@ const iconNodes = {
     ["path", { d: "M12 12v8.5" }],
     ["path", { d: "M12 12L4.5 7.75" }],
   ],
-  diagnose: Stethoscope,
-  copy: Copy,
-  ellipsis: Ellipsis,
-  download: Download,
-  "hard-drive-download": HardDriveDownload,
-  "chevron-left": ChevronLeft,
-  "chevron-right": ChevronRight,
-  "chevron-down": ChevronDown,
-  "chevron-up": ChevronUp,
-  "chevrons-down": ChevronsDown,
-  "chevrons-up": ChevronsUp,
-  "grip-vertical": GripVertical,
-  undo: RotateCcw,
-  ticket: Ticket,
-  trash: Trash,
-  terminal: Terminal,
-  search: Search,
-  help: CircleHelp,
-  dashboard: LayoutDashboard,
-  logs: ScrollText,
-  play: Play,
-  "shield-check": ShieldCheck,
-  sliders: SlidersHorizontal,
-  upload: Upload,
-  "file-archive": FileArchive,
-  link: Link,
-  globe: Globe,
-  palette: Palette,
-  "layout-grid": LayoutGrid,
-  zap: Zap,
-  "chart-column": ChartColumn,
-  plug: Plug,
-  puzzle: Puzzle,
-  sparkles: Sparkles,
 } satisfies Record<RendererSettingsIconName, IconNode>;
 
 export function isRendererSettingsIconName(value: string): value is RendererSettingsIconName {
