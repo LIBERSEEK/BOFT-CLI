@@ -119,9 +119,9 @@ test.each([
     available: false,
   },
   {
-    name: "upstream repository link",
+    name: "unrelated repository link",
     overrides: {
-      html_url: `https://github.com/BytePioneer-AI/codex-host/releases/tag/v${version}`,
+      html_url: `https://github.com/example/other/releases/tag/v${version}`,
     },
     status: 200,
     available: false,
