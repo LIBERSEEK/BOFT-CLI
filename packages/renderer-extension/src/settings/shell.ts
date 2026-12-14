@@ -34,8 +34,13 @@ import { RELEASE_ANNOUNCEMENT_DIALOG_ATTRIBUTE } from "./release-announcement-di
 
 export const SETTINGS_SHELL_ATTRIBUTE = "data-codexhost-settings-shell";
 export const RENDERER_SETTINGS_COLOR_SCHEME = "inherit";
-const NESTED_OVERLAY_SELECTOR =
-  'dialog[open], [role="dialog"][aria-modal="true"], [role="menu"], [data-menu-popup]';
+const NESTED_OVERLAY_SELECTOR = [
+  "dialog[open]",
+  '[role="dialog"][aria-modal="true"]',
+  '[role="menu"]',
+  "[data-menu-popup]",
+  ".console-usage-combo__popup:not([hidden])",
+].join(", ");
 
 function hasNestedShadowOverlay(container: ParentNode): boolean {
   for (const element of container.querySelectorAll("*")) {
@@ -124,13 +129,14 @@ export function mountRendererSettingsShell(
   // Tailwind declares the cascade layer order, so it must precede the unlayered settings CSS.
   style.textContent = `${tailwindCss}\n${settingsCss}\n${accountsCss}\n${delegationCss}\n${consoleComponentsCss}\n${usageCss}\n${coloredBrandCss}`;
 
-  // A page beside the native navigation rail, not a modal: the rail stays
-  // usable and native navigation replaces the page.
-  const surface = ownerDocument.createElement("section");
+  const surface = ownerDocument.createElement("div");
   surface.className = "codexhost-settings-page";
   surface.hidden = true;
-  const frame = ownerDocument.createElement("div");
+  const frame = ownerDocument.createElement("section");
   frame.className = "settings-frame";
+  frame.setAttribute("role", "dialog");
+  frame.setAttribute("aria-modal", "true");
+  frame.tabIndex = -1;
 
   const header = ownerDocument.createElement("header");
   header.className = "settings-header";
@@ -144,11 +150,15 @@ export function mountRendererSettingsShell(
   const brandName = ownerDocument.createElement("span");
   brandName.className = "settings-brand__name";
   brandName.textContent = "BOFT CLI";
+  const brandSeparator = ownerDocument.createElement("span");
+  brandSeparator.className = "settings-brand__separator";
+  brandSeparator.setAttribute("aria-hidden", "true");
+  brandSeparator.textContent = "·";
   const brandTitle = ownerDocument.createElement("span");
   brandTitle.className = "settings-brand__title";
   brandTitle.id = "codexhost-settings-page-title";
   brandTitle.textContent = messages.title;
-  brandCopy.append(brandName, brandTitle);
+  brandCopy.append(brandName, brandSeparator, brandTitle);
   brand.append(brandMark, brandCopy);
 
   const headerActions = ownerDocument.createElement("div");
@@ -178,11 +188,12 @@ export function mountRendererSettingsShell(
   sidebar.append(navigation);
   layout.append(sidebar, page);
   frame.append(header, layout);
+  frame.setAttribute("aria-labelledby", brandCopy.id);
   surface.append(frame);
-  surface.setAttribute("aria-labelledby", brandTitle.id);
   shadow.append(style, surface);
   ownerDocument.body.append(root);
 
+  const ownerWindow = ownerDocument.defaultView;
   const navigationState = new RendererSettingsNavigationState(resolvedRegistry);
   const navigationButtons = new Map<string, HTMLButtonElement>();
   const dynamicPagesById = new Map<string, RendererSettingsDynamicPageEntry>();
@@ -193,9 +204,11 @@ export function mountRendererSettingsShell(
   let activeCleanup: (() => void) | null = null;
   let activeOverlayDetector: (() => boolean) | null = null;
   let opener: HTMLElement | null = null;
-  let railPage: RendererSettingsRailPage | null = null;
+  let sawPointerDown = false;
+  let suppressBackdropClick = false;
   let lifecycleGeneration = 0;
   let disposed = false;
+  let railPage: RendererSettingsRailPage | null = null;
 
   const resolvePage = (pageId: string): RendererSettingsPageDefinition | undefined =>
     resolvedRegistry.getPage(pageId) ?? dynamicPagesById.get(pageId)?.definition;
@@ -392,7 +405,38 @@ export function mountRendererSettingsShell(
 
   const supported = true;
   const focusActiveNavigation = (): void => {
-    navigationButtons.get(activePageId)?.focus({ preventScroll: true, focusVisible: false });
+    const button = navigationButtons.get(activePageId);
+    if (button) {
+      button.focus({ preventScroll: true, focusVisible: false });
+      return;
+    }
+    frame.focus({ preventScroll: true });
+  };
+  const hasOpenNestedOverlay = (): boolean => {
+    let pageOverlayOpen = false;
+    try {
+      pageOverlayOpen = Boolean(activeOverlayDetector?.());
+    } catch {
+      pageOverlayOpen = false;
+    }
+    return Boolean(
+      pageOverlayOpen ||
+      shadow.querySelector("dialog[open]") ||
+      pageContent.querySelector(NESTED_OVERLAY_SELECTOR) ||
+      ownerDocument.querySelector(`[${RELEASE_ANNOUNCEMENT_DIALOG_ATTRIBUTE}], dialog[open]`) ||
+      hasNestedShadowOverlay(pageContent),
+    );
+  };
+  const isBackdropTarget = (event: Event): boolean => {
+    const pathTarget = typeof event.composedPath === "function" ? event.composedPath()[0] : null;
+    return (pathTarget ?? event.target) === surface;
+  };
+  const detachModalListeners = (): void => {
+    ownerDocument.removeEventListener("keydown", onKeyDown, true);
+    ownerDocument.removeEventListener("pointerdown", onDocumentPointerDown, true);
+    ownerDocument.removeEventListener("mousedown", onDocumentMouseDown, true);
+    ownerWindow?.removeEventListener("popstate", onWindowNavigate);
+    ownerWindow?.removeEventListener("hashchange", onWindowNavigate);
   };
   const finishClose = (focusOpener: boolean): void => {
     disposeActivePage();
@@ -426,35 +470,44 @@ export function mountRendererSettingsShell(
   const hide = (restoreFocus: boolean): void => {
     if (disposed || surface.hidden) return;
     surface.hidden = true;
-    railPage?.dispose();
-    railPage = null;
-    ownerDocument.removeEventListener("keydown", onKeyDown, true);
+    sawPointerDown = false;
+    suppressBackdropClick = false;
+    detachModalListeners();
     finishClose(restoreFocus);
     onOpenChange?.(false);
   };
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
-    // A page-owned modal/menu (including React overlays inside nested ShadowRoots) closes first.
-    let pageOverlayOpen = false;
-    try {
-      pageOverlayOpen = Boolean(activeOverlayDetector?.());
-    } catch {
-      pageOverlayOpen = false;
-    }
-    if (
-      pageOverlayOpen ||
-      shadow.querySelector("dialog[open]") ||
-      ownerDocument.querySelector(`[${RELEASE_ANNOUNCEMENT_DIALOG_ATTRIBUTE}]`) ||
-      hasNestedShadowOverlay(pageContent)
-    ) {
+  const onWindowNavigate = (): void => {
+    hide(false);
+  };
+  const onDocumentPointerDown = (event: Event): void => {
+    sawPointerDown = true;
+    suppressBackdropClick = !isBackdropTarget(event) || hasOpenNestedOverlay();
+  };
+  const onDocumentMouseDown = (event: MouseEvent): void => {
+    if (sawPointerDown) {
+      sawPointerDown = false;
       return;
     }
+    suppressBackdropClick = !isBackdropTarget(event) || hasOpenNestedOverlay();
+  };
+  const onSurfaceClick = (event: MouseEvent): void => {
+    const suppressed = suppressBackdropClick;
+    sawPointerDown = false;
+    suppressBackdropClick = false;
+    if (suppressed || event.target !== surface || hasOpenNestedOverlay()) return;
+    hide(true);
+  };
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    // A page-owned modal/menu (including React overlays inside nested ShadowRoots) closes first.
+    if (hasOpenNestedOverlay()) return;
     event.preventDefault();
     hide(true);
   };
   const onCloseClick = (): void => api.close();
   navigation.addEventListener("click", onNavigationClick);
   closeButton.addEventListener("click", onCloseClick);
+  surface.addEventListener("click", onSurfaceClick);
 
   const api: RendererSettingsShell = {
     root,
@@ -473,9 +526,18 @@ export function mountRendererSettingsShell(
       if (!resolvePage(pageId)) return false;
       lifecycleGeneration += 1;
       applyRendererSettingsTheme(root, ownerDocument);
-      opener = nextOpener?.isConnected ? nextOpener : null;
-      activatePage(pageId);
-      if (surface.hidden) {
+      const wasHidden = surface.hidden;
+      if (wasHidden) {
+        const activeElement =
+          ownerDocument.activeElement instanceof HTMLElement ? ownerDocument.activeElement : null;
+        opener = nextOpener?.isConnected
+          ? nextOpener
+          : activeElement && !root.contains(activeElement)
+            ? activeElement
+            : null;
+        sawPointerDown = false;
+        suppressBackdropClick = false;
+        activatePage(pageId);
         railPage = attachRendererSettingsRailPage({
           ownerDocument,
           surface,
@@ -483,7 +545,14 @@ export function mountRendererSettingsShell(
         });
         surface.hidden = false;
         ownerDocument.addEventListener("keydown", onKeyDown, true);
+        ownerDocument.addEventListener("pointerdown", onDocumentPointerDown, true);
+        ownerDocument.addEventListener("mousedown", onDocumentMouseDown, true);
+        ownerWindow?.addEventListener("popstate", onWindowNavigate);
+        ownerWindow?.addEventListener("hashchange", onWindowNavigate);
         onOpenChange?.(true);
+      } else if (nextOpener?.isConnected) {
+        opener = nextOpener;
+        activatePage(pageId);
       }
       queueMicrotask(focusActiveNavigation);
       return true;
@@ -496,12 +565,13 @@ export function mountRendererSettingsShell(
       if (disposed) return;
       disposed = true;
       opener = null;
+      sawPointerDown = false;
+      suppressBackdropClick = false;
       unsubscribePluginPages?.();
       navigation.removeEventListener("click", onNavigationClick);
       closeButton.removeEventListener("click", onCloseClick);
-      ownerDocument.removeEventListener("keydown", onKeyDown, true);
-      railPage?.dispose();
-      railPage = null;
+      surface.removeEventListener("click", onSurfaceClick);
+      detachModalListeners();
       disposeActivePage();
       root.remove();
     },

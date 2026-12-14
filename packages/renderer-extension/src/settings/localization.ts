@@ -1,8 +1,17 @@
 import {
+  IDLE_RELEASE_TIMEOUT_MINUTES_MAX,
+  IDLE_RELEASE_TIMEOUT_MINUTES_MIN,
+} from "@codexhost/shared-contracts";
+import {
   credentialImportEnglish,
   credentialImportChinese,
   type CredentialImportMessages,
 } from "./credential-import-messages.js";
+import {
+  harnessAuthEnglish,
+  harnessAuthChinese,
+  type HarnessAuthMessages,
+} from "./harness-auth-messages.js";
 import {
   delegationEnglish,
   delegationChinese,
@@ -230,6 +239,7 @@ const codexEngineChinese: CodexEngineMessages = Object.freeze({
 export interface RendererSettingsMessages {
   readonly codexEngine: CodexEngineMessages;
   readonly credentialImports: CredentialImportMessages;
+  readonly harnessAuth: HarnessAuthMessages;
   readonly delegation: DelegationMessages;
   readonly desktopExtensions: DesktopExtensionsMessages;
   readonly locale: RendererSettingsLocale;
@@ -303,6 +313,7 @@ export interface RendererSettingsMessages {
   readonly accountOpenSite: string;
   readonly accountColumnCredits: string;
   readonly accountSearch: string;
+  readonly accountLoading: string;
   readonly accountEmpty: string;
   readonly accountNoMatches: string;
   readonly accountNativeManagementHint: string;
@@ -329,6 +340,7 @@ export interface RendererSettingsMessages {
   readonly accountCreditsResetIn: string;
   readonly accountCreditsResetPending: string;
   readonly accountCreditsResetPendingHint: string;
+  readonly accountCreditsPeriodDaily: string;
   readonly accountCreditsPeriodWeekly: string;
   readonly accountCreditsPeriodMonthly: string;
   readonly accountCreditsPeriodFiveHour: string;
@@ -339,6 +351,28 @@ export interface RendererSettingsMessages {
   readonly accountResetCreditsDetails: string;
   readonly accountResetCreditsCardExpiry: string;
   readonly connectionDesktopIntegration: string;
+  readonly accountResetCreditsUse: string;
+  readonly accountResetCreditsDialogTitle: string;
+  readonly accountResetCreditsDialogWarning: string;
+  readonly accountResetCreditsDialogAccount: string;
+  readonly accountResetCreditsDialogAvailable: string;
+  readonly accountResetCreditsDialogCancel: string;
+  readonly accountResetCreditsDialogConfirm: string;
+  readonly accountResetCreditsDialogSubmitting: string;
+  readonly accountResetCreditsDialogClose: string;
+  readonly accountResetCreditsOutcomeReset: string;
+  readonly accountResetCreditsOutcomeNothingToReset: string;
+  readonly accountResetCreditsOutcomeNoCredit: string;
+  readonly accountResetCreditsOutcomeAlreadyRedeemed: string;
+  readonly accountResetCreditsErrorAuthExpired: string;
+  readonly accountResetCreditsErrorForbidden: string;
+  readonly accountResetCreditsErrorRateLimited: string;
+  readonly accountResetCreditsErrorTimeout: string;
+  readonly accountResetCreditsErrorConcurrent: string;
+  readonly accountResetCreditsErrorCredentialsUnavailable: string;
+  readonly accountResetCreditsErrorAccountMismatch: string;
+  readonly accountResetCreditsErrorUnsupported: string;
+  readonly accountResetCreditsErrorFailed: string;
   readonly connectionAdapter: string;
   readonly connectionHosts: string;
   readonly connectionLocalHost: string;
@@ -366,6 +400,11 @@ export interface RendererSettingsMessages {
   readonly connectionStatusInstalling: string;
   readonly connectionStatusUpdating: string;
   readonly connectionStatusUnsupported: string;
+  readonly connectionStatusDisabled: string;
+  readonly connectionEnablementLabel: string;
+  readonly connectionEnablementRestart: string;
+  readonly connectionEnablementError: string;
+  readonly connectionEnablementReadOnly: string;
   readonly connectionComponent: string;
   readonly connectionStatus: string;
   readonly connectionHostsScrollLeft: string;
@@ -458,6 +497,11 @@ export interface RendererSettingsMessages {
   readonly updateAvailable: string;
   readonly updateReadyTooltip: string;
   readonly updateReadyDetail: string;
+  readonly updateFallbackBannerLabel: string;
+  readonly updateFallbackTitle: string;
+  readonly updateFallbackVersionAvailable: string;
+  readonly updateFallbackOpenUpdates: string;
+  readonly updateFallbackDismiss: string;
   readonly updateBackgroundDownloading: string;
   readonly updateBackgroundFailedTitle: string;
   readonly updateBackgroundFailedHint: string;
@@ -507,6 +551,12 @@ export interface RendererSettingsMessages {
   readonly githubStar: string;
   readonly githubStarred: string;
   readonly githubStarring: string;
+  readonly githubStarWithGhTooltip: string;
+  readonly githubStarInBrowserTooltip: string;
+  readonly githubStarCardLabel: string;
+  readonly githubStarCardBody: string;
+  readonly githubStarCardThanks: string;
+  readonly githubStarCardClose: string;
   readonly macosSigningTitle: string;
   readonly macosSigningDescription: string;
   readonly macosSigningStatusEnabled: string;
@@ -543,6 +593,7 @@ export interface RendererSettingsMessages {
 const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   codexEngine: codexEngineEnglish,
   credentialImports: credentialImportEnglish,
+  harnessAuth: harnessAuthEnglish,
   delegation: delegationEnglish,
   desktopExtensions: desktopExtensionsEnglish,
   locale: "en",
@@ -603,11 +654,12 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   idleReleaseHelp: Object.freeze([
     "After an Agent finishes replying, its background process may continue running and using memory. Keeping more sessions open may increase resource usage.",
     "When enabled, codexhost periodically checks sessions and closes background instances once the idle timeout is reached and no tasks or interactions are pending, reducing resource usage. Chat history is not deleted. Opening the session again or sending a message restarts the process.",
+    "Even when automatic timeout release is turned off, codexhost still enforces a per-Harness idle session limit, reclaims abandoned prewarm drafts, and retries failed releases to prevent excessive background memory growth.",
   ]),
   idleReleaseTimeout: "Idle timeout",
-  idleReleaseTimeoutDescription: "5–1440 minutes.",
+  idleReleaseTimeoutDescription: `${IDLE_RELEASE_TIMEOUT_MINUTES_MIN}–${IDLE_RELEASE_TIMEOUT_MINUTES_MAX} minutes.`,
   idleReleaseMinutes: "min",
-  idleReleaseInvalid: "Enter a whole number from 5 to 1440.",
+  idleReleaseInvalid: `Enter a whole number from ${IDLE_RELEASE_TIMEOUT_MINUTES_MIN} to ${IDLE_RELEASE_TIMEOUT_MINUTES_MAX}.`,
   idleReleasePending: "Syncing…",
   idleReleaseUnavailable: "Not supported by this Host",
   idleReleaseFailed: "Sync failed, try again",
@@ -630,6 +682,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountOpenSite: "Open site",
   accountColumnCredits: "Quota",
   accountSearch: "Search accounts or Agents…",
+  accountLoading: "Loading accounts…",
   accountEmpty:
     "No current identities found. Sign in through Codex Desktop or your Harness's native client.",
   accountNoMatches: "No matching accounts.",
@@ -658,6 +711,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountCreditsResetIn: "Quota resets in {time}",
   accountCreditsResetPending: "Awaiting refresh",
   accountCreditsResetPendingHint: "The reset time has passed; refresh to check the actual quota.",
+  accountCreditsPeriodDaily: "Daily limit",
   accountCreditsPeriodWeekly: "Weekly limit",
   accountCreditsPeriodMonthly: "Monthly limit",
   accountCreditsPeriodFiveHour: "5-hour",
@@ -668,6 +722,30 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountResetCreditsDetails: "Reset card details",
   accountResetCreditsCardExpiry: "Card {index} · expires {time}",
   connectionDesktopIntegration: "Desktop integration",
+  accountResetCreditsUse: "Use reset card",
+  accountResetCreditsDialogTitle: "Use reset card",
+  accountResetCreditsDialogWarning:
+    "Uses 1 reset card to reset your current Codex quota. This cannot be undone.",
+  accountResetCreditsDialogAccount: "Account",
+  accountResetCreditsDialogAvailable: "Available",
+  accountResetCreditsDialogCancel: "Cancel",
+  accountResetCreditsDialogConfirm: "Confirm use",
+  accountResetCreditsDialogSubmitting: "Redeeming…",
+  accountResetCreditsDialogClose: "Close",
+  accountResetCreditsOutcomeReset: "Reset card used. Quota has been reset.",
+  accountResetCreditsOutcomeNothingToReset: "Quota does not need a reset. No card was used.",
+  accountResetCreditsOutcomeNoCredit: "No reset cards available.",
+  accountResetCreditsOutcomeAlreadyRedeemed: "This reset was already redeemed.",
+  accountResetCreditsErrorAuthExpired: "Codex sign-in expired. Sign in again and retry.",
+  accountResetCreditsErrorForbidden: "This account is not permitted to use reset cards.",
+  accountResetCreditsErrorRateLimited: "Too many requests. Try again shortly.",
+  accountResetCreditsErrorTimeout: "Request timed out. Refresh quota before retrying.",
+  accountResetCreditsErrorConcurrent: "A reset request is already in progress.",
+  accountResetCreditsErrorCredentialsUnavailable:
+    "Update Codex CLI or use ChatGPT file sign-in to redeem reset cards.",
+  accountResetCreditsErrorAccountMismatch: "Codex account changed. Refresh and retry.",
+  accountResetCreditsErrorUnsupported: "This Host version does not support redeeming reset cards.",
+  accountResetCreditsErrorFailed: "Failed to use reset card. Try again later.",
   connectionAdapter: "Renderer adapter",
   connectionHosts: "Hosts",
   connectionLocalHost: "Local",
@@ -697,6 +775,11 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   connectionStatusInstalling: "Installing",
   connectionStatusUpdating: "Updating",
   connectionStatusUnsupported: "Unsupported",
+  connectionStatusDisabled: "Disabled",
+  connectionEnablementLabel: "Enable {name}",
+  connectionEnablementRestart: "Restart the Host to release the loaded Harness.",
+  connectionEnablementError: "Could not save Harness enablement.",
+  connectionEnablementReadOnly: "Harness enablement is read-only on this Host.",
   connectionComponent: "Component",
   connectionStatus: "Status",
   connectionHostsScrollLeft: "Show previous Hosts",
@@ -724,7 +807,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   connectionOfficialWebsite: "Visit official website",
   connectionOpenHarnessWeb: "Open DeepSeek Harness Web",
   connectionDeepSeekTestedVersions:
-    "Supported DSH versions: 0.1.7-rc.1, 0.1.7-rc.2, 0.2.0-rc.1, 0.2.0-rc.2, 0.2.1-rc.1, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.4, 0.2.1-rc.5, 0.2.2-rc.1 and 0.2.2-rc.2. Versions newer than 0.2.2-rc.2 can be tried, but compatibility may be limited; versions older than 0.1.7-rc.1 must be upgraded first.",
+    "Supported DSH versions: 0.1.7-rc.1, 0.1.7-rc.2, 0.2.0-rc.1, 0.2.0-rc.2, 0.2.1-rc.1, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.4, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.2, 0.2.2-rc.3, 0.2.2-rc.4, 0.2.2-rc.5 and 0.3.0-rc.1. Versions newer than 0.3.0-rc.1 can be tried, but compatibility may be limited; versions older than 0.1.7-rc.1 must be upgraded first.",
   connectionInstall: "Install",
   connectionLongContextLabel: "1M",
   connectionLongContextOn:
@@ -807,6 +890,11 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateAvailable: "A new version is available.",
   updateReadyTooltip: "Restart to update to v{version}",
   updateReadyDetail: "v{version} is downloaded and verified. Restart to apply.",
+  updateFallbackBannerLabel: "CodexHost update available",
+  updateFallbackTitle: "CodexHost update available",
+  updateFallbackVersionAvailable: "CodexHost v{version} is available",
+  updateFallbackOpenUpdates: "Update",
+  updateFallbackDismiss: "Dismiss update notice",
   updateBackgroundDownloading: "Downloading v{version} in the background...",
   updateBackgroundFailedTitle: "New version v{version} found, but background download failed.",
   updateBackgroundFailedHint:
@@ -880,6 +968,13 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   githubStar: "Star",
   githubStarred: "Starred",
   githubStarring: "Starring…",
+  githubStarWithGhTooltip:
+    "Stars BytePioneer-AI/codex-host via your local GitHub CLI, without opening a browser",
+  githubStarInBrowserTooltip: "Opens BytePioneer-AI/codex-host on GitHub in your browser",
+  githubStarCardLabel: "Support CodexHost on GitHub",
+  githubStarCardBody: "Enjoying CodexHost? A GitHub star helps more developers find it.",
+  githubStarCardThanks: "Thanks for starring CodexHost!",
+  githubStarCardClose: "Dismiss",
   macosSigningTitle: "Keep macOS permissions after updates",
   macosSigningDescription:
     "Avoid re-granting notification or microphone permissions on updates (verified once on this Mac).",
@@ -929,6 +1024,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
 const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   codexEngine: codexEngineChinese,
   credentialImports: credentialImportChinese,
+  harnessAuth: harnessAuthChinese,
   delegation: delegationChinese,
   desktopExtensions: desktopExtensionsChinese,
   locale: "zh-CN",
@@ -987,11 +1083,12 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   idleReleaseHelp: Object.freeze([
     "Agent 回复结束后，后台进程可能仍在运行并占用内存。打开的会话越多，资源占用可能越大。",
     "开启后，codexhost 会定期检查，在会话空闲达到设定时间、且没有任务或待处理交互时，自动关闭后台实例，减少资源占用。聊天记录不会删除，再次打开或发送消息时会重新启动该进程。",
+    "关闭自动释放后，仍会保留单个 Harness 的空闲会话数量上限、废弃预热草稿回收以及关闭失败重试，避免后台进程过多占用内存。",
   ]),
   idleReleaseTimeout: "空闲超时",
-  idleReleaseTimeoutDescription: "5～1440 分钟。",
+  idleReleaseTimeoutDescription: `${IDLE_RELEASE_TIMEOUT_MINUTES_MIN}～${IDLE_RELEASE_TIMEOUT_MINUTES_MAX} 分钟。`,
   idleReleaseMinutes: "分钟",
-  idleReleaseInvalid: "请输入 5～1440 之间的整数。",
+  idleReleaseInvalid: `请输入 ${IDLE_RELEASE_TIMEOUT_MINUTES_MIN}～${IDLE_RELEASE_TIMEOUT_MINUTES_MAX} 之间的整数。`,
   idleReleasePending: "同步中…",
   idleReleaseUnavailable: "当前 Host 不支持",
   idleReleaseFailed: "同步失败，请重试",
@@ -1012,6 +1109,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountOpenSite: "前往站点",
   accountColumnCredits: "额度",
   accountSearch: "搜索账号或 Agent…",
+  accountLoading: "正在加载账号信息…",
   accountEmpty: "尚未识别到当前身份，请在 Codex Desktop 或对应 Harness 的原生客户端登录。",
   accountNoMatches: "没有匹配的账号。",
   accountNativeManagementHint:
@@ -1039,6 +1137,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountCreditsResetIn: "距重置还有 {time}",
   accountCreditsResetPending: "待刷新",
   accountCreditsResetPendingHint: "重置时间已到，请刷新以确认实际额度。",
+  accountCreditsPeriodDaily: "日额度",
   accountCreditsPeriodWeekly: "周额度",
   accountCreditsPeriodMonthly: "月额度",
   accountCreditsPeriodFiveHour: "5 小时",
@@ -1049,6 +1148,29 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountResetCreditsDetails: "重置卡详情",
   accountResetCreditsCardExpiry: "第 {index} 张 · {time}到期",
   connectionDesktopIntegration: "桌面集成",
+  accountResetCreditsUse: "使用重置卡",
+  accountResetCreditsDialogTitle: "使用重置卡",
+  accountResetCreditsDialogWarning: "将消耗 1 张重置卡重置当前 Codex 额度，操作不可撤销。",
+  accountResetCreditsDialogAccount: "账号",
+  accountResetCreditsDialogAvailable: "可用张数",
+  accountResetCreditsDialogCancel: "取消",
+  accountResetCreditsDialogConfirm: "确认使用",
+  accountResetCreditsDialogSubmitting: "使用中…",
+  accountResetCreditsDialogClose: "关闭",
+  accountResetCreditsOutcomeReset: "已使用 1 张重置卡，额度已重置。",
+  accountResetCreditsOutcomeNothingToReset: "当前额度无需重置，未消耗重置卡。",
+  accountResetCreditsOutcomeNoCredit: "当前没有可用的重置卡。",
+  accountResetCreditsOutcomeAlreadyRedeemed: "该次重置已处理，未重复扣卡。",
+  accountResetCreditsErrorAuthExpired: "Codex 登录已过期，请重新登录 Codex 后重试。",
+  accountResetCreditsErrorForbidden: "当前账号无权限使用重置卡。",
+  accountResetCreditsErrorRateLimited: "请求过于频繁，请稍后再试。",
+  accountResetCreditsErrorTimeout: "请求超时，请刷新额度确认后再试。",
+  accountResetCreditsErrorConcurrent: "重置操作正在处理中，请稍候。",
+  accountResetCreditsErrorCredentialsUnavailable:
+    "请升级 Codex CLI 或使用 ChatGPT 文件登录以支持使用重置卡。",
+  accountResetCreditsErrorAccountMismatch: "当前 Codex 账号已变更，请刷新后重试。",
+  accountResetCreditsErrorUnsupported: "当前 Host 版本不支持使用重置卡。",
+  accountResetCreditsErrorFailed: "使用重置卡失败，请稍后重试。",
   connectionAdapter: "Renderer 适配器",
   connectionHosts: "Host 列表",
   connectionLocalHost: "本地",
@@ -1077,6 +1199,11 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   connectionStatusInstalling: "安装中",
   connectionStatusUpdating: "更新中",
   connectionStatusUnsupported: "不支持",
+  connectionStatusDisabled: "已禁用",
+  connectionEnablementLabel: "启用 {name}",
+  connectionEnablementRestart: "重启主机后释放已加载的 Harness。",
+  connectionEnablementError: "无法保存 Harness 启用设置。",
+  connectionEnablementReadOnly: "此主机的 Harness 启用设置为只读。",
   connectionComponent: "组件",
   connectionStatus: "状态",
   connectionHostsScrollLeft: "查看前面的 Host",
@@ -1100,7 +1227,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   connectionOfficialWebsite: "访问官网",
   connectionOpenHarnessWeb: "打开 DeepSeek Harness Web",
   connectionDeepSeekTestedVersions:
-    "支持 DSH 版本：0.1.7-rc.1、0.1.7-rc.2、0.2.0-rc.1、0.2.0-rc.2、0.2.1-rc.1、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.4、0.2.1-rc.5、0.2.2-rc.1 和 0.2.2-rc.2。高于 0.2.2-rc.2 的版本可以尝试连接，但适配度可能有限；低于 0.1.7-rc.1 的版本需要先升级。",
+    "支持 DSH 版本：0.1.7-rc.1、0.1.7-rc.2、0.2.0-rc.1、0.2.0-rc.2、0.2.1-rc.1、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.4、0.2.1-rc.5、0.2.2-rc.1、0.2.2-rc.2、0.2.2-rc.3、0.2.2-rc.4、0.2.2-rc.5 和 0.3.0-rc.1。高于 0.3.0-rc.1 的版本可以尝试连接，但适配度可能有限；低于 0.1.7-rc.1 的版本需要先升级。",
   connectionInstall: "安装",
   connectionLongContextLabel: "1M",
   connectionLongContextOn:
@@ -1178,6 +1305,11 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateAvailable: "有新版本可用。",
   updateReadyTooltip: "重启以更新到 v{version}",
   updateReadyDetail: "v{version} 已在后台下载并校验完成，点击重启即可应用更新。",
+  updateFallbackBannerLabel: "CodexHost 更新提示",
+  updateFallbackTitle: "CodexHost 有新版本",
+  updateFallbackVersionAvailable: "有新版本 v{version}",
+  updateFallbackOpenUpdates: "查看更新",
+  updateFallbackDismiss: "关闭更新提示",
   updateBackgroundDownloading: "正在后台下载 v{version}...",
   updateBackgroundFailedTitle: "已发现新版本 v{version}，后台自动下载失败",
   updateBackgroundFailedHint:
@@ -1244,6 +1376,12 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   githubStar: "Star",
   githubStarred: "已 Star",
   githubStarring: "正在 Star…",
+  githubStarWithGhTooltip: "通过本机 GitHub CLI 直接点 Star，不打开浏览器",
+  githubStarInBrowserTooltip: "在浏览器中打开 GitHub 上的 BytePioneer-AI/codex-host",
+  githubStarCardLabel: "在 GitHub 支持 CodexHost",
+  githubStarCardBody: "CodexHost 用着顺手吗？点个 Star 支持一下开源吧。",
+  githubStarCardThanks: "感谢你的 Star 支持！",
+  githubStarCardClose: "关闭",
   macosSigningTitle: "更新后保留系统权限",
   macosSigningDescription: "避免每次更新后重新授予通知、麦克风等权限（仅需本机验证一次）。",
   macosSigningStatusEnabled: "已开启",

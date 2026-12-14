@@ -72,6 +72,8 @@
 
 ## 快速使用
 
+macOS 和 Windows 上，通过 `boft launch` 启动官方 Codex Desktop 或通过 `boft web` 打开浏览器时，BOFT CLI 也会启动常驻托盘。托盘可重新打开启动选择页；静默启动不会创建主窗口。详见[独立 Web 与启动方式](docs/product/standalone-web.md)。
+
 **下载安装包**（macOS、Windows、Linux）
 
 前往 [最新版本](https://github.com/LIBERSEEK/BOFT-CLI/releases/latest) 下载与系统和 CPU 架构匹配的安装包：macOS 选择 DMG，Windows 选择 EXE，Linux 选择 `.tar.gz`，详见 [Linux 安装指南](docs/platforms/linux/linux.zh-CN.md#压缩包)。

@@ -4,6 +4,7 @@ import {
   HarnessOutputChannel,
   sanitizeDiagnosticTail,
   type HarnessAdapter,
+  type HarnessAuthCapability,
   type HarnessError,
   type HarnessInspection,
   type HarnessOutput,
@@ -51,6 +52,8 @@ import { DevinTransport, type DevinSessionInfo, type DevinTransportOptions } fro
 import { listDevinSessionCandidates, resolveDevinSessionCandidate } from "./import.js";
 import { DevinTurnOutput, devinPromptTurnKey, devinSnapshot } from "./projection.js";
 import { DevinInteractions } from "./interactions.js";
+import { DevinAccountQuota } from "./account-usage.js";
+import { createDevinAuth, type DevinAuthController } from "./auth.js";
 import {
   DevinHistoryError,
   deriveDevinHistory,
@@ -64,6 +67,7 @@ import {
 
 export interface DevinAdapterOptions {
   environment?: NodeJS.ProcessEnv;
+  authSlotsDir?: string;
   command?: string;
   timeoutMs?: number;
 }
@@ -93,6 +97,8 @@ const openingSessions = new WeakSet<DevinSession>();
 export class DevinAdapter implements HarnessAdapter {
   readonly normalizeStoredModelRef = normalizeStoredDevinModelRef;
   readonly harnessId = harnessIdSchema.parse("devin");
+  readonly auth: HarnessAuthCapability;
+  readonly #auth: DevinAuthController;
   readonly sessionImport = {
     listCandidates: () => this.#listImportCandidates(),
     resolveCandidate: (nativeSessionId: string) => this.#resolveImportCandidate(nativeSessionId),
@@ -103,11 +109,51 @@ export class DevinAdapter implements HarnessAdapter {
   readonly #inspectionTasks = new Set<Promise<HarnessInspection>>();
   #closed = false;
   #closePromise: Promise<void> | undefined;
-  constructor(readonly options: DevinAdapterOptions = {}) {}
+  readonly #accountQuota: DevinAccountQuota;
+  constructor(readonly options: DevinAdapterOptions = {}) {
+    this.#auth = createDevinAuth({
+      ...(options.authSlotsDir ? { authSlotsDir: options.authSlotsDir } : {}),
+      ...(options.environment ? { environment: options.environment } : {}),
+      onAuthChanged: () => {
+        this.#inspections.clear();
+        this.#accountQuota.invalidate();
+      },
+    });
+    this.auth = this.#auth;
+    this.#accountQuota = new DevinAccountQuota({
+      environment: options.environment ?? process.env,
+      resolveEnvironment: () =>
+        this.#auth.resolveEnvironment(this.options.environment ?? process.env),
+    });
+  }
+  inspectAccount() {
+    return this.#closed ? Promise.resolve(null) : this.#accountQuota.inspect();
+  }
+  credits() {
+    return this.#accountQuota.credits();
+  }
+  refreshCredits() {
+    return this.#accountQuota.refresh();
+  }
   transportOptions(cwd: string, environment?: NodeJS.ProcessEnv): DevinTransportOptions {
     return {
       cwd: path.resolve(cwd),
       environment: { ...(this.options.environment ?? process.env), ...environment },
+      ...(this.options.command ? { command: this.options.command } : {}),
+      ...(this.options.timeoutMs ? { timeoutMs: this.options.timeoutMs } : {}),
+    };
+  }
+  async #resolveTransportOptions(
+    cwd: string,
+    environment?: NodeJS.ProcessEnv,
+  ): Promise<DevinTransportOptions> {
+    const resolvedEnvironment = await this.#auth.resolveEnvironment(
+      this.options.environment ?? process.env,
+      environment,
+    );
+    return {
+      cwd: path.resolve(cwd),
+      environment: resolvedEnvironment,
       ...(this.options.command ? { command: this.options.command } : {}),
       ...(this.options.timeoutMs ? { timeoutMs: this.options.timeoutMs } : {}),
     };
@@ -156,8 +202,9 @@ export class DevinAdapter implements HarnessAdapter {
           };
         }
       }
-      const transport = new DevinTransport(this.transportOptions(cwd));
+      let transport: DevinTransport | undefined;
       try {
+        transport = new DevinTransport(await this.#resolveTransportOptions(cwd));
         const info = await transport.open();
         return {
           status: "ready",
@@ -172,7 +219,7 @@ export class DevinAdapter implements HarnessAdapter {
           error: failure,
         };
       } finally {
-        await transport.close();
+        await transport?.close();
       }
     })();
     // Keep results, including failures, until explicit refresh or Adapter shutdown.
@@ -192,7 +239,6 @@ export class DevinAdapter implements HarnessAdapter {
       input.permissionModeId !== "bypass"
     )
       return rejected("invalidRequest", "unattended-full-access requires Devin bypass mode");
-    const options = this.transportOptions(input.cwd, input.environment);
     let transport: DevinTransport | undefined;
     let session: DevinSession | undefined;
     try {
@@ -200,6 +246,7 @@ export class DevinAdapter implements HarnessAdapter {
       if (input.kind === "fork" || input.kind === "rollbackLastTurn") {
         ({ transport, info } = await this.#derive(input));
       } else {
+        const options = await this.#resolveTransportOptions(input.cwd, input.environment);
         transport = new DevinTransport(options);
         info = await transport.open(
           input.kind === "resume" ? input.nativeRef.nativeSessionId : undefined,
@@ -295,7 +342,7 @@ export class DevinAdapter implements HarnessAdapter {
         "checkpointNotFound",
         "Checkpoint does not belong to the source Session",
       );
-    const options = this.transportOptions(input.cwd, input.environment);
+    const options = await this.#resolveTransportOptions(input.cwd, input.environment);
     const live = [...this.#sessions].find(
       (session) => session.transport.sessionId === input.sourceRef.nativeSessionId,
     );
@@ -337,7 +384,7 @@ export class DevinAdapter implements HarnessAdapter {
     cwd = process.cwd(),
   ): Promise<T> {
     if (this.#closed) throw new DevinHistoryError("invalidState", "Devin adapter is closed");
-    const transport = new DevinTransport(this.transportOptions(cwd));
+    const transport = new DevinTransport(await this.#resolveTransportOptions(cwd));
     this.#probes.add(transport);
     try {
       await transport.probe();
@@ -386,6 +433,7 @@ export class DevinAdapter implements HarnessAdapter {
   close(): Promise<void> {
     if (this.#closePromise) return this.#closePromise;
     this.#closed = true;
+    this.#accountQuota.close();
     this.#closePromise = (async () => {
       await Promise.allSettled([
         ...[...this.#sessions].map((session) => session.close()),

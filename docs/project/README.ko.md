@@ -72,6 +72,8 @@
 
 ## 빠른 시작
 
+macOS와 Windows에서 `boft launch`로 공식 Codex Desktop을 시작하거나 `boft web`으로 브라우저를 열면 BOFT CLI 트레이도 시작됩니다. 트레이에서 시작 방식 선택 화면을 다시 열 수 있으며, 백그라운드 시작 시에는 기본 창을 만들지 않습니다. [독립 Web 및 시작 안내](../product/standalone-web.md)를 참고하세요.
+
 **설치 프로그램 다운로드** (macOS, Windows, Linux)
 
 [최신 릴리스](https://github.com/LIBERSEEK/BOFT-CLI/releases/latest)에서 운영체제와 CPU 아키텍처에 맞는 설치 프로그램을 다운로드하세요. macOS는 DMG, Windows는 EXE, Linux는 `.tar.gz`를 선택합니다. 자세한 내용은 [Linux 안내](../platforms/linux/linux.md#archive)를 참고하세요.

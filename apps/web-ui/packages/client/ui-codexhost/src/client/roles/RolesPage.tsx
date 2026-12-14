@@ -9,8 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import clsx from "clsx";
+import { ROLE_LIKES_MAX_PER_ROLE } from "@codexhost/shared-contracts/roles";
 import {
-  ROLE_LIKES_MAX_PER_ROLE,
   roleModelToSelectionKey,
   type AgentRole,
   type LocalizedRoleText,
@@ -36,6 +36,12 @@ import { RoleEditorDrawer, type RoleEditorTarget } from "./RoleEditorDrawer.tsx"
 import { RolePromptPopover } from "./RolePromptPopover.tsx";
 import { RoleSubmitModal } from "./RoleSubmitModal.tsx";
 import { compareCatalogRole } from "./role-diff.ts";
+import { roleModelDisplayLabel } from "./role-model-speed.ts";
+import {
+  formatRoleThinkingEffortLabel,
+  resolveDefaultRoleModelLabel,
+  resolveRoleThinkingEfforts,
+} from "./role-thinking.ts";
 import css from "./RolesPage.module.css";
 
 export interface RolesPageStoreState {
@@ -268,19 +274,7 @@ export function RolesPage({
 
   const defaultModelLabelOf = (harnessId: string): string | undefined => {
     const group = harnesses.find((item) => item.id === harnessId);
-    if (group === undefined || group.models.length === 0) return undefined;
-    const rememberedId = catalogState.value?.rememberedSelections?.[harnessId]?.model;
-    if (rememberedId !== undefined) {
-      const remembered = group.models.find((item) => item.id === rememberedId);
-      if (remembered !== undefined) return remembered.name;
-    }
-    if (catalogState.value?.default?.provider === harnessId) {
-      const catalogDefault = group.models.find(
-        (item) => item.id === catalogState.value?.default?.model,
-      );
-      if (catalogDefault !== undefined) return catalogDefault.name;
-    }
-    return group.models[0]?.name;
+    return resolveDefaultRoleModelLabel(group, catalogState.value);
   };
 
   const modelLabelOf = (harnessId: string, modelId: string | undefined): string | undefined => {
@@ -292,7 +286,28 @@ export function RolesPage({
     } catch {
       /* display raw modelId when unparseable */
     }
-    return group?.models.find((item) => item.id === key)?.name ?? modelId;
+    return roleModelDisplayLabel(group?.models ?? [], key) ?? modelId;
+  };
+
+  const thinkingLabelOf = (
+    harnessId: string,
+    modelId: string | undefined,
+    thinkingOptionId: string | undefined,
+  ): string | undefined => {
+    const trimmed = thinkingOptionId?.trim();
+    if (!trimmed) return undefined;
+    const group = harnesses.find((item) => item.id === harnessId);
+    let key = "";
+    if (modelId !== undefined && modelId.length > 0) {
+      try {
+        key = roleModelToSelectionKey(modelId);
+      } catch {
+        key = modelId;
+      }
+    }
+    const efforts = resolveRoleThinkingEfforts(group?.models ?? [], key, group?.defaultModelId);
+    const matched = efforts.find((effort) => effort.id === trimmed);
+    return formatRoleThinkingEffortLabel(trimmed, matched?.name, t);
   };
 
   const handleStartChat = async (role: AgentRole) => {
@@ -742,6 +757,11 @@ export function RolesPage({
                       harnessId: role.harnessId,
                       harnessLabel: harnessLabelOf(role.harnessId),
                       modelLabel: modelLabelOf(role.harnessId, role.model),
+                      thinkingLabel: thinkingLabelOf(
+                        role.harnessId,
+                        role.model,
+                        role.thinkingOptionId,
+                      ),
                       instructions: role.instructions,
                     }}
                     onEdit={() => {

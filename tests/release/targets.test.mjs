@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   NODE_VERSION,
   RELEASE_TARGETS,
+  UNIVERSAL_MACOS_INSTALLER_TARGET,
   parseReleaseArguments,
   releaseTarget,
   releaseTargetForHost,
@@ -22,6 +23,8 @@ const expectedTargets = [
 describe("release targets", () => {
   it("defines the complete release target matrix", () => {
     expect(supportedReleaseTargets()).toEqual(expectedTargets);
+    expect(UNIVERSAL_MACOS_INSTALLER_TARGET).toBe("macos-universal");
+    expect(supportedReleaseTargets()).not.toContain(UNIVERSAL_MACOS_INSTALLER_TARGET);
     expect(NODE_VERSION).toBe("24.22.1");
     expect(Object.values(RELEASE_TARGETS).map((target) => target.rustTarget)).toEqual([
       "aarch64-apple-darwin",

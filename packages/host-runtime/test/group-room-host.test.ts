@@ -44,13 +44,18 @@ import {
   groupsReadMemoryResultSchema,
   groupsReadMessagesResultSchema,
   groupsRebindMemberResultSchema,
+  groupsResetMemberResultSchema,
+  groupsResetMembersResultSchema,
   groupsStopResultSchema,
   groupsUpdateMemberResultSchema,
   groupsUpdateMemoryResultSchema,
   groupsUpdateResultSchema,
   harnessCommandDescriptorSchema,
   harnessIdSchema,
+  harnessModelRefSchema,
   harnessPermissionModeCatalogSchema,
+  harnessPermissionModeIdSchema,
+  harnessThinkingOptionIdSchema,
   hostItemIdSchema,
   hostThreadIdSchema,
   hostTurnIdSchema,
@@ -61,6 +66,7 @@ import {
   type JsonObject,
 } from "@codexhost/shared-contracts";
 import { afterEach, expect, it, vi } from "vitest";
+import type { HarnessOutput } from "@codexhost/harness-adapter";
 import { DelegationControlError } from "../src/delegation-types.js";
 import {
   delegationWorktreeTarget,
@@ -71,6 +77,7 @@ import {
   startWithDelegationWorktree,
 } from "../src/delegation-worktree.js";
 import { codexhostDataDirectory } from "../src/external-clients.js";
+import type { NewGroupThread } from "../src/group-room-members.js";
 import { GroupWakeSuperseded, readOfficialGroupFinal } from "../src/group-native-turns.js";
 import {
   GroupRoomHost,
@@ -84,6 +91,7 @@ import {
 } from "../src/group-turn-text.js";
 import { FakeHarnessAdapter } from "@codexhost/harness-adapter/testing";
 import {
+  closeFixture,
   createFixture,
   messageParams,
   readJsonLine,
@@ -353,6 +361,157 @@ it("serves mixed member CRUD over the client channel and preserves underlying Th
   expect(events).toContainEqual(expect.objectContaining({ type: "groups-changed", roomId }));
 });
 
+it("releases a never-run room draft on removal and keeps standalone, failed, and run Threads", async () => {
+  const adapter = new FakeHarnessAdapter(harnessIdSchema.parse("pi"));
+  // Model an Adapter that reports its identity only on the first submitted Turn.
+  const open = adapter.open.bind(adapter);
+  vi.spyOn(adapter, "open").mockImplementation(async (input) => {
+    const result = await open(input);
+    if (result.ok) {
+      const state = result.value.initialState;
+      Object.defineProperty(result.value, "initialState", {
+        value: { ...state, nativeRef: undefined },
+      });
+      const outputs = result.value.outputs;
+      Object.defineProperty(result.value, "outputs", {
+        value: (async function* (): AsyncGenerator<HarnessOutput> {
+          for await (const output of outputs) {
+            if (output.kind === "event" && output.event.type === "turn.started")
+              yield { kind: "event", event: { type: "session.state.changed", state } };
+            yield output;
+          }
+        })(),
+      });
+    }
+    return result;
+  });
+  const { fixture, call, create, post, started, answer } = await setup({
+    externalAdapters: new Map([["pi", adapter]]),
+  });
+  const {
+    roomId,
+    members: [ran, draft, failed, draft2, draft3],
+  } = await create([
+    { kind: "harness", harnessId: "pi" },
+    { kind: "harness", harnessId: "pi" },
+    { kind: "harness", harnessId: "pi" },
+    { kind: "harness", harnessId: "pi" },
+    { kind: "harness", harnessId: "pi" },
+  ]);
+  expect(await fixture.mappingStore.getThread(draft!.threadId)).toMatchObject({
+    state: "creating",
+    turnMappings: [],
+  });
+  // A user-created standalone draft added to the room stays untouched on removal.
+  const standalone = await startExternalThread(fixture, "codexhost/pi-native", 71);
+  expect(await fixture.mappingStore.getThread(hostThreadIdSchema.parse(standalone))).toMatchObject({
+    state: "creating",
+  });
+  await call(GROUPS_ADD_MEMBER_METHOD, {
+    roomId,
+    member: { kind: "existing", threadId: hostThreadIdSchema.parse(standalone) },
+  });
+  // A first Turn that failed before the Native identity existed keeps its failed record.
+  await fixture.mappingStore.saveFailedTurn(failed!.threadId, {
+    hostTurnId: hostTurnIdSchema.parse(`turn-${failed!.memberId}`),
+    error: "executionFailed",
+  });
+  expect(await fixture.mappingStore.getThread(failed!.threadId)).toMatchObject({
+    state: "creating",
+  });
+  await post(roomId, `${formatGroupMemberMentionLink("pi", ran!.memberId)} Run the first member`);
+  await answer(await started(ran!.threadId), 0, "Ran");
+  expect(await fixture.mappingStore.getThread(ran!.threadId)).toMatchObject({ state: "ready" });
+
+  const removed = async (room: { roomId: string }, threadId: string) =>
+    groupsGetResultSchema
+      .parse(await call(GROUPS_GET_METHOD, { roomId: room.roomId }))
+      .room!.members.find((m) => m.threadId === threadId)!.memberId;
+
+  await call(GROUPS_REMOVE_MEMBER_METHOD, {
+    roomId,
+    memberId: await removed({ roomId }, hostThreadIdSchema.parse(standalone)),
+  });
+  expect(await fixture.mappingStore.getThread(hostThreadIdSchema.parse(standalone))).toMatchObject({
+    state: "creating",
+  });
+  await call(GROUPS_REMOVE_MEMBER_METHOD, {
+    roomId,
+    memberId: await removed({ roomId }, failed!.threadId),
+  });
+  expect(await fixture.mappingStore.getThread(failed!.threadId)).toMatchObject({
+    state: "creating",
+  });
+
+  // The room-owning member is removed while the same draft Thread also sits in another
+  // room: the cross-room binding check runs and that room keeps it bound.
+  const second = await create([{ kind: "existing", threadId: draft2!.threadId }]);
+  await call(GROUPS_REMOVE_MEMBER_METHOD, {
+    roomId,
+    memberId: await removed({ roomId }, draft2!.threadId),
+  });
+  expect(await fixture.mappingStore.getThread(draft2!.threadId)).toMatchObject({
+    state: "creating",
+  });
+  // The second room added the draft as an existing Thread (no reclaim marker), so its
+  // removal short-circuits before the cross-room check and keeps the Thread regardless.
+  await call(GROUPS_REMOVE_MEMBER_METHOD, {
+    roomId: second.roomId,
+    memberId: await removed(second, draft2!.threadId),
+  });
+  expect(await fixture.mappingStore.getThread(draft2!.threadId)).toMatchObject({
+    state: "creating",
+  });
+  // A failed room read is not evidence that the Thread is unbound elsewhere.
+  const listRooms = vi
+    .spyOn(fixture.mappingStore, "listGroupRooms")
+    .mockRejectedValueOnce(new Error("store offline"));
+  await call(GROUPS_REMOVE_MEMBER_METHOD, { roomId, memberId: draft!.memberId });
+  expect(listRooms).toHaveBeenCalled();
+  expect(await fixture.mappingStore.getThread(draft!.threadId)).toMatchObject({
+    state: "creating",
+  });
+  await call(GROUPS_REMOVE_MEMBER_METHOD, { roomId, memberId: draft3!.memberId });
+  expect(await fixture.mappingStore.getThread(draft3!.threadId)).toBeNull();
+  expect(fixture.collector.messages).toContainEqual(
+    expect.objectContaining({
+      method: "thread/deleted",
+      params: expect.objectContaining({ threadId: draft3!.threadId }),
+    }),
+  );
+  await call(GROUPS_REMOVE_MEMBER_METHOD, { roomId, memberId: ran!.memberId });
+  expect(await fixture.mappingStore.getThread(ran!.threadId)).toMatchObject({ archived: false });
+});
+
+it("keeps a rebound independent draft when a room-created member is removed", async () => {
+  const { fixture, call, create } = await setup({});
+  const {
+    roomId,
+    members: [roomCreated],
+  } = await create([{ kind: "harness", harnessId: "pi" }]);
+  const memberOf = async (
+    threadId: string,
+  ): Promise<{ memberId: string; threadCreatedByRoom?: boolean }> =>
+    groupsGetResultSchema
+      .parse(await call(GROUPS_GET_METHOD, { roomId }))
+      .room!.members.find((member) => member.threadId === threadId)!;
+  // A room-created seat starts with the reclaim marker.
+  expect((await memberOf(roomCreated!.threadId)).threadCreatedByRoom).toBe(true);
+  // An independent user draft the room never created.
+  const standalone = await startExternalThread(fixture, "codexhost/pi-native", 81);
+  const standaloneId = hostThreadIdSchema.parse(standalone);
+  const memberId = (await memberOf(roomCreated!.threadId)).memberId;
+  await call(GROUPS_REBIND_MEMBER_METHOD, { roomId, memberId, threadId: standalone });
+  // The marker follows the seat's binding: a user draft is never a room reclaim candidate.
+  expect((await memberOf(standaloneId)).threadCreatedByRoom).toBeUndefined();
+  await call(GROUPS_REMOVE_MEMBER_METHOD, { roomId, memberId });
+  // Removal therefore keeps the user's draft (rebinding itself moves the record out of its
+  // creating state, and removal must not delete it).
+  expect(await fixture.mappingStore.getThread(standaloneId)).toMatchObject({
+    state: "ready",
+  });
+});
+
 it("keeps the pinned reply default between messages, explicit mentions, and mute changes", async () => {
   const { call, create, post, read, started, answer } = await setup();
   const {
@@ -499,12 +658,18 @@ it("starts official Codex Turns natively and reads only the matching completed T
       permissionModeId: ":read-only",
     },
   ]);
-  expect(
-    await nativeReply("thread/start", {
-      thread: { id: "native-member" },
-      activePermissionProfile: { id: ":read-only" },
-    }),
-  ).toMatchObject({
+  const nativeSettings = {
+    thread: { id: "native-member" },
+    activePermissionProfile: { id: ":read-only" },
+    model: "codex-test",
+    reasoningEffort: "high",
+    modelProvider: "openai",
+    approvalPolicy: "on-request",
+    approvalsReviewer: "user",
+    sandbox: { type: "readOnly" },
+    cwd: "/synthetic",
+  };
+  expect(await nativeReply("thread/start", nativeSettings)).toMatchObject({
     cwd: "/synthetic",
     model: "codex-test",
     config: { model_reasoning_effort: "high" },
@@ -512,6 +677,12 @@ it("starts official Codex Turns natively and reads only the matching completed T
     permissions: ":read-only",
   });
   await nativeReply("thread/name/set", {});
+  expect(await nativeReply("thread/settings/update", {})).toMatchObject({
+    threadId: "native-member",
+    model: "codex-test",
+    effort: "high",
+  });
+  await nativeReply("thread/resume", nativeSettings);
   const { roomId } = await creating;
   await post(roomId, `${formatGroupMemberMentionLink("codex", "codex")} hello`);
   const start = await readJsonLine(fixture.official.stdin);
@@ -563,6 +734,108 @@ it("starts official Codex Turns natively and reads only the matching completed T
     ]),
   );
 });
+
+it("rejects native Codex group member creation when confirmed reasoningEffort is null for a requested thinkingOptionId", async () => {
+  const { create, nativeInitialize, nativeReply } = await setup();
+  await nativeInitialize();
+  const creating = create([
+    {
+      kind: "harness",
+      harnessId: "codex",
+      model: "codex-test",
+      thinkingOptionId: "high",
+    },
+  ]);
+  const unconfirmedSettings = {
+    thread: { id: "native-null-effort" },
+    model: "codex-test",
+    reasoningEffort: null,
+    modelProvider: "openai",
+    cwd: "/synthetic",
+  };
+  await nativeReply("thread/start", unconfirmedSettings);
+  await nativeReply("thread/name/set", {});
+  await nativeReply("thread/settings/update", {});
+  await nativeReply("thread/resume", unconfirmedSettings);
+  expect(await nativeReply("thread/delete", {})).toEqual({ threadId: "native-null-effort" });
+  await expect(creating).rejects.toMatchObject({
+    message: expect.stringContaining("Codex did not confirm the new group member Thread settings"),
+  });
+});
+
+it.each(
+  (["grok", "claude-code", "antigravity", "codex"] as const).flatMap((harnessId) =>
+    [false, true].map((earlierMember) => ({ harnessId, earlierMember })),
+  ),
+)(
+  "identifies a failed $harnessId member and reason (earlier member: $earlierMember)",
+  async ({ harnessId, earlierMember }) => {
+    class UnauthenticatedAdapter extends FakeHarnessAdapter {
+      override async open(): ReturnType<FakeHarnessAdapter["open"]> {
+        return {
+          ok: false,
+          error: {
+            code: "authenticationRequired",
+            message: "private CLI credentials and native logs",
+            retryable: false,
+          },
+        };
+      }
+    }
+    const { fixture, call, nativeInitialize } = await setup({
+      ...(harnessId === "codex"
+        ? {}
+        : {
+            additionalAdapters: new Map([
+              [harnessId, new UnauthenticatedAdapter(harnessIdSchema.parse(harnessId))],
+            ]),
+          }),
+    });
+    await nativeInitialize();
+    writeRequest(fixture.desktopInput, {
+      id: 301,
+      method: GROUPS_CREATE_METHOD,
+      params: {
+        defaultCwd: "/synthetic",
+        members: [
+          ...(earlierMember
+            ? [{ kind: "harness", harnessId: "pi", displayName: "Researcher" }]
+            : []),
+          { kind: "harness", harnessId, displayName: "Critic" },
+        ],
+      },
+    });
+    const reason =
+      harnessId === "codex"
+        ? "Codex login is required. Run codex login and retry."
+        : "External Harness requires authentication. Sign in to its CLI and retry.";
+    if (harnessId === "codex") {
+      const request = await readJsonLine(fixture.official.stdin);
+      expect(request).toMatchObject({ method: "thread/start", params: { cwd: "/synthetic" } });
+      writeRequest(fixture.official.stdout, {
+        id: requiredMessageId(request),
+        error: { code: -32000, message: reason },
+      });
+    }
+    const response = await fixture.collector.waitFor((message) => requestId(message, 301));
+    expect(response).toMatchObject({
+      error: {
+        message: `Could not create member "Critic" (Harness: ${harnessId}): ${reason}`,
+        code: -32000,
+      },
+    });
+    expect(JSON.stringify(response)).not.toContain("private CLI credentials");
+    const error = response.error as JsonObject;
+    if (earlierMember) {
+      expect(error.data).toMatchObject({
+        createdThreads: [
+          { memberIndex: 0, displayName: "Researcher", threadId: expect.any(String) },
+        ],
+      });
+    } else expect(error.data).toBeUndefined();
+    expect(await call(GROUPS_LIST_METHOD)).toMatchObject({ rooms: [] });
+  },
+);
 
 it("reports a retained Codex Thread when permission confirmation and cleanup fail", async () => {
   const { fixture, call, nativeReply, nativeInitialize } = await setup();
@@ -1060,6 +1333,7 @@ it("rebinds a member seat while preserving identity, clearing old queued wakes, 
       roleSnapshot: { slug: role.slug, name: role.name },
       joinedAtSeq: reviewer!.joinedAtSeq,
       threadId: "replacement-codex-thread",
+      formerThreadIds: [reviewer!.threadId],
       harnessId: "codex",
       lastRosterVersion: 0,
       lastDeliveredSeq: 3,
@@ -1081,7 +1355,18 @@ it("rebinds a member seat while preserving identity, clearing old queued wakes, 
     previousThreadId: "replacement-codex-thread",
     awakened: false,
     room: { rosterVersion: initialRosterVersion + 2 },
-    member: { threadId: reviewer!.threadId, harnessId: "pi", lastDeliveredSeq: 3 },
+    member: {
+      threadId: reviewer!.threadId,
+      formerThreadIds: ["replacement-codex-thread"],
+      harnessId: "pi",
+      lastDeliveredSeq: 3,
+    },
+  });
+  const roomFile = path.join(fixture.mappingStoreDirectory, "groups", `${roomId}.json`);
+  expect(JSON.parse(readFileSync(roomFile, "utf8")).members[0]).toMatchObject({
+    memberId: reviewer!.memberId,
+    threadId: reviewer!.threadId,
+    formerThreadIds: ["replacement-codex-thread"],
   });
 
   // Finish the old Thread's private Turn: its queued room wake MUST have been cleared.
@@ -1120,6 +1405,7 @@ it("rebinds a member seat while preserving identity, clearing old queued wakes, 
       roleSnapshot: { slug: role.slug, name: role.name },
       joinedAtSeq: reviewer!.joinedAtSeq,
       threadId: replacementPiThread,
+      formerThreadIds: ["replacement-codex-thread", reviewer!.threadId],
       harnessId: "pi",
       lastRosterVersion: 0,
       lastDeliveredSeq: 1,
@@ -1219,6 +1505,394 @@ it("rebinds a member seat while preserving identity, clearing old queued wakes, 
     threadId: reviewer!.threadId,
   });
   expect("error" in removedMemberResult).toBe(true);
+});
+
+it("resets member sessions in place: keeps seat identity, sidebar choice, cursor and queued wake, re-injects rules and memory, and rejects busy or broken seats before creating a Thread", async () => {
+  const { fixture, call } = await setup();
+  const piHarnessId = harnessIdSchema.parse("pi");
+  const role = rolesSaveResultSchema.parse(
+    await call(ROLES_SAVE_METHOD, {
+      slug: "reviewer",
+      name: "Reviewer",
+      description: "Checks diffs",
+      instructions: "Review carefully",
+      harnessId: "pi",
+      avatar: "builtin:reviewer-otter",
+      accentColor: "sage",
+    }),
+  ).role;
+  const officialTurns = new Map<string, string>();
+  const hostBusy = new Set<string>();
+  const runningSeats = new Set<string>();
+  const brokenSeats = new Set<string>();
+  const knownThreads = new Set<ReturnType<typeof hostThreadIdSchema.parse>>();
+  const created: NewGroupThread[] = [];
+  const inspected: string[] = [];
+  const delivered: Array<{ threadId: string; context: string; turnId: string }> = [];
+  let holdTurnOn: string | null = null;
+  let gateCreate: Promise<void> | null = null;
+  let gateInspect: Promise<void> | null = null;
+  let seq = 0;
+  const host = new GroupRoomHost({
+    store: fixture.mappingStore,
+    getRole: async (slug) => (slug === role.slug ? role : null),
+    getThread: async (threadId) =>
+      knownThreads.has(threadId) ? { threadId, harnessId: harnessIdSchema.parse("pi") } : null,
+    createThread: async (input) => {
+      const threadId = hostThreadIdSchema.parse(`thread-reset-${++seq}`);
+      created.push(input);
+      knownThreads.add(threadId);
+      if (gateCreate) await gateCreate;
+      return { threadId };
+    },
+    startTurn: async (threadId, context, claimWake) => {
+      if (!claimWake()) return null;
+      const turnId = `reset-turn-${++seq}`;
+      delivered.push({ threadId, context, turnId });
+      if (holdTurnOn !== threadId) {
+        queueMicrotask(() => host.turnCompleted(threadId, turnId, () => `ack ${turnId}`));
+      }
+      return turnId;
+    },
+    activeTurn: (threadId) => officialTurns.get(threadId),
+    memberConfig: {
+      inspectThread: async (member) => {
+        inspected.push(member.threadId);
+        if (brokenSeats.has(member.threadId)) {
+          if (gateInspect) await gateInspect;
+          return { error: "Session file is corrupted" };
+        }
+        return {
+          cwd: "/reviewer/custom",
+          effectiveModel: harnessModelRefSchema.parse({
+            id: "fake-model-v1",
+            serviceTier: "priority",
+          }),
+          effectiveThinkingOptionId: harnessThinkingOptionIdSchema.parse("high"),
+          effectivePermissionModeId: harnessPermissionModeIdSchema.parse("edit"),
+          running: runningSeats.has(member.threadId),
+        };
+      },
+      inspectHarness: async () => {
+        throw new Error("Session reset does not inspect Harnesses");
+      },
+      isBusy: (threadId) => hostBusy.has(threadId),
+      selectModel: async () => {
+        throw new Error("Session reset does not select Models");
+      },
+      selectThinking: async () => {
+        throw new Error("Session reset does not select thinking");
+      },
+      selectPermissionMode: async () => {
+        throw new Error("Session reset does not select Permission Modes");
+      },
+    },
+    changed: () => undefined,
+    diagnose: () => undefined,
+  });
+
+  try {
+    const mention = (name: string, memberId: string) =>
+      formatGroupMemberMentionLink(name, memberId);
+    const roomContents = async (roomId: string) =>
+      (await host.get({ roomId })).messages.map((message) => message.content);
+    // A reply shows up only after its flight finished committing, so waiting on it also waits
+    // for the seat to be idle again.
+    const replied = (roomId: string, turnId: string) =>
+      vi.waitFor(async () => expect(await roomContents(roomId)).toContain(`ack ${turnId}`));
+    const { room } = await host.create({
+      defaultCwd: "/synthetic",
+      members: [
+        { kind: "role", roleSlug: role.slug },
+        { kind: "harness", harnessId: piHarnessId, handle: "peer" },
+      ],
+    });
+    const [reviewer, peer] = room.members;
+    const reviewerThread = reviewer!.threadId;
+    // The reviewer Thread also holds a seat in a second room.
+    const { room: shadowRoom } = await host.create({
+      defaultCwd: "/synthetic",
+      members: [{ kind: "existing", threadId: reviewerThread, handle: "shadow" }],
+    });
+    const shadow = shadowRoom.members[0]!;
+    await host.updateMemory({
+      roomId: room.roomId,
+      content: "Durable decision",
+      expectedVersion: 0,
+    });
+
+    // First wake injects the rules and memory v1, and the seat records both versions.
+    await host.post({
+      roomId: room.roomId,
+      content: `${mention("Reviewer", reviewer!.memberId)} first task`,
+    });
+    await vi.waitFor(() => expect(delivered).toHaveLength(1));
+    expect(delivered[0]?.context).toContain("<roster>\n");
+    expect(delivered[0]?.context).toContain('<memory version="1">\nDurable decision\n</memory>');
+    await replied(room.roomId, delivered[0]!.turnId);
+
+    const seat = async () =>
+      (await host.get({ roomId: room.roomId })).room!.members.find(
+        (member) => member.memberId === reviewer!.memberId,
+      )!;
+    const createdBeforeGuards = created.length;
+    const expectBusy = async (target: { memberId?: string } | { memberHandle: string }) => {
+      await expect(host.resetMember({ roomId: room.roomId, ...target })).rejects.toMatchObject({
+        code: "THREAD_BUSY",
+      });
+      expect(created).toHaveLength(createdBeforeGuards);
+      expect((await seat()).threadId).toBe(reviewerThread);
+    };
+
+    // An official active Turn, a Host-reported busy Thread, and a Turn that only the inspection
+    // under the pause reports each reject before a Thread is created.
+    officialTurns.set(reviewerThread, "turn-official");
+    await expectBusy({ memberHandle: "reviewer" });
+    officialTurns.delete(reviewerThread);
+    hostBusy.add(reviewerThread);
+    await expectBusy({ memberHandle: "reviewer" });
+    hostBusy.delete(reviewerThread);
+    expect(inspected).not.toContain(reviewerThread);
+    runningSeats.add(reviewerThread);
+    await expectBusy({ memberHandle: "reviewer" });
+    runningSeats.delete(reviewerThread);
+    expect(inspected).toContain(reviewerThread);
+
+    // A group flight the Host does not report as an active Turn is still busy.
+    holdTurnOn = reviewerThread;
+    await host.post({
+      roomId: room.roomId,
+      content: `${mention("Reviewer", reviewer!.memberId)} held task`,
+    });
+    await vi.waitFor(() => expect(delivered).toHaveLength(2));
+    await expectBusy({ memberId: reviewer!.memberId });
+    holdTurnOn = null;
+    host.turnCompleted(reviewerThread, delivered[1]!.turnId, () => `ack ${delivered[1]!.turnId}`);
+    await replied(room.roomId, delivered[1]!.turnId);
+
+    // Queue wakes for both rooms on the reviewer Thread, then reset the seat of the first room.
+    officialTurns.set(reviewerThread, "turn-official");
+    await host.post({
+      roomId: room.roomId,
+      content: `${mention("Reviewer", reviewer!.memberId)} second task`,
+    });
+    await host.post({
+      roomId: shadowRoom.roomId,
+      content: `${mention("shadow", shadow.memberId)} shadow task`,
+    });
+    officialTurns.delete(reviewerThread);
+    expect(delivered).toHaveLength(2);
+    const beforeReset = await seat();
+    expect(beforeReset).toMatchObject({ lastRosterVersion: 1, lastMemoryVersion: 1 });
+    const rosterVersionBefore = (await host.get({ roomId: room.roomId })).room!.rosterVersion;
+    const gate = Promise.withResolvers<void>();
+    gateCreate = gate.promise;
+    const resetting = host.resetMember({ roomId: room.roomId, memberId: reviewer!.memberId });
+    await vi.waitFor(() => expect(created).toHaveLength(createdBeforeGuards + 1));
+
+    // While the new Thread is being created, the old Thread stays paused for every room.
+    await host.post({
+      roomId: shadowRoom.roomId,
+      content: `${mention("shadow", shadow.memberId)} shadow follow-up`,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(delivered).toHaveLength(2);
+    gate.resolve();
+    gateCreate = null;
+
+    const result = groupsResetMemberResultSchema.parse(await resetting);
+    expect(result).toMatchObject({
+      previousThreadId: reviewerThread,
+      room: { roomId: room.roomId, rosterVersion: rosterVersionBefore + 1, memoryVersion: 1 },
+      member: {
+        memberId: reviewer!.memberId,
+        formerThreadIds: [reviewerThread],
+        handle: reviewer!.handle,
+        displayName: reviewer!.displayName,
+        roleSlug: role.slug,
+        showInSidebar: false,
+        lastDeliveredSeq: beforeReset.lastDeliveredSeq,
+        lastRosterVersion: 0,
+        lastMemoryVersion: 0,
+      },
+    });
+    expect(result.member.threadId).not.toBe(reviewerThread);
+    expect(created.at(-1)).toEqual({
+      harnessId: "pi",
+      cwd: "/reviewer/custom",
+      title: "Reviewer",
+      role,
+      model: "fake-model-v1~fast",
+      thinkingOptionId: "high",
+      permissionModeId: "edit",
+    });
+    expect(await seat()).toEqual(result.member);
+
+    // The queued wake moved to the new Thread and is a first wake again: rules and memory are
+    // injected, earlier context is not repeated, and no handoff summary was produced for it.
+    await vi.waitFor(() => expect(delivered).toHaveLength(4));
+    const migrated = delivered.find((entry) => entry.threadId === result.member.threadId)!;
+    expect(migrated.context).toContain("<roster>\n");
+    expect(migrated.context).toContain('<memory version="1">\nDurable decision\n</memory>');
+    expect(migrated.context).toContain("second task");
+    for (const earlier of ["first task", "held task", "ack reset-turn"]) {
+      expect(migrated.context).not.toContain(earlier);
+    }
+    expect(created).toHaveLength(createdBeforeGuards + 1);
+
+    // The paused second room resumes on the old Thread, which keeps its seat there.
+    const resumed = delivered.filter((entry) => entry.threadId === reviewerThread).slice(2);
+    expect(resumed.map((entry) => entry.context)).toEqual([expect.stringContaining("shadow task")]);
+    expect(resumed[0]?.context).toContain("shadow follow-up");
+    expect(resumed[0]?.context).not.toContain("second task");
+    const shadowAfter = (await host.get({ roomId: shadowRoom.roomId })).room!.members[0]!;
+    expect(shadowAfter).toMatchObject({ threadId: reviewerThread, lastRosterVersion: 1 });
+
+    // A broken session fails as reported: no fallback to room defaults and no Thread created.
+    brokenSeats.add(peer!.threadId);
+    await expect(
+      host.resetMember({ roomId: room.roomId, memberHandle: "peer" }),
+    ).rejects.toMatchObject({
+      code: "DELEGATION_FAILED",
+      message: "Session file is corrupted",
+    });
+    expect(created).toHaveLength(createdBeforeGuards + 1);
+    brokenSeats.delete(peer!.threadId);
+
+    // Unknown seats, removed seats and unknown rooms are rejected before anything is created.
+    for (const target of [
+      { roomId: room.roomId, memberId: "385fb23e-8beb-49eb-b450-23e76ec013c5" },
+      { roomId: room.roomId, memberHandle: "nobody" },
+      { roomId: "746485d4-46a0-4ec6-b15f-c2fa5dec3030", memberId: reviewer!.memberId },
+    ]) {
+      await expect(host.resetMember(target)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    }
+    await host.removeMember({ roomId: room.roomId, memberId: peer!.memberId });
+    await expect(
+      host.resetMember({ roomId: room.roomId, memberId: peer!.memberId }),
+    ).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+      message: "Cannot rebind a removed group member",
+    });
+    await expect(
+      host.resetMember({ roomId: room.roomId, memberHandle: "peer" }),
+    ).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+      message: "Unknown group handle @peer",
+    });
+    expect(created).toHaveLength(createdBeforeGuards + 1);
+
+    // When the moved seat cannot be persisted, the created Thread is reported and the seat stays.
+    vi.spyOn(fixture.mappingStore, "saveGroupRoom").mockRejectedValueOnce(
+      new Error("Synthetic saveGroupRoom failure"),
+    );
+    const failure = (await host
+      .resetMember({ roomId: room.roomId, memberId: reviewer!.memberId })
+      .catch((error: unknown) => error)) as DelegationControlError;
+    expect(failure).toBeInstanceOf(DelegationControlError);
+    expect(failure).toMatchObject({
+      code: "DELEGATION_FAILED",
+      message: "Synthetic saveGroupRoom failure",
+    });
+    const reportedThreads = failure.details?.createdThreads as Array<{
+      memberIndex: number;
+      displayName: string;
+      threadId: string;
+    }>;
+    expect(reportedThreads).toEqual([
+      { memberIndex: 0, displayName: reviewer!.displayName, threadId: expect.any(String) },
+    ]);
+    expect(reportedThreads[0]!.threadId).not.toBe(result.member.threadId);
+    expect(created).toHaveLength(createdBeforeGuards + 2);
+    expect(await seat()).toMatchObject({
+      threadId: result.member.threadId,
+      formerThreadIds: [reviewerThread],
+    });
+
+    // Room-wide reset walks the seats in order: running members are skipped, other failures are
+    // reported, removed members are left alone, and the result carries the latest room snapshot.
+    const { room: batchRoom } = await host.create({
+      defaultCwd: "/synthetic",
+      members: [
+        { kind: "harness", harnessId: piHarnessId, handle: "idle" },
+        { kind: "harness", harnessId: piHarnessId, handle: "busy" },
+        { kind: "harness", harnessId: piHarnessId, handle: "broken" },
+        { kind: "harness", harnessId: piHarnessId, handle: "gone" },
+      ],
+    });
+    const [idle, busy, broken, gone] = batchRoom.members;
+    await host.updateMember({
+      roomId: batchRoom.roomId,
+      memberId: idle!.memberId,
+      showInSidebar: true,
+    });
+    await host.removeMember({ roomId: batchRoom.roomId, memberId: gone!.memberId });
+    officialTurns.set(busy!.threadId, "turn-official");
+    brokenSeats.add(broken!.threadId);
+    const createdBeforeBatch = created.length;
+    const batchGate = Promise.withResolvers<void>();
+    const tailGate = Promise.withResolvers<void>();
+    gateCreate = batchGate.promise;
+    gateInspect = tailGate.promise;
+    const batchResetting = host.resetMembers({ roomId: batchRoom.roomId });
+    await vi.waitFor(() => expect(created).toHaveLength(createdBeforeBatch + 1));
+    const inspectedBatchSeats = () =>
+      inspected.filter((threadId) =>
+        batchRoom.members.some((member) => member.threadId === threadId),
+      );
+    expect(inspectedBatchSeats()).toEqual([idle!.threadId]);
+    batchGate.resolve();
+    // Hold the trailing broken seat mid-inspection and change room metadata while the batch is
+    // still running, so a batch that returned the last success snapshot would miss this write.
+    await vi.waitFor(() =>
+      expect(inspectedBatchSeats()).toEqual([idle!.threadId, broken!.threadId]),
+    );
+    const tailSnapshot = (await fixture.mappingStore.getGroupRoom(batchRoom.roomId))!;
+    await fixture.mappingStore.saveGroupRoom({
+      ...tailSnapshot,
+      title: "Concurrent tail write",
+    });
+    tailGate.resolve();
+    gateInspect = null;
+    gateCreate = null;
+
+    const batch = groupsResetMembersResultSchema.parse(await batchResetting);
+    expect(batch.reset).toEqual([{ memberId: idle!.memberId, displayName: idle!.displayName }]);
+    expect(batch.skipped).toEqual([
+      {
+        memberId: busy!.memberId,
+        displayName: busy!.displayName,
+        reason: expect.stringContaining("Turn is still running"),
+      },
+    ]);
+    expect(batch.failed).toEqual([
+      {
+        memberId: broken!.memberId,
+        displayName: broken!.displayName,
+        message: "Session file is corrupted",
+      },
+    ]);
+    expect(inspectedBatchSeats()).toEqual([idle!.threadId, broken!.threadId]);
+    expect(created).toHaveLength(createdBeforeBatch + 1);
+    expect(batch.room.members.find((member) => member.memberId === idle!.memberId)).toMatchObject({
+      handle: "idle",
+      showInSidebar: true,
+      lastRosterVersion: 0,
+      threadId: expect.stringContaining("thread-reset-"),
+      formerThreadIds: [idle!.threadId],
+    });
+    expect(
+      batch.room.members.find((member) => member.memberId === idle!.memberId)?.threadId,
+    ).not.toBe(idle!.threadId);
+    // The trailing skip/failure happens after the last success, so the batch must surface the
+    // metadata write that landed during it rather than the last reset snapshot.
+    expect(batch.room.title).toBe("Concurrent tail write");
+    expect(batch.room).toEqual((await host.get({ roomId: batchRoom.roomId })).room);
+    officialTurns.delete(busy!.threadId);
+    brokenSeats.delete(broken!.threadId);
+  } finally {
+    host.close();
+  }
 });
 
 it("appends system notices without waking members, changing humanEpoch/relayPaused, or cancelling queued relays", async () => {
@@ -2560,6 +3234,7 @@ it("guards stale turn commits and compaction markers with binding generations an
       expect(m.lastMemoryVersion).toBe(1);
     });
 
+    host.threadCompacted(threadU);
     await host.post({
       roomId,
       content: `${formatGroupMemberMentionLink("a", member!.memberId)} steady state after ABA`,
@@ -3947,6 +4622,7 @@ it("auto-rebinds group members on cross-harness handoff, delivers role + handoff
     roleSnapshot: { slug: role.slug, name: role.name },
     showInSidebar: false,
     threadId: handedOff.threadId,
+    formerThreadIds: [worker.threadId],
     harnessId: "claude-code",
     lastRosterVersion: 0,
     lastMemoryVersion: 0,
@@ -3998,8 +4674,8 @@ it("auto-rebinds group members on cross-harness handoff, delivers role + handoff
   ]);
 });
 
-it("auto-rebinds a group member handed off to official Codex and lets the Codex seat reply in the group", async () => {
-  const { fixture, call, create, post, read, started, answer, nativeReply, nativeInitialize } =
+it.each(["live", "restarted"])("wakes a Codex role after handoff (%s Host)", async (state) => {
+  let { fixture, call, create, post, read, started, answer, nativeReply, nativeInitialize } =
     await setup();
   await nativeInitialize();
   const role = rolesSaveResultSchema.parse(
@@ -4050,8 +4726,26 @@ it("auto-rebinds a group member handed off to official Codex and lets the Codex 
     name: "Architect",
   });
 
-  // Wake the rebound Codex member in the group: starts natively without needing thread/resume.
+  if (state === "restarted") {
+    const { mappingStoreDirectory } = fixture;
+    await closeFixture(fixture);
+    fixtures.splice(fixtures.indexOf(fixture), 1);
+    ({ fixture, post, read, nativeReply, nativeInitialize } = await setup({
+      mappingStoreDirectory,
+    }));
+    await nativeInitialize();
+    expect(await fixture.mappingStore.getThreadHandoff?.(handedOff.threadId)).toEqual(
+      handedOff.handoff,
+    );
+  }
   await post(room.roomId, `${formatGroupMemberMentionLink("Arch", arch.memberId)} refine API`);
+  if (state === "restarted") {
+    expect(
+      await nativeReply("thread/resume", {
+        thread: { id: handedOff.threadId, status: { type: "idle" }, turns: [] },
+      }),
+    ).toEqual({ threadId: handedOff.threadId, excludeTurns: true });
+  }
   const turnStart = await nativeReply("turn/start", {
     turn: { id: "codex-turn-1", status: "inProgress", items: [] },
   });
@@ -4254,12 +4948,29 @@ it("migrates queued pending wakes to the target Thread and excludes prior-thread
     expect(outcome.failures).toEqual([]);
     expect(outcome.reboundGroups).toHaveLength(1);
 
+    const formerSource = await host.rebindThreadsForHandoff({
+      sourceThreadId: memberA.threadId,
+      targetThread: { threadId: "target-thread-unseated", harnessId: "claude-code" },
+    });
+    expect(formerSource).toEqual({ reboundGroups: [], failures: [] });
+
     await vi.waitFor(() => expect(delivered).toHaveLength(1));
     expect(delivered[0]?.threadId).toBe("target-thread-migrated");
     expect(delivered[0]?.context).toContain("MemberB broadcast");
     expect(delivered[0]?.context).toContain("queued before handoff");
     // MemberA's own reply from its old thread (seq 2) must NOT be redelivered as unread.
     expect(delivered[0]?.context).not.toContain("MemberA old-thread reply");
+    await host.post({
+      roomId: room.roomId,
+      content: "new wake",
+      targetMemberIds: [memberA.memberId],
+    });
+    await vi.waitFor(() =>
+      expect(delivered.map(({ threadId }) => threadId)).toEqual([
+        "target-thread-migrated",
+        "target-thread-migrated",
+      ]),
+    );
   } finally {
     host.close();
   }
@@ -5542,6 +6253,8 @@ it("preserves memberId identity during CLI/turn dedup, serializes dedup inside r
   >();
   let memoryOnlyRoomId: string | null = null;
   const wrappedStore = {
+    listGroupRoomIds: async () => [...(await rawStore.listGroupRoomIds()), ...memoryRooms.keys()],
+    readFormerGroupSeatThreads: rawStore.readFormerGroupSeatThreads.bind(rawStore),
     listGroupRooms: async () => {
       const diskRooms = await rawStore.listGroupRooms();
       return [...diskRooms, ...memoryRooms.values().map((r) => structuredClone(r))];
@@ -6496,7 +7209,12 @@ it("suppresses failure notices when a single member turn fails after turn/interr
 });
 
 it("tags group turn completions with roomId, suppresses [[NO_REPLY]], and keeps 1:1 turns unrouted", async () => {
-  const { fixture, create, post, started, answer } = await setup();
+  const { fixture, create, post, started, answer } = await setup({
+    onDelegationApi: (registration) => {
+      registration.setTurnNotificationFilter?.(() => true);
+      return undefined;
+    },
+  });
   const events: ClientChannelEvent[] = [];
   const stop = fixture.host.clientEvents.subscribe((event) => events.push(event));
   try {
@@ -6522,14 +7240,14 @@ it("tags group turn completions with roomId, suppresses [[NO_REPLY]], and keeps 
         }),
       );
     });
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        type: "changed",
-        threadId: piMember.threadId,
-        method: "turn/completed",
-        groupNotificationPending: true,
-      }),
+    const groupChanged = events.find(
+      (event) =>
+        event.type === "changed" &&
+        event.threadId === piMember.threadId &&
+        event.method === "turn/completed",
     );
+    expect(groupChanged).toMatchObject({ groupNotificationPending: true });
+    expect(groupChanged).not.toHaveProperty("delegationNotificationSuppressed");
 
     // 2. Group-awakened silent [[NO_REPLY]] -> group-turn-notification with silent: true.
     events.length = 0;
@@ -6562,6 +7280,7 @@ it("tags group turn completions with roomId, suppresses [[NO_REPLY]], and keeps 
     expect(directChanged).not.toHaveProperty("groupRoomId");
     expect(directChanged).not.toHaveProperty("groupNotificationPending");
     expect(directChanged).not.toHaveProperty("groupNotificationSuppressed");
+    expect(directChanged).toHaveProperty("delegationNotificationSuppressed", true);
     expect(events.some((event) => event.type === "group-turn-notification")).toBe(false);
 
     // 4. Group-awakened failed turn -> non-silent group-turn-notification with roomId and failed: true.

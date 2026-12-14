@@ -1,4 +1,6 @@
 export const NODE_VERSION = "24.22.1";
+// Installer metadata target only. Platform package targets remain architecture-specific.
+export const UNIVERSAL_MACOS_INSTALLER_TARGET = "macos-universal";
 export const NODE_DIST_BASE_URL = `https://nodejs.org/dist/v${NODE_VERSION}`;
 
 export const RELEASE_TARGETS = Object.freeze({

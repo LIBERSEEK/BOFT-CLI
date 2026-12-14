@@ -58,6 +58,8 @@
 
 ## 快速开始
 
+macOS 和 Windows 上，通过 `boft launch` 启动官方 Codex Desktop 或通过 `boft web` 打开浏览器时，BOFT CLI 也会启动常驻托盘。托盘可重新打开启动选择页；静默启动不会创建主窗口。详见[独立 Web 与启动方式](../product/standalone-web.md)。
+
 **方式一：npm**（macOS / Windows / Linux）
 
 ```bash

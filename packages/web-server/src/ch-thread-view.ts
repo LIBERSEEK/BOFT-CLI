@@ -7,6 +7,7 @@ import {
   measureTruncatedDiffStats,
   webToolOutputPreviews,
   type THREAD_STEER_STRICT_TARGET_FIELD,
+  type ClientChannelEvent,
   type ClientFileOperation,
   type ClientItemTruncation,
   type ClientTruncatedDiffStats,
@@ -19,9 +20,14 @@ import {
   type WebTurnFileSummary,
 } from "@codexhost/shared-contracts";
 import { externalImportHistoryItems } from "./ch-external-import-history.ts";
+import { nativeBrowserCommentary } from "./native-browser-commentary.ts";
 import { nativeHeartbeatText } from "./native-heartbeat.ts";
+import {
+  normalizeCollabAgentToolCall,
+  normalizeNativeSubAgentSpawn,
+} from "./collab-tool-normalize.ts";
 import { conversationItems } from "./ch-file-operations.ts";
-import { SessionLog, type ProjectionListener } from "./session-log.ts";
+import { SessionLog, type ProjectionListener, type WireEvent } from "./session-log.ts";
 import { threadListTitle } from "./ch-thread-title.ts";
 import { threadRecencyMs } from "./ch-thread-time.ts";
 import { summarizeTurnDiffs, type SummarizableFileDiff } from "./ch-turn-changes.ts";
@@ -79,6 +85,15 @@ export interface ChThread {
   turns: ChTurn[];
   historyMode?: "legacy" | "paginated";
   parentThreadId?: string | null;
+  attachedToThreadId?: string | null;
+  ephemeral?: boolean;
+  source?: unknown;
+  threadSource?: string | null;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  agentNickname?: string | null;
+  agentRole?: string | null;
+  agentPath?: string | null;
   forkedFromId?: string | null;
   canAcceptDirectInput?: boolean;
   [THREAD_STEER_STRICT_TARGET_FIELD]?: boolean;
@@ -342,6 +357,31 @@ function itemOf(
         itemId,
         changes: hostFileChanges(item.changes, itemTruncation(item)),
       };
+    case "collabAgentToolCall":
+    case "subAgentActivity": {
+      const collab =
+        item.type === "subAgentActivity"
+          ? normalizeNativeSubAgentSpawn(item)
+          : normalizeCollabAgentToolCall(item);
+      if (!collab) return undefined;
+      const description =
+        collab.prompt?.split(/\r?\n/u)[0]?.trim() ||
+        (collab.receiverThreadIds.length > 0
+          ? `${collab.tool} (${collab.receiverThreadIds.length})`
+          : collab.tool);
+      return {
+        type: "toolExecution",
+        itemId,
+        toolName: "subagent_collab",
+        arguments: {
+          description,
+          codexhostCollab: collab,
+        },
+        output: {
+          content: [{ type: "text", text: JSON.stringify(collab) }],
+        },
+      };
+    }
     case "contextCompaction":
       return { type: "contextCompaction", itemId };
     default:
@@ -373,6 +413,19 @@ function outcome(turn: ChTurn): TurnOutcomeShape {
       : { status: "succeeded" };
 }
 
+function isEligibleHandoffTurnEnd(event: WireEvent): boolean {
+  if (event.type !== "turn/end") return false;
+  const kind = (event.data as { reason?: { kind?: unknown } } | undefined)?.reason?.kind;
+  return kind === "completed" || kind === "unknown";
+}
+
+export type ChHandoffTurnBoundary =
+  { kind: "turn"; lastTurnId: string } | { kind: "deferToHost" } | { kind: "unavailable" };
+
+export type ChItemDeltaEvent = Extract<ClientChannelEvent, { type: "item-delta" }>;
+
+const DEFAULT_DELTA_COALESCE_MS = 16;
+
 interface TurnView {
   readonly turn: number;
   projector: TurnProjector | undefined;
@@ -383,6 +436,8 @@ interface TurnView {
   completed: Set<string>;
   imageViewPaths: Map<string, string | undefined>;
   imageViewAttachments: Map<string, unknown>;
+  pendingTrailingWhitespace: Map<string, string>;
+  deltaBlockedItems: Set<string>;
   fileChangeSummary?: WebTurnFileSummary[];
   done: boolean;
 }
@@ -534,6 +589,8 @@ export interface ChThreadViewOptions {
   loadTurn?: (turnId: string) => Promise<ChTurn | undefined>;
   /** Rewrite projected text fields (for example translating peer thread links). */
   projectText?: ((text: string) => string) | undefined;
+  /** Micro-batch interval for rapid live `item-delta` bursts after 0 ms first-token flush (defaults to 16 ms). */
+  deltaCoalesceMs?: number;
 }
 
 /** The journal is a disposable rendering buffer; every authoritative value remains in CH. */
@@ -544,9 +601,35 @@ export class ChThreadView {
   private readonly compactToolOutputs: boolean;
   private readonly loadTurn: ((turnId: string) => Promise<ChTurn | undefined>) | undefined;
   private readonly projectText: (text: string) => string;
+  private readonly hasProjectText: boolean;
+  private readonly deltaCoalesceMs: number;
+  private lastDeltaFlushAt = -Infinity;
+  private deltaFlushTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly pendingDeltas = new Map<
+    string,
+    {
+      turnId: string;
+      itemId: string;
+      kind: ChItemDeltaEvent["kind"];
+      chunks: string[];
+      length: number;
+    }
+  >();
+  private finishedInProgressTurn = false;
   private retired = false;
+  get lastUpdateFinishedInProgressTurn(): boolean {
+    return this.finishedInProgressTurn;
+  }
   retire(): void {
+    this.clearDeltaBatch();
     this.retired = true;
+  }
+  private clearDeltaBatch(): void {
+    if (this.deltaFlushTimer !== undefined) {
+      clearTimeout(this.deltaFlushTimer);
+      this.deltaFlushTimer = undefined;
+    }
+    this.pendingDeltas.clear();
   }
   protected ensureCurrent(): void {
     if (this.retired)
@@ -558,7 +641,7 @@ export class ChThreadView {
     onProjection: ProjectionListener,
     private turnStart = 0,
     sequenceStart = 0,
-    hasEarlier: () => boolean = () => false,
+    private readonly hasEarlier: () => boolean = () => false,
     protected readonly projectInput: (content: unknown[]) => unknown[] = (content) => content,
     private readonly projectImage: (path: string, projectionKey: string) => unknown = () =>
       undefined,
@@ -566,7 +649,9 @@ export class ChThreadView {
   ) {
     this.compactToolOutputs = options?.compactToolOutputs === true;
     this.loadTurn = options?.loadTurn;
+    this.hasProjectText = options?.projectText !== undefined;
     this.projectText = options?.projectText ?? ((text) => text);
+    this.deltaCoalesceMs = Math.max(0, options?.deltaCoalesceMs ?? DEFAULT_DELTA_COALESCE_MS);
     const published = new Map<string, string>();
     this.log = new SessionLog(
       {
@@ -666,6 +751,22 @@ export class ChThreadView {
     return this.turnIdForRenderTurn(turn);
   }
 
+  /** Resolve a handoff boundary from the current view; omit lastTurnId when earlier pages may hold an eligible Turn. */
+  handoffTurnBoundary(atSeq?: number): ChHandoffTurnBoundary {
+    this.ensureCurrent();
+    if (atSeq !== undefined) {
+      const lastTurnId = this.forkTurnId(atSeq);
+      return lastTurnId ? { kind: "turn", lastTurnId } : { kind: "unavailable" };
+    }
+    for (let index = this.log.events.length - 1; index >= 0; index -= 1) {
+      const event = this.log.events[index];
+      if (!event || !isEligibleHandoffTurnEnd(event)) continue;
+      const lastTurnId = this.turnIdForRenderTurn((event.data as { turn: number }).turn);
+      if (lastTurnId) return { kind: "turn", lastTurnId };
+    }
+    return this.hasEarlier() ? { kind: "deferToHost" } : { kind: "unavailable" };
+  }
+
   /** Exact user/message coordinate of the settled native tail, never a Web Turn number. */
   editableMessage(): { seq: number; turnId: string; input: unknown[] } | undefined {
     this.ensureCurrent();
@@ -721,8 +822,166 @@ export class ChThreadView {
     this.publishFileChanges();
   }
 
+  /**
+   * Append an offset-checked Host `item-delta` directly in O(1) without reading a full snapshot.
+   * Flushes the first token immediately (0 ms) and micro-batches rapid bursts within `deltaCoalesceMs`
+   * (16 ms). Returns `false` on any offset mismatch or missing Turn/Item so the caller reconciles
+   * via `/v1/snapshot`.
+   */
+  applyItemDelta(event: ChItemDeltaEvent): boolean {
+    if (this.retired) return false;
+    const view = this.turns.get(event.turnId);
+    if (!view || view.done || !view.projector) {
+      this.flushPendingDeltas();
+      return false;
+    }
+    if (!view.started.has(event.itemId) || view.completed.has(event.itemId)) {
+      this.flushPendingDeltas();
+      return false;
+    }
+    const existing = view.items.get(event.itemId);
+    if (!existing) {
+      this.flushPendingDeltas();
+      return false;
+    }
+    if (event.kind === "text") {
+      if (
+        existing.type !== "agentMessage" ||
+        this.hasProjectText ||
+        view.deltaBlockedItems.has(event.itemId)
+      ) {
+        this.flushPendingDeltas();
+        return false;
+      }
+      // Reconcile possible native directives from a snapshot before publishing any prefix.
+      const startsCommentary = existing.phase === "commentary" && event.offset === 0;
+      const mayHaveHeartbeat = existing.phase == null || existing.phase === "final_answer";
+      if (
+        this.harnessId === "codex" &&
+        ((startsCommentary && event.delta.startsWith(":")) ||
+          (mayHaveHeartbeat && event.delta.includes("<")))
+      ) {
+        this.flushPendingDeltas();
+        return false;
+      }
+    } else if (event.kind === "reasoning") {
+      if (existing.type !== "reasoning") {
+        this.flushPendingDeltas();
+        return false;
+      }
+    } else if (event.kind === "command") {
+      if (existing.type !== "commandExecution") {
+        this.flushPendingDeltas();
+        return false;
+      }
+    } else {
+      this.flushPendingDeltas();
+      return false;
+    }
+    const key = `${event.turnId}\0${event.itemId}`;
+    const pending = this.pendingDeltas.get(key);
+    if (pending && pending.kind !== event.kind) {
+      this.flushPendingDeltas();
+      return false;
+    }
+    const baseLength =
+      event.kind === "command"
+        ? existing.type === "commandExecution"
+          ? (existing.output ?? "").length
+          : -1
+        : existing.type === "agentMessage" || existing.type === "reasoning"
+          ? existing.text.length + (view.pendingTrailingWhitespace.get(event.itemId)?.length ?? 0)
+          : -1;
+    const localLength = baseLength + (pending?.length ?? 0);
+    if (localLength !== event.offset) {
+      this.flushPendingDeltas();
+      return false;
+    }
+    if (event.delta === "") return true;
+    if (pending) {
+      pending.chunks.push(event.delta);
+      pending.length += event.delta.length;
+    } else {
+      this.pendingDeltas.set(key, {
+        turnId: event.turnId,
+        itemId: event.itemId,
+        kind: event.kind,
+        chunks: [event.delta],
+        length: event.delta.length,
+      });
+    }
+    const now = Date.now();
+    const elapsed = now - this.lastDeltaFlushAt;
+    if (this.deltaFlushTimer === undefined) {
+      if (this.deltaCoalesceMs <= 0 || elapsed >= this.deltaCoalesceMs) {
+        this.flushPendingDeltas(now);
+      } else {
+        const delay = Math.max(1, this.deltaCoalesceMs - elapsed);
+        this.deltaFlushTimer = setTimeout(() => {
+          this.deltaFlushTimer = undefined;
+          this.flushPendingDeltas();
+        }, delay);
+        this.deltaFlushTimer.unref();
+      }
+    }
+    return true;
+  }
+
+  flushPendingDeltas(now = Date.now()): void {
+    if (this.deltaFlushTimer !== undefined) {
+      clearTimeout(this.deltaFlushTimer);
+      this.deltaFlushTimer = undefined;
+    }
+    if (this.pendingDeltas.size === 0 || this.retired) {
+      this.pendingDeltas.clear();
+      return;
+    }
+    let commandUpdated = false;
+    for (const { turnId, itemId, kind, chunks } of this.pendingDeltas.values()) {
+      const delta = chunks.length === 1 ? chunks[0]! : chunks.join("");
+      if (!delta) continue;
+      const view = this.turns.get(turnId);
+      const projector = view?.projector;
+      const existing = view?.items.get(itemId);
+      if (!view || view.done || !projector || !existing || view.completed.has(itemId)) continue;
+      if (kind === "text" && existing.type === "agentMessage") {
+        if (
+          this.harnessId === "codex" &&
+          (existing.phase == null || existing.phase === "final_answer")
+        ) {
+          const combined = (view.pendingTrailingWhitespace.get(itemId) ?? "") + delta;
+          const trimmed = combined.trimEnd();
+          const trailing = combined.slice(trimmed.length);
+          if (trailing) view.pendingTrailingWhitespace.set(itemId, trailing);
+          else view.pendingTrailingWhitespace.delete(itemId);
+          if (trimmed) {
+            existing.text += trimmed;
+            projector.itemUpdated(itemId, { type: "text.append", text: trimmed });
+          }
+        } else {
+          existing.text += delta;
+          projector.itemUpdated(itemId, { type: "text.append", text: delta });
+        }
+      } else if (kind === "reasoning" && existing.type === "reasoning") {
+        existing.text += delta;
+        projector.itemUpdated(itemId, { type: "text.append", text: delta });
+      } else if (kind === "command" && existing.type === "commandExecution") {
+        existing.output = (existing.output ?? "") + delta;
+        projector.itemUpdated(itemId, { type: "output.append", text: delta });
+        commandUpdated = true;
+      }
+    }
+    this.pendingDeltas.clear();
+    this.lastDeltaFlushAt = now;
+    if (commandUpdated) {
+      this.log.setProjection("codexhostToolOutput", Object.fromEntries(this.liveOutput));
+    }
+  }
+
   update(thread: ChThread, activeTurnId?: string | null): void {
     this.ensureCurrent();
+    this.flushPendingDeltas();
+    this.finishedInProgressTurn = false;
     const existingTurns = new Map(this.thread.turns.map((turn) => [turn.id, turn]));
     const projectionsByTurn = new Map<string, ReadonlyMap<string, HostItem | undefined>>();
     // The journal is append-only. Same-Turn input can append in place; input
@@ -793,14 +1052,15 @@ export class ChThreadView {
       blank: thread.turns.length === 0,
       lastPromptAt: threadRecencyMs(thread),
     });
+    let newlyCompleted: Set<string>;
     try {
-      this.projectTurns(thread, projectionsByTurn);
+      newlyCompleted = this.projectTurns(thread, projectionsByTurn);
     } finally {
       this.log.clock = undefined;
     }
-    if (this.compactToolOutputs) {
+    if (this.compactToolOutputs && newlyCompleted.size > 0) {
       this.thread.turns = this.thread.turns.map((turn) =>
-        this.turns.get(turn.id)?.done ? compactTurnToolOutputs(turn) : turn,
+        newlyCompleted.has(turn.id) ? compactTurnToolOutputs(turn) : turn,
       );
       compactLogToolOutputs(this.log);
     }
@@ -927,11 +1187,20 @@ export class ChThreadView {
   private displayItems(turn: ChTurn): ChItem[] {
     const items = conversationItems(turn);
     if (this.harnessId !== "codex") return items;
-    return externalImportHistoryItems(turn, items).map((item) => {
-      if (item.type !== "agentMessage" || (item.phase != null && item.phase !== "final_answer"))
-        return item;
+    return externalImportHistoryItems(turn, items).map((item, index, visible) => {
+      if (item.type !== "agentMessage") return item;
       const original = String(item.codexhostNativeText ?? item.text ?? "");
-      const text = nativeHeartbeatText(original, finished(turn.status));
+      let text: string;
+      if (item.phase === "commentary") {
+        // Native messages can lack a status. A following item also closes the commentary.
+        const settled =
+          finished(turn.status) ||
+          index < visible.length - 1 ||
+          (typeof item.status === "string" && finished(item.status));
+        text = nativeBrowserCommentary(original, settled);
+      } else if (item.phase == null || item.phase === "final_answer") {
+        text = nativeHeartbeatText(original, finished(turn.status));
+      } else return item;
       return text === original ? item : { ...item, text, codexhostNativeText: text };
     });
   }
@@ -1028,14 +1297,41 @@ export class ChThreadView {
     );
   }
 
+  private syncCodexRawTrailingWhitespace(turn: ChTurn, view: TurnView): void {
+    for (const item of conversationItems(turn)) {
+      if (item.type !== "agentMessage" || (item.phase != null && item.phase !== "final_answer"))
+        continue;
+      const original = String(item.codexhostNativeText ?? item.text ?? "");
+      const projected = nativeHeartbeatText(original, false);
+      if (projected === original) {
+        view.pendingTrailingWhitespace.delete(item.id);
+        view.deltaBlockedItems.delete(item.id);
+      } else if (original.startsWith(projected)) {
+        const withheld = original.slice(projected.length);
+        if (!withheld.includes("<") && withheld.trim() === "") {
+          view.pendingTrailingWhitespace.set(item.id, withheld);
+          view.deltaBlockedItems.delete(item.id);
+        } else {
+          view.pendingTrailingWhitespace.delete(item.id);
+          view.deltaBlockedItems.add(item.id);
+        }
+      } else {
+        view.pendingTrailingWhitespace.delete(item.id);
+        view.deltaBlockedItems.add(item.id);
+      }
+    }
+  }
+
   private projectTurns(
     thread: ChThread,
     projections?: ReadonlyMap<string, ReadonlyMap<string, HostItem | undefined>>,
-  ): void {
+  ): Set<string> {
+    const newlyCompleted = new Set<string>();
     let previousEnd = thread.createdAt * 1000;
     for (const turn of thread.turns) {
       const items = this.displayItems(turn);
       let view = this.turns.get(turn.id);
+      const hadOpenView = view !== undefined && !view.done;
       const complete = finished(turn.status);
       const start = nativeTime(turn.startedAt) ?? (complete ? previousEnd : Date.now());
       const end = Math.max(
@@ -1073,6 +1369,8 @@ export class ChThreadView {
           completed: new Set(),
           imageViewPaths: new Map(),
           imageViewAttachments: new Map(),
+          pendingTrailingWhitespace: new Map(),
+          deltaBlockedItems: new Set(),
           done: false,
         };
         this.turns.set(turn.id, view);
@@ -1080,6 +1378,9 @@ export class ChThreadView {
       if (!complete) this.log.clock = undefined;
       const projector = view.projector;
       if (view.done || !projector) continue;
+      if (this.harnessId === "codex" && !complete) {
+        this.syncCodexRawTrailingWhitespace(turn, view);
+      }
       const reasoningPreviewIds = new Set(
         items.filter((item) => item.type === "reasoning").map((item) => item.id),
       );
@@ -1166,7 +1467,10 @@ export class ChThreadView {
         view.items.set(item.id, projected);
         // CH publishes these display Items only once they have succeeded; they carry no status.
         const itemOutcome: HostItemOutcome | undefined =
-          item.status === "completed" || item.type === "webSearch" || item.type === "imageView"
+          item.status === "completed" ||
+          item.type === "webSearch" ||
+          item.type === "imageView" ||
+          item.type === "subAgentActivity"
             ? { status: "succeeded" }
             : item.status === "failed"
               ? {
@@ -1215,6 +1519,10 @@ export class ChThreadView {
         else projector.finish(outcome(turn), answer?.id ?? null);
         this.applyHostTruncatedPreviews(items, view.turn);
         view.done = true;
+        newlyCompleted.add(turn.id);
+        if (hadOpenView) this.finishedInProgressTurn = true;
+        view.pendingTrailingWhitespace.clear();
+        view.deltaBlockedItems.clear();
         for (const [itemId, item] of view.items) {
           if (item.type === "imageView") view.imageViewAttachments.set(itemId, item.attachment);
         }
@@ -1232,5 +1540,6 @@ export class ChThreadView {
         view.projector = undefined;
       }
     }
+    return newlyCompleted;
   }
 }

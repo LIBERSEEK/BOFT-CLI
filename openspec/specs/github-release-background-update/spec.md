@@ -3,24 +3,23 @@
 ## Purpose
 TBD - created by archiving change implement-github-release-update-flow. Update Purpose after archive.
 ## Requirements
-### Requirement: Host discovers one stable GitHub Release
-The update capability SHALL discover the latest stable codexhost version only from `https://api.github.com/repos/LiberSeek/BOFT-CLI/releases/latest`, SHALL compare its `v`-prefixed tag with the packaged current SemVer, and SHALL keep check failure non-blocking for normal application launch. It MUST NOT require a custom manifest, checksum sidecar, codexhost server, login, or embedded GitHub credential. Release-notes and asset download URLs SHALL be accepted when the GitHub owner is exactly `LiberSeek` or `LIBERSEEK`, and SHALL be rejected for any other owner spelling.
+### Requirement: Host discovers a stable Release from the configured GitHub repository and optional official mirror
+The update capability SHALL discover the latest stable BOFT CLI version from the configured GitHub repository and, when explicitly configured for that repository, its official CNB mirror. It SHALL compare the `v`-prefixed tag with the packaged current SemVer, protect freshly published releases by briefly waiting for GitHub when a mirror responds first with an older or equal version, and keep check failure non-blocking for normal application launch. Redirects MUST be followed manually hop-by-hop (at most 5 hops, HTTPS-only) against strict GitHub (`github.com`, `api.github.com`, `*.githubusercontent.com`) or CNB (`cnb.cool`, `asset.cnb.cool`) host allowlists without forwarding sensitive headers. Release-note and asset URLs MUST match the configured repository.
 
 #### Scenario: New stable Release exists
-- **WHEN** GitHub returns a non-draft, non-prerelease Release with a valid newer `v<semver>` tag
-- **THEN** Host SHALL report the current version, latest version, update availability, bounded plain-text GitHub Release body, and release-notes URL
+- **WHEN** GitHub or the official CNB mirror returns a non-draft, non-prerelease Release with a valid newer `v<semver>` tag
+- **THEN** Host SHALL report the current version, latest version, update availability, bounded plain-text Release body, and release-notes URL
 
-#### Scenario: GitHub uses either organization spelling
-- **WHEN** a Release notes URL or asset download URL uses owner `LiberSeek` or `LIBERSEEK` for `BOFT-CLI`
-- **THEN** Host SHALL accept that URL as this repository
-- **AND** SHALL reject any other owner spelling
+#### Scenario: Mirror is available
+- **WHEN** GitHub and the configured CNB mirror return valid metadata
+- **THEN** Host SHALL prefer the newest valid release and use only verified asset URLs and SHA-256 digests
 
-#### Scenario: GitHub is unavailable
-- **WHEN** an automatic update check times out, is rate-limited, or returns malformed data
-- **THEN** codexhost SHALL continue its normal managed Desktop behavior and expose a bounded retryable check failure
+#### Scenario: Discovery sources are unavailable
+- **WHEN** an automatic update check fails across configured sources
+- **THEN** Host SHALL continue normal managed Desktop behavior and expose a bounded retryable check failure
 
-### Requirement: Host selects only the packaged target asset
-Host SHALL derive the expected installer asset name from the packaged distribution target and the discovered version. It SHALL accept only that exact Release asset's HTTPS download URL, positive bounded size, and lowercase GitHub `sha256:` digest as installation input. Renderer MUST NOT provide or override a URL, digest, path, package, target, or version.
+### Requirement: Host selects only the packaged target asset and downloads from the fastest verified source
+Host SHALL derive the expected installer asset name from the packaged distribution target and the discovered version. It SHALL accept only that exact Release asset's HTTPS download URL(s) on GitHub and (for the official repository) CNB, positive bounded size, and lowercase `sha256:` digest as installation input. When multiple candidate download URLs exist, Update Manager SHALL concurrently probe them with lightweight `GET` `Range: bytes=0-0` requests, cancel losing probes immediately, stream from the winning source with a stall timeout, and automatically clean up and fall back to the alternate candidate if streaming, size verification, or SHA-256 verification fails. Renderer MUST NOT provide or override a URL, digest, path, package, target, or version.
 
 #### Scenario: Matching asset is complete
 - **WHEN** the current installer target is `windows-x64` and the Release contains exactly one valid `codexhost-<version>-windows-x64.exe` asset
@@ -46,7 +45,7 @@ The update capability SHALL read strict packaged distribution metadata and resol
 - **THEN** automatic update SHALL fail before download or process shutdown
 
 ### Requirement: Installer preparation reports bounded download progress
-The Host and Update Manager SHALL persist a `downloading` status for installer artifacts with nonnegative `downloadedBytes` and a positive `totalBytes` derived from the verified GitHub asset size, and SHALL also report `npmDownload` progress when an interactive npm prefetch is active. Renderer SHALL be able to read that status and display progress while preparation is active. Download completion SHALL be followed by the existing size and SHA-256 verification before the operation becomes `prepared` and before the Launcher stops the managed Desktop.
+The Host and Update Manager SHALL persist a `downloading` status for installer artifacts with nonnegative `downloadedBytes` and a positive `totalBytes` derived from the selected asset's verified size, and SHALL also report `npmDownload` progress when an interactive npm prefetch is active. Renderer SHALL be able to read that status and display progress while preparation is active. Download completion SHALL be followed by the existing size and SHA-256 verification before the operation becomes `prepared` and before the Launcher stops the managed Desktop.
 
 #### Scenario: macOS DMG download is active
 - **WHEN** a verified macOS Release asset is being downloaded

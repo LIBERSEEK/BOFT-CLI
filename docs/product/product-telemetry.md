@@ -13,7 +13,7 @@
 3. **物理上不可关联单个用户**：服务端每次只对对应日期和维度的计数器 `+1`，无法把任意两条请求关联到同一台机器或同一个人。
 4. **仅官方发行构建启用**：本地源码开发构建（`development`）与常见 CI 环境默认完全关闭（零出站请求）。
 
-## 完整上报字段清单（仅限以下 9 项）
+## 完整上报字段清单（仅限以下 10 项）
 
 所有请求在客户端发出前和服务端接收时均经过严格白名单校验（Zod `.strict()`）：
 
@@ -27,7 +27,15 @@
 | `surfaces` | 当天使用过的入口形态（`codex-desktop`、`web`、`web-desktop-shell`、`web-mobile`、`ssh-remote`、`cli`） | 否 |
 | `remoteAccess` | 当天实际发生已认证远程连接的通道类别（`official-relay`、`self-hosted-relay`、`tailscale-serve`、`tailscale-funnel`、`tailscale-ip`、`lan`、`custom-proxy`、`remote-peer`）；**不扫描未使用的本地配置，不上报任何域名或地址** | 否 |
 | `harnesses` | 当天发过消息的官方白名单 Harness ID；所有自定义或私有 Harness 统一折叠为 `custom` | 否 |
+| `starPromptEvents` | 侧边栏开源 Star 引导卡片的漏斗事件（`shown`、`clicked`、`starred-gh`、`opened-browser`、`dismissed`），本地终身去重、不含任何账号或仓库标识 | 否 |
 | `country` *(仅服务端)* | 仅在 `dailyActive: true` 时由 Cloudflare 边缘读取 2 位国家/地区码并累加计数；**绝不记录或存储客户端 IP 地址** | 否 |
+
+## 官方安装包下载完成匿名计数（`POST /v1/downloads/ping`）
+
+当官方发行版完成一次官方 `BytePioneer-AI/codex-host` 更新安装包下载并通过 SHA-256 校验后，客户端会异步（3 秒超时、失败静默忽略、不阻塞更新）向 `POST https://ext-stats.chost.dev/v1/downloads/ping` 发送一次零 ID 下载计数，用于统计 GitHub 与 CNB 镜像的下载分布与可用性：
+
+- 仅包含严格白名单字段：`version`、`source`（`"github"` 或 `"cnb"`）、`asset`、`platform`、`channel`（`"app"`），**绝不含任何设备 ID 或未知字段**；
+- 严格遵循与上方完全一致的关闭控制：仅官方发行构建启用，自动跳过源码开发构建（`development`）、CI 环境及非官方自定义仓库，并受 `CODEXHOST_TELEMETRY=0`、`DO_NOT_TRACK=1`、`CODEXHOST_TELEMETRY_URL=off`、`$CODEXHOST_DATA_DIR/telemetry-v1.json` 中 `"enabled": false` 立即关闭（零出站请求）；设置 `CODEXHOST_TELEMETRY_DEBUG=1` 时同样在 `stderr` 打印完整 URL 与 JSON 正文。
 
 ## 绝不采集的内容
 

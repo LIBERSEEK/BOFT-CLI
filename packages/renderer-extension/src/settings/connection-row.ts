@@ -4,6 +4,7 @@ import type { AgentGroupSection } from "../agent-group-preference.js";
 import type { RendererAgentAvailability } from "../agent-selection-state.js";
 import { createRendererAgentIcon } from "../renderer-agent-icon.js";
 import type { RendererAdapterStatus } from "../versioned-renderer-adapter.js";
+import type { ConnectionEnablementControl } from "./connection-enablement.js";
 import type {
   RendererConnectionAgentSnapshot,
   RendererConnectionCodexSnapshot,
@@ -14,8 +15,8 @@ import { createRendererSettingsBrandGlyph, createRendererSettingsIcon } from "./
 import type { RendererSettingsMessages } from "./localization.js";
 
 export type ConnectionAvailability =
-  RendererAgentAvailability | RendererAdapterStatus["state"] | "updating";
-export type ConnectionTone = "ready" | "checking" | "setup" | "failed";
+  RendererAgentAvailability | RendererAdapterStatus["state"] | "updating" | "disabled";
+export type ConnectionTone = "ready" | "checking" | "setup" | "failed" | "disabled";
 
 export interface ConnectionListItem {
   readonly key: string;
@@ -28,6 +29,10 @@ export interface ConnectionListItem {
   readonly install?: () => void;
   readonly installError?: string;
   readonly accessory?: HTMLElement;
+  readonly enablement?: ConnectionEnablementControl;
+  readonly enablementReadOnly?: boolean;
+  readonly enablementError?: string;
+  readonly restartToRelease?: boolean;
   readonly version?: HarnessVersionPanel;
 }
 
@@ -45,6 +50,7 @@ export interface ConnectionRowGroupController {
 }
 
 export interface ConnectionRowView {
+  readonly groupable: boolean;
   readonly element: HTMLElement;
   update(
     item: ConnectionListItem,
@@ -60,6 +66,7 @@ export function connectionStatusLabel(
   messages: RendererSettingsMessages,
   hasError = false,
 ): string {
+  if (availability === "disabled") return messages.connectionStatusDisabled;
   if (availability === "updating") return messages.connectionStatusUpdating;
   if (hasError && availability !== "notInstalled") return messages.connectionStatusError;
   if (availability === "ready") return messages.connectionStatusReady;
@@ -79,6 +86,7 @@ export function connectionStatusTone(
   availability: ConnectionAvailability,
   hasError = false,
 ): ConnectionTone {
+  if (availability === "disabled") return "disabled";
   if (availability === "updating") return "checking";
   if (hasError && availability !== "notInstalled") return "failed";
   if (availability === "ready") return "ready";
@@ -220,7 +228,7 @@ export function createConnectionRowView(
     if (row.dataset.connectionSelected !== nextSelected) {
       row.dataset.connectionSelected = nextSelected;
     }
-    const nextTabIndex = selected ? 0 : -1;
+    const nextTabIndex = selected || currentItem?.availability === "disabled" ? 0 : -1;
     if (row.tabIndex !== nextTabIndex) {
       row.tabIndex = nextTabIndex;
     }
@@ -228,6 +236,7 @@ export function createConnectionRowView(
 
   return {
     element: row,
+    groupable,
     setSelected,
     update(item, selected, select, group) {
       currentItem = item;
@@ -238,6 +247,7 @@ export function createConnectionRowView(
         row.dataset.connectionItem = item.key;
       }
       setSelected(selected);
+      row.dataset.connectionDisabled = String(item.availability === "disabled");
 
       const nextIconKey = identityIconSignature(item);
       if (renderedIconKey !== nextIconKey || !iconElement) {
@@ -368,6 +378,10 @@ export function createConnectionRowView(
         }
         if (groupToggleButton.getAttribute("aria-label") !== group.moveLabel) {
           groupToggleButton.setAttribute("aria-label", group.moveLabel);
+        }
+        const pressedValue = String(group.section === "main");
+        if (groupToggleButton.getAttribute("aria-pressed") !== pressedValue) {
+          groupToggleButton.setAttribute("aria-pressed", pressedValue);
         }
         if (groupToggleSection !== group.section) {
           groupToggleSection = group.section;

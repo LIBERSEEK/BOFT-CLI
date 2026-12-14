@@ -24,6 +24,7 @@ import {
   type ArtifactDownloadProgress,
   type ArtifactSource,
 } from "./artifact.js";
+import { reportReleaseDownload, type ReleaseDownloadReporter } from "./download-telemetry.js";
 import { compareSemanticVersions, type ReleaseTarget } from "./github-release.js";
 import {
   prefetchNpmRelease,
@@ -44,6 +45,7 @@ const NPM_CACHE_FILE_PATTERN =
 const RELEASE_TARGETS = new Set<ReleaseTarget>([
   "macos-arm64",
   "macos-x64",
+  "macos-universal",
   "windows-x64",
   "windows-arm64",
   "linux-x64",
@@ -72,7 +74,10 @@ export interface StageArtifactOptions {
   target: ReleaseTarget;
   assetName: string;
   source: ArtifactSource;
+  dataDirectory?: string;
+  environment?: NodeJS.ProcessEnv;
   download?: ArtifactDownloader;
+  reportDownload?: ReleaseDownloadReporter;
   onProgress?: (progress: ArtifactDownloadProgress) => void | Promise<void>;
   now?: () => number;
 }
@@ -583,6 +588,7 @@ export async function stageArtifact(options: StageArtifactOptions): Promise<Stag
   const source = validateArtifact(options.source);
   const now = options.now ?? Date.now;
   const download = options.download ?? downloadArtifact;
+  const reportDownload = options.reportDownload ?? reportReleaseDownload;
 
   const lock = await acquireStagingLock(root, now);
   if (!lock) {
@@ -615,6 +621,16 @@ export async function stageArtifact(options: StageArtifactOptions): Promise<Stag
       throw new Error("update artifact downloader returned a non-HTTPS URL");
     }
     await verifyDownloadedArtifact(source, temporaryPath, result);
+    void reportDownload({
+      version,
+      source,
+      finalUrl: result.finalUrl,
+      assetName,
+      platform: options.target === "macos-universal" ? "macos" : options.target,
+      distribution: "installer",
+      ...(options.dataDirectory ? { dataDirectory: options.dataDirectory } : {}),
+      ...(options.environment ? { environment: options.environment } : {}),
+    }).catch(() => undefined);
     await replaceFile(temporaryPath, artifactPath);
 
     const record: StagedUpdateRecord = {

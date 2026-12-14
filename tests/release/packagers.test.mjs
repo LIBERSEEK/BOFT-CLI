@@ -15,7 +15,10 @@ const root = path.resolve(import.meta.dirname, "../..");
 
 describe("platform packagers", () => {
   it("creates a standard ad-hoc signed macOS DMG", async () => {
-    const source = await readFile(path.join(root, "scripts/release/macos/package.sh"), "utf8");
+    const [source, dmgCreator] = await Promise.all([
+      readFile(path.join(root, "scripts/release/macos/package.sh"), "utf8"),
+      readFile(path.join(root, "scripts/release/macos/create-dmg.mjs"), "utf8"),
+    ]);
     expect(source).toContain('CONTENTS="$APP_PATH/Contents"');
     expect(source).toContain('RESOURCES="$CONTENTS/Resources"');
     expect(source).toContain('"$CONTENTS/Helpers/CodexHost.app"');
@@ -29,30 +32,28 @@ describe("platform packagers", () => {
     expect(source).toContain("codexhost.icns");
     expect(source).toContain("NSMicrophoneUsageDescription");
     expect(createMacosShellInfoPlist("0.26.1")).toContain("NSMicrophoneUsageDescription");
-    expect(source).toContain("create-dmg");
-    expect(source).toContain("--window-size 800 400");
-    expect(source).toContain("--window-pos 200 120");
-    expect(source).toContain('DMG_APP_NAME="BOFT.app"');
+    expect(source).toContain("create-dmg.mjs");
+    expect(dmgCreator).toContain('"--volname"');
+    expect(dmgCreator).toContain('"--window-size"');
+    expect(dmgCreator).toContain('"--window-pos"');
+    expect(dmgCreator).toContain('"--icon-size"');
+    expect(dmgCreator).toContain('"--app-drop-link"');
     expect(source).not.toContain("COMPAT_APP_NAME");
     expect(source).not.toContain("chflags hidden");
-    expect(source).toContain('--volname "BOFT CLI"');
     expect(source).toMatch(/<key>CFBundleDisplayName<\/key>\s*<string>BOFT CLI<\/string>/);
     expect(source).toMatch(/<key>CFBundleName<\/key>\s*<string>BOFT CLI<\/string>/);
     expect(source).toMatch(
       /<key>CFBundleIdentifier<\/key>\s*<string>com\.codexhost\.app<\/string>/,
     );
     expect(source).toMatch(/<key>CFBundleExecutable<\/key>\s*<string>codexhost<\/string>/);
-    expect(source).toContain("--icon-size 120");
-    expect(source).toContain('--icon "$DMG_APP_NAME" 200 190');
-    expect(source).toContain('--hide-extension "$DMG_APP_NAME"');
-    expect(source).not.toContain('--icon "codexhost.app"');
-    expect(source).toContain("--app-drop-link 600 185");
-    expect(source).toContain("installer-background.png");
-    expect(source).not.toContain("layout_dmg_window");
-    expect(source).not.toContain("osascript");
+    expect(dmgCreator).toContain('"BOFT.app"');
+    expect(dmgCreator).toContain("installer-background.png");
+    expect(dmgCreator).not.toContain("layout_dmg_window");
+    expect(dmgCreator).not.toContain("osascript");
     expect(source).not.toContain("hdiutil convert");
-    expect(source).not.toContain("ln -s /Applications");
-    expect(source).toContain("hdiutil verify");
+    expect(dmgCreator).toContain('"convert"');
+    expect(dmgCreator).toContain('"verify"');
+    expect(dmgCreator).not.toContain("ln -s /Applications");
     expect(source).not.toContain("ditto -c -k");
     expect(source).not.toContain("cargo-packager");
   });
@@ -151,6 +152,7 @@ describe("platform packagers", () => {
 
     expect(workflow).not.toContain("smoke-npm:");
     expect(workflow).not.toContain("npm view");
+    expect(workflow).toContain("relay-v2-binaries:");
     expect(workflow).toContain("publish-release:");
     const publishRelease = workflow.slice(workflow.indexOf("  publish-release:"));
     expect(publishRelease).toContain("gh release create");
@@ -158,8 +160,13 @@ describe("platform packagers", () => {
     expect(publishRelease).toContain('"boft-cli-${VERSION}-windows-arm64.exe"');
     expect(publishRelease).toContain('"boft-cli-${VERSION}-macos-x64.dmg"');
     expect(publishRelease).toContain('"boft-cli-${VERSION}-macos-arm64.dmg"');
+    expect(publishRelease).toContain('"boft-cli-${VERSION}-macos-universal.dmg"');
+    expect(workflow).toContain("Build universal macOS installer");
+    expect(workflow).toContain("verify-macos-universal.mjs");
     expect(publishRelease).toContain('"boft-cli-${VERSION}-linux-x64.tar.gz"');
     expect(publishRelease).toContain('"boft-cli-${VERSION}-linux-arm64.tar.gz"');
+    expect(publishRelease).toContain('"codexhost-relay-v2-linux-amd64"');
+    expect(publishRelease).toContain('"codexhost-relay-v2-linux-arm64"');
     expect(publishRelease).not.toContain('"codexhost-${VERSION}');
     expect(workflow).not.toContain("softprops/action-gh-release");
     expect(workflow).not.toContain("codexhost-*.sha256");

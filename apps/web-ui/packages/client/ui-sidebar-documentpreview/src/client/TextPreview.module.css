@@ -100,6 +100,7 @@
 .page {
   margin: 0;
   font: var(--dsw-font-markdown-code-block);
+  font-variant-ligatures: none;
   white-space: inherit;
 }
 
@@ -257,6 +258,12 @@
   box-sizing: border-box;
   height: 100%;
   padding: 12px 10px;
+}
+
+.loadingBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
 }
 
 .action {

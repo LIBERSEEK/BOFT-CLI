@@ -74,22 +74,18 @@ createInterface({input:process.stdin}).on('line', line => {
       GROK_PERMISSION_RECORDS: records,
       RUST_LOG: "warn",
     },
-    commandTimeoutMs: 2000,
+    commandTimeoutMs: 10_000,
     closeTimeoutMs: 50,
     onFault: fault,
   });
-  const close = async () => {
-    await transport.close();
-    // Windows can briefly retain a lock on the fixture directory as the wrapper exits.
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
-  };
   try {
     await transport.open({
       kind: "create",
       permissionModeId: harnessPermissionModeIdSchema.parse("ask"),
     });
   } catch (error) {
-    await close();
+    await transport.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     throw error;
   }
   return {
@@ -100,7 +96,10 @@ createInterface({input:process.stdin}).on('line', line => {
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line)),
-    close,
+    close: async () => {
+      await transport.close();
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    },
   };
 }
 

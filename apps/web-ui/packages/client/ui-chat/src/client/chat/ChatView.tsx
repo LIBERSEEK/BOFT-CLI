@@ -47,13 +47,14 @@ import {
   REMOTE_PEER_FILE_PROXY_PATH,
   REMOTE_PEER_HOST_ID_PREFIX,
   WEB_HANDOFF_PROJECTION,
-  type ThreadHandoffMetadata,
-} from "@codexhost/shared-contracts";
+} from "@codexhost/shared-contracts/constants";
+import type { ThreadHandoffMetadata } from "@codexhost/shared-contracts";
 import { fileMediaUrl, resolveWorkspacePath } from "@deepseek-ai/dsh-util-workspace-path";
 import { useSentMessageEditing } from "./SentMessageEditor.tsx";
 import { SelectionActions } from "./SelectionActions.tsx";
 import { ChatMarkdown } from "./ChatMarkdown.tsx";
 import { HandoffDivider } from "./HandoffDivider.tsx";
+import { HandoffHistory } from "./HandoffHistory.tsx";
 import { HandoffModal } from "./HandoffModal.tsx";
 import { useNearViewport } from "./near-viewport.ts";
 import css from "./ChatView.module.css";
@@ -134,14 +135,17 @@ function observedInputs(
 
 type PendingInput = PendingSubmission | InboxState["next-step"][number];
 
-type ChatNodeListProps = Omit<ComponentProps<typeof ChatNodeSeat>, "nodeKey" | "groupPart"> & {
+export type ChatNodeListProps = Omit<
+  ComponentProps<typeof ChatNodeSeat>,
+  "nodeKey" | "groupPart"
+> & {
   readonly entries: readonly RenderEntry[];
   readonly useChatGroup: ChatViewSlotProps["useChatGroup"];
   readonly pendingInputs: readonly PendingInput[];
   readonly lastInputTurn: number | undefined;
 };
 
-const ChatNodeList = memo(function ChatNodeList({
+export const ChatNodeList = memo(function ChatNodeList({
   entries,
   useChatGroup,
   pendingInputs,
@@ -241,6 +245,7 @@ export function ChatView({
   forkAt,
   openSession,
   handoff,
+  handoffHistory,
   handoffGroupBindings,
   loadHandoffGroupBindings,
   clearHandoffRequest,
@@ -647,16 +652,6 @@ export function ChatView({
                 )}
               </div>
             )}
-            {showHandoffDivider && (
-              <div ref={handoffGateRef} data-chat-near-viewport-gate="">
-                <HandoffDivider
-                  handoff={handoffMeta}
-                  hostId={remoteHostId}
-                  onOpenSource={openSession}
-                  t={t}
-                />
-              </div>
-            )}
             <ChatMarkdown
               key={sessionId}
               openExternalLink={openExternalLink}
@@ -667,6 +662,28 @@ export function ChatView({
               fileImages={fileImages}
               t={t}
             >
+              {showHandoffDivider && (
+                <div ref={handoffGateRef} data-chat-near-viewport-gate="">
+                  {handoffHistory ? (
+                    <HandoffHistory
+                      key={sessionId}
+                      targetId={sessionId}
+                      handoff={handoffMeta}
+                      readHistory={handoffHistory}
+                      hostId={remoteHostId}
+                      onOpenSource={openSession}
+                      t={t}
+                    />
+                  ) : (
+                    <HandoffDivider
+                      handoff={handoffMeta}
+                      hostId={remoteHostId}
+                      onOpenSource={openSession}
+                      t={t}
+                    />
+                  )}
+                </div>
+              )}
               <ChatNodeList
                 entries={visibleEntries}
                 pendingInputs={pendingInputs}

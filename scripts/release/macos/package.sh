@@ -54,16 +54,15 @@ for relative in \
 done
 
 OUTPUT_DIRECTORY="$(dirname "$DMG_PATH")"
-DMG_STAGE="$OUTPUT_DIRECTORY/.codexhost-dmg-stage-$$"
 ASSETS_DIR="$OUTPUT_DIRECTORY/.codexhost-dmg-assets-$$"
 cleanup() {
-  rm -rf "$DMG_STAGE" "$ASSETS_DIR"
+  rm -rf "$ASSETS_DIR"
 }
 trap cleanup EXIT
 
 CONTENTS="$APP_PATH/Contents"
 RESOURCES="$CONTENTS/Resources"
-rm -rf "$APP_PATH" "$DMG_STAGE"
+rm -rf "$APP_PATH"
 rm -f "$DMG_PATH"
 mkdir -p "$CONTENTS/MacOS" "$RESOURCES" "$OUTPUT_DIRECTORY"
 
@@ -112,6 +111,51 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 <dict>
   <key>CFBundleDisplayName</key>
   <string>BOFT CLI</string>
+  <key>CFBundleAllowMixedLocalizations</key>
+  <true/>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>ar</string>
+    <string>ca</string>
+    <string>cs</string>
+    <string>da</string>
+    <string>de</string>
+    <string>el</string>
+    <string>en</string>
+    <string>en-AU</string>
+    <string>en-GB</string>
+    <string>es</string>
+    <string>es-419</string>
+    <string>fi</string>
+    <string>fr</string>
+    <string>fr-CA</string>
+    <string>he</string>
+    <string>hi</string>
+    <string>hr</string>
+    <string>hu</string>
+    <string>id</string>
+    <string>it</string>
+    <string>ja</string>
+    <string>ko</string>
+    <string>ms</string>
+    <string>nl</string>
+    <string>no</string>
+    <string>pl</string>
+    <string>pt</string>
+    <string>pt-PT</string>
+    <string>ro</string>
+    <string>ru</string>
+    <string>sk</string>
+    <string>sl</string>
+    <string>sv</string>
+    <string>th</string>
+    <string>tr</string>
+    <string>uk</string>
+    <string>vi</string>
+    <string>zh-Hans</string>
+    <string>zh-Hant</string>
+    <string>zh-HK</string>
+  </array>
   <key>CFBundleExecutable</key>
   <string>codexhost</string>
   <key>CFBundleIconFile</key>
@@ -156,29 +200,8 @@ fi
 /usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$APP_PATH"
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 "$RESOURCES/runtime/node" -e 'if (process.version !== "v24.22.1") process.exit(1)'
-
-mkdir -p "$DMG_STAGE"
-# Keep the installed path stable for in-app updates and manual DMG replacement.
-DMG_APP_NAME="BOFT.app"
-/usr/bin/ditto "$APP_PATH" "$DMG_STAGE/$DMG_APP_NAME"
-/usr/bin/codesign --verify --deep --strict "$DMG_STAGE/$DMG_APP_NAME"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# create-dmg (https://github.com/create-dmg/create-dmg) builds the styled
-# standard DMG: window size, icon positions, Applications drop link, volume
-# icon and background are matched to the official example template.
-create-dmg \
-  --volname "BOFT CLI" \
-  --volicon "$RESOURCES/codexhost.icns" \
-  --background "$SCRIPT_DIR/assets/installer-background.png" \
-  --window-pos 200 120 \
-  --window-size 800 400 \
-  --icon-size 120 \
-  --icon "$DMG_APP_NAME" 200 190 \
-  --hide-extension "$DMG_APP_NAME" \
-  --app-drop-link 600 185 \
-  "$DMG_PATH" \
-  "$DMG_STAGE" >/dev/null
-/usr/bin/hdiutil verify "$DMG_PATH" >/dev/null
+node "$SCRIPT_DIR/create-dmg.mjs" "$APP_PATH" "$DMG_PATH"
 
 test -s "$DMG_PATH" || {
   echo "error: macOS DMG is missing or empty: $DMG_PATH" >&2

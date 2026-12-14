@@ -12,15 +12,17 @@ import { createPortal } from "react-dom";
 import clsx from "clsx";
 import {
   BUILTIN_ROLE_AVATAR_IDS,
+  type RoleAccentColor,
+  type SaveRoleAvatar,
+} from "@codexhost/shared-contracts/roles";
+import {
   harnessIdSchema,
   harnessThinkingOptionIdSchema,
   roleAccentColorSchema,
   roleModelToSelectionKey,
   selectionKeyToRoleModel,
   type AgentRole,
-  type RoleAccentColor,
   type SaveAgentRoleInput,
-  type SaveRoleAvatar,
 } from "@codexhost/shared-contracts";
 import type { ModelProviderGroup } from "@deepseek-ai/dsh-api-remotes/client";
 import {
@@ -41,24 +43,30 @@ import { RoleBadgeCard } from "./RoleBadgeCard.tsx";
 import { RoleHarnessIcon } from "./RoleHarnessIcon.tsx";
 import { RolePromptPopover } from "./RolePromptPopover.tsx";
 import { isRoleAvatarUploadEnabled, RoleAvatarUploadError, uploadRoleAvatar } from "./api.ts";
+import {
+  composeRoleModelKey,
+  roleBaseModels,
+  roleModelDisplayLabel,
+  roleModelSpeedLabel,
+  roleModelSpeedOptions,
+  splitRoleModelKey,
+  type RoleModelSpeed,
+} from "./role-model-speed.ts";
+import {
+  formatRoleThinkingEffortLabel,
+  nextThinkingOptionIdForModelChange,
+  resolveDefaultRoleModel,
+  resolveRoleThinkingEfforts,
+} from "./role-thinking.ts";
 import css from "./RoleEditorDrawer.module.css";
+
+export { resolveRoleThinkingEfforts } from "./role-thinking.ts";
 
 const ACCENT_COLORS: readonly RoleAccentColor[] = roleAccentColorSchema.options;
 
 export type RoleEditorTarget =
   | { readonly mode: "create"; readonly seed?: Partial<SaveAgentRoleInput> }
   | { readonly mode: "edit"; readonly role: AgentRole };
-
-export function resolveRoleThinkingEfforts(
-  availableModels: ModelProviderGroup["models"],
-  model: string,
-) {
-  const target =
-    model.length > 0
-      ? availableModels.find((candidate) => candidate.id === model)
-      : availableModels[0];
-  return target?.reasoning?.efforts ?? [];
-}
 
 export interface RoleEditorDrawerProps {
   readonly target: RoleEditorTarget | null;
@@ -199,6 +207,7 @@ export function RoleEditorDrawer({
   const harnessSelectId = useId();
   const modelSelectId = useId();
   const thinkingSelectId = useId();
+  const speedSelectId = useId();
   const instructionsInputId = useId();
 
   const [name, setName] = useState("");
@@ -342,21 +351,55 @@ export function RoleEditorDrawer({
     [harnesses, harnessId],
   );
   const harnessUnavailable = harnessId.length > 0 && selectedHarness === undefined;
-  const availableModels = selectedHarness?.models ?? [];
+  const availableModels = useMemo(() => selectedHarness?.models ?? [], [selectedHarness]);
+  const baseModels = useMemo(() => roleBaseModels(availableModels), [availableModels]);
+  const { baseKey: baseModelKey, speed } = useMemo(
+    () => splitRoleModelKey(availableModels, model),
+    [availableModels, model],
+  );
+  const defaultModel = useMemo(
+    () => resolveDefaultRoleModel(availableModels, selectedHarness?.defaultModelId),
+    [availableModels, selectedHarness?.defaultModelId],
+  );
   const selectedModel = useMemo(
     () =>
-      model.length > 0
-        ? availableModels.find((candidate) => candidate.id === model)
-        : availableModels[0],
-    [availableModels, model],
+      baseModelKey.length > 0
+        ? availableModels.find((candidate) => candidate.id === baseModelKey)
+        : defaultModel,
+    [availableModels, baseModelKey, defaultModel],
   );
   const modelUnavailable =
-    model.length > 0 && !availableModels.some((candidate) => candidate.id === model);
+    baseModelKey.length > 0 && !availableModels.some((candidate) => candidate.id === baseModelKey);
   const thinkingEfforts = useMemo(
-    () => resolveRoleThinkingEfforts(availableModels, model),
-    [availableModels, model],
+    () =>
+      resolveRoleThinkingEfforts(availableModels, baseModelKey, selectedHarness?.defaultModelId),
+    [availableModels, baseModelKey, selectedHarness?.defaultModelId],
   );
   const showThinking = thinkingEfforts.length > 0 || thinkingOptionId.length > 0;
+  const supportedSpeeds =
+    baseModelKey.length > 0 && !modelUnavailable ? roleModelSpeedOptions(selectedModel) : [];
+  // A saved speed the catalog no longer offers stays visible, marked unavailable, so the
+  // Role is never rewritten silently and Standard remains a way back.
+  const savedSpeedUnsupported = speed !== "standard" && !supportedSpeeds.includes(speed);
+  const speedOptions: RoleModelSpeed[] = [
+    "standard",
+    ...supportedSpeeds,
+    ...(savedSpeedUnsupported ? [speed] : []),
+  ];
+  const harnessSupportsSpeed = baseModels.some(
+    (candidate) => roleModelSpeedOptions(candidate).length > 0,
+  );
+  const speedHint =
+    supportedSpeeds.length > 0
+      ? savedSpeedUnsupported
+        ? "editor.speedSavedUnsupported"
+        : undefined
+      : !harnessSupportsSpeed
+        ? "editor.speedHarnessUnsupported"
+        : baseModelKey.length === 0
+          ? "editor.speedNeedsModel"
+          : "editor.speedUnsupported";
+  const speedLocked = supportedSpeeds.length === 0 && !savedSpeedUnsupported;
 
   if (!open || target === null) return null;
 
@@ -365,19 +408,32 @@ export function RoleEditorDrawer({
   const effectiveEditRole = isEdit ? (liveRole ?? baselineRole ?? target.role) : null;
   const harnessDisplayName = selectedHarness?.name ?? harnessId;
   const fallbackModelLabel =
-    model.length > 0
+    baseModelKey.length > 0
       ? (() => {
           try {
-            return selectionKeyToRoleModel(model);
+            return selectionKeyToRoleModel(baseModelKey);
           } catch {
-            return model;
+            return baseModelKey;
           }
         })()
       : undefined;
   const modelDisplayName =
     model.length > 0
-      ? (availableModels.find((candidate) => candidate.id === model)?.name ?? fallbackModelLabel)
-      : (defaultModelLabelOf?.(harnessId) ?? availableModels[0]?.name);
+      ? (roleModelDisplayLabel(availableModels, model) ??
+        (speed === "standard" || fallbackModelLabel === undefined
+          ? fallbackModelLabel
+          : `${fallbackModelLabel} · ${roleModelSpeedLabel(speed)}`))
+      : (defaultModelLabelOf?.(harnessId) ??
+        selectedHarness?.defaultModelLabel ??
+        defaultModel?.name);
+  const thinkingDisplayName =
+    thinkingOptionId.length > 0
+      ? formatRoleThinkingEffortLabel(
+          thinkingOptionId,
+          thinkingEfforts.find((effort) => effort.id === thinkingOptionId)?.name,
+          t,
+        )
+      : undefined;
   const stageAccent = ROLE_ACCENT_SWATCHES[accentColor];
 
   const handleHarnessChange = (nextHarnessId: string) => {
@@ -388,19 +444,28 @@ export function RoleEditorDrawer({
   };
 
   const handleModelChange = (nextModelId: string) => {
-    setModel(nextModelId);
+    const nextThinking = nextThinkingOptionIdForModelChange(
+      availableModels,
+      nextModelId,
+      thinkingOptionId,
+      selectedHarness?.defaultModelId,
+    );
     if (nextModelId.length === 0) {
-      if (thinkingOptionId.length > 0) setThinkingOptionId("");
+      setModel("");
+      if (nextThinking !== thinkingOptionId) setThinkingOptionId(nextThinking);
       return;
     }
     const nextModel = availableModels.find((candidate) => candidate.id === nextModelId);
-    if (
-      thinkingOptionId.length > 0 &&
-      nextModel !== undefined &&
-      !(nextModel.reasoning?.efforts.some((effort) => effort.id === thinkingOptionId) ?? false)
-    ) {
-      setThinkingOptionId("");
+    const nextSpeed =
+      speed !== "standard" && roleModelSpeedOptions(nextModel).includes(speed) ? speed : "standard";
+    setModel(composeRoleModelKey(availableModels, { baseKey: nextModelId, speed: nextSpeed }));
+    if (nextThinking !== thinkingOptionId) {
+      setThinkingOptionId(nextThinking);
     }
+  };
+
+  const handleSpeedChange = (nextSpeed: RoleModelSpeed) => {
+    setModel(composeRoleModelKey(availableModels, { baseKey: baseModelKey, speed: nextSpeed }));
   };
 
   const handleFileSelected = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -588,6 +653,7 @@ export function RoleEditorDrawer({
                       harnessId,
                       harnessLabel: harnessDisplayName || t("editor.harness"),
                       modelLabel: modelDisplayName,
+                      thinkingLabel: thinkingDisplayName,
                       instructions,
                     }}
                   />
@@ -798,14 +864,14 @@ export function RoleEditorDrawer({
                     </label>
                     <SelectField
                       id={modelSelectId}
-                      value={model}
+                      value={baseModelKey}
                       disabled={saving}
                       options={[
                         { value: "", label: t("editor.default") },
                         ...(modelUnavailable
-                          ? [{ value: model, label: fallbackModelLabel ?? model }]
+                          ? [{ value: baseModelKey, label: fallbackModelLabel ?? baseModelKey }]
                           : []),
-                        ...availableModels.map((candidate) => ({
+                        ...baseModels.map((candidate) => ({
                           value: candidate.id,
                           label: candidate.name,
                         })),
@@ -827,17 +893,50 @@ export function RoleEditorDrawer({
                           { value: "", label: t("editor.default") },
                           ...(thinkingOptionId.length > 0 &&
                           !thinkingEfforts.some((effort) => effort.id === thinkingOptionId)
-                            ? [{ value: thinkingOptionId, label: thinkingOptionId }]
+                            ? [
+                                {
+                                  value: thinkingOptionId,
+                                  label: formatRoleThinkingEffortLabel(
+                                    thinkingOptionId,
+                                    undefined,
+                                    t,
+                                  ),
+                                },
+                              ]
                             : []),
                           ...thinkingEfforts.map((effort) => ({
                             value: effort.id,
-                            label: effort.name,
+                            label: formatRoleThinkingEffortLabel(effort.id, effort.name, t),
                           })),
                         ]}
                         onChange={setThinkingOptionId}
                       />
                     </div>
                   )}
+
+                  <div className={css.field}>
+                    <label htmlFor={speedSelectId} className={css.label}>
+                      {t("editor.speed")}
+                    </label>
+                    <SelectField<RoleModelSpeed>
+                      id={speedSelectId}
+                      value={speed}
+                      disabled={saving || speedLocked}
+                      options={speedOptions.map((option) => ({
+                        value: option,
+                        label:
+                          option === "standard"
+                            ? t("editor.speedStandard")
+                            : supportedSpeeds.includes(option)
+                              ? roleModelSpeedLabel(option)
+                              : t("editor.speedUnavailable", {
+                                  speed: roleModelSpeedLabel(option),
+                                }),
+                      }))}
+                      onChange={handleSpeedChange}
+                    />
+                    {speedHint !== undefined && <p className={css.hint}>{t(speedHint)}</p>}
+                  </div>
                 </div>
               </section>
 
