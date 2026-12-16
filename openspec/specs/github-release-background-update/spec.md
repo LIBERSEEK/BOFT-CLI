@@ -3,20 +3,20 @@
 ## Purpose
 TBD - created by archiving change implement-github-release-update-flow. Update Purpose after archive.
 ## Requirements
-### Requirement: Host discovers a stable Release from the configured GitHub repository and optional official mirror
-The update capability SHALL discover the latest stable BOFT CLI version from the configured GitHub repository and, when explicitly configured for that repository, its official CNB mirror. It SHALL compare the `v`-prefixed tag with the packaged current SemVer, protect freshly published releases by briefly waiting for GitHub when a mirror responds first with an older or equal version, and keep check failure non-blocking for normal application launch. Redirects MUST be followed manually hop-by-hop (at most 5 hops, HTTPS-only) against strict GitHub (`github.com`, `api.github.com`, `*.githubusercontent.com`) or CNB (`cnb.cool`, `asset.cnb.cool`) host allowlists without forwarding sensitive headers. Release-note and asset URLs MUST match the configured repository.
+### Requirement: Host discovers one stable Release from GitHub or official CNB mirror
+The update capability SHALL discover the latest stable codexhost version by concurrently querying the static GitHub Release manifest `https://github.com/BytePioneer-AI/codex-host/releases/latest/download/release-manifest.json` (never calling anonymous `api.github.com` for official release discovery) and the official CNB mirror manifest `https://cnb.cool/BytePioneer-AI/codex-host/-/releases/latest/download/release-manifest.json` (only for the official `BytePioneer-AI/codex-host` repository unless explicitly configured), SHALL compare its `v`-prefixed tag with the packaged current SemVer, SHALL wait briefly for the second source so both GitHub and CNB converge to the highest SemVer, and SHALL keep check failure non-blocking for normal application launch. Redirects MUST be followed manually hop-by-hop (at most 5 hops, HTTPS-only) against strict GitHub static (`github.com`, `*.githubusercontent.com`) or CNB (`cnb.cool`, `asset.cnb.cool`) host allowlists without forwarding sensitive headers.
 
 #### Scenario: New stable Release exists
 - **WHEN** GitHub or the official CNB mirror returns a non-draft, non-prerelease Release with a valid newer `v<semver>` tag
 - **THEN** Host SHALL report the current version, latest version, update availability, bounded plain-text Release body, and release-notes URL
 
-#### Scenario: Mirror is available
-- **WHEN** GitHub and the configured CNB mirror return valid metadata
-- **THEN** Host SHALL prefer the newest valid release and use only verified asset URLs and SHA-256 digests
+#### Scenario: GitHub is unavailable while CNB mirror is reachable
+- **WHEN** GitHub times out, is rate-limited, or is unreachable, and the official CNB mirror returns a valid schemaVersion 1 manifest
+- **THEN** codexhost SHALL seamlessly use the CNB release metadata and verified SHA-256 asset digests
 
-#### Scenario: Discovery sources are unavailable
-- **WHEN** an automatic update check fails across configured sources
-- **THEN** Host SHALL continue normal managed Desktop behavior and expose a bounded retryable check failure
+#### Scenario: Both discovery sources are unavailable
+- **WHEN** an automatic update check fails across both GitHub and CNB
+- **THEN** codexhost SHALL continue its normal managed Desktop behavior and expose a bounded retryable check failure
 
 ### Requirement: Host selects only the packaged target asset and downloads from the fastest verified source
 Host SHALL derive the expected installer asset name from the packaged distribution target and the discovered version. It SHALL accept only that exact Release asset's HTTPS download URL(s) on GitHub and (for the official repository) CNB, positive bounded size, and lowercase `sha256:` digest as installation input. When multiple candidate download URLs exist, Update Manager SHALL concurrently probe them with lightweight `GET` `Range: bytes=0-0` requests, cancel losing probes immediately, stream from the winning source with a stall timeout, and automatically clean up and fall back to the alternate candidate if streaming, size verification, or SHA-256 verification fails. Renderer MUST NOT provide or override a URL, digest, path, package, target, or version.

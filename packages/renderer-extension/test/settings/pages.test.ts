@@ -1048,7 +1048,7 @@ describe("Renderer Connections page", () => {
       const page = createConnectionsSettingsPage(
         rendererSettingsMessages("en"),
         () => diagnostics,
-        store,
+        () => store,
       );
       const document = new FakeDocument("Win32");
       const content = document.createElement("main");
@@ -1067,7 +1067,10 @@ describe("Renderer Connections page", () => {
         expect(text).not.toContain("Could not sync Harness order");
       } else {
         expect(text).not.toContain("WSL");
-        expect(text).toContain("Could not sync Harness order");
+        // A remote Host tab without the RPCs keeps its own order read-only.
+        expect(text).toContain(
+          directoryUnsupported ? "Harness order is read-only" : "Could not sync Harness order",
+        );
       }
       expect(elementWithClass(content, "settings-connection-stderr").textContent).toContain(
         `retryable: ${!directoryUnsupported}`,
@@ -1077,17 +1080,18 @@ describe("Renderer Connections page", () => {
     },
   );
 
-  it("keeps the last confirmed Harness order read-only until the local RPCs are available", async () => {
+  it("keeps the last confirmed Harness order read-only until the selected Host's RPCs are available", async () => {
     let directoryUnsupported = true;
     let notify: () => void = () => undefined;
     const diagnostics: RendererConnectionDiagnostics = {
       snapshot: () => ({
         adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
         hosts: [
-          { hostId: "local", active: false, agents: [], directoryUnsupported },
+          { hostId: "local", active: false, agents: [] },
           {
             hostId: "remote-test",
             active: true,
+            directoryUnsupported,
             agents: [
               { agent: "pi", plugin: pluginDescriptor("pi"), availability: "ready", error: null },
             ],
@@ -1108,7 +1112,7 @@ describe("Renderer Connections page", () => {
     const page = createConnectionsSettingsPage(
       rendererSettingsMessages("en"),
       () => diagnostics,
-      store,
+      () => store,
     );
     const content = new FakeDocument().createElement("main");
     const scope = new RendererSettingsPageScope();
@@ -1138,6 +1142,62 @@ describe("Renderer Connections page", () => {
       expect(toggle.disabled).toBe(false);
       expect(visibleText(content)).not.toContain("Harness order is read-only");
     });
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("edits the selected Host tab's Harness order, not another Host's order", async () => {
+    const diagnostics: RendererConnectionDiagnostics = {
+      snapshot: () => ({
+        adapter: { state: "ready", reason: "ready", modelUpdates: 1, hook: "request-bridge" },
+        hosts: ["local", "remote-test"].map((hostId) => ({
+          hostId,
+          active: hostId === "local",
+          agents: [
+            { agent: "pi", plugin: pluginDescriptor("pi"), availability: "ready", error: null },
+          ],
+        })),
+      }),
+      refresh: vi.fn(async () => undefined),
+      subscribe: () => () => undefined,
+    };
+    const stores = new Map(
+      ["local", "remote-test"].map((hostId) => {
+        const store = createAgentGroupPreferenceStore(null);
+        store.setSyncStatus("ready");
+        store.setWriter((entries) => store.replace(entries));
+        return [hostId, store] as const;
+      }),
+    );
+    const page = createConnectionsSettingsPage(
+      rendererSettingsMessages("en"),
+      () => diagnostics,
+      (hostId) => stores.get(hostId) ?? createAgentGroupPreferenceStore(null),
+    );
+    const content = new FakeDocument().createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (op, handlers) => scope.runLatest(op, handlers),
+    });
+    const piSection = () =>
+      descendants(content).find(({ dataset }) => dataset.connectionItem === "pi")?.dataset
+        .connectionGroupSection;
+    descendants(content)
+      .find(({ dataset }) => dataset.connectionHostTab === "remote-test")
+      ?.dispatch("click");
+    elementWithClass(content, "settings-connection-row__group-toggle").click();
+    await vi.waitFor(() => expect(piSection()).toBe("more"));
+    expect(stores.get("remote-test")?.sectionOf("pi")).toBe("more");
+    expect(stores.get("local")?.sectionOf("pi")).toBe("main");
+
+    descendants(content)
+      .find(({ dataset }) => dataset.connectionHostTab === "local")
+      ?.dispatch("click");
+    expect(piSection()).toBe("main");
+    elementWithClass(content, "settings-connection-group-reset").click();
+    expect(stores.get("remote-test")?.sectionOf("pi")).toBe("more");
     cleanup?.();
     scope.dispose();
   });
@@ -1926,7 +1986,7 @@ describe("Renderer Connections page", () => {
     );
     if (!dshRow) throw new Error("DeepSeek Harness row is not rendered");
     dshRow.dispatch("click", { target: null });
-    expect(visibleText(content)).toContain("0.3.0-rc.1");
+    expect(visibleText(content)).toContain("0.3.0-rc.3");
     expect(visibleText(content)).toContain(
       pluginDescriptor("deepseek-harness").notice?.["zh-CN"] ?? "missing plugin notice",
     );
@@ -2100,7 +2160,7 @@ describe("Renderer Connections page", () => {
     const page = createConnectionsSettingsPage(
       rendererSettingsMessages("zh-CN"),
       () => diagnostics,
-      store,
+      () => store,
     );
 
     // Mount #1: start batch update, wait until Pi finishes (1/2) while Oh My Pi is still updating, then close Settings.
@@ -3148,7 +3208,7 @@ it("recovers the Inspector switch and groups disabled Agents below the active li
   const page = createConnectionsSettingsPage(
     rendererSettingsMessages("en"),
     () => diagnostics,
-    groups,
+    () => groups,
   );
   const content = new FakeDocument().createElement("main");
   const scope = new RendererSettingsPageScope();

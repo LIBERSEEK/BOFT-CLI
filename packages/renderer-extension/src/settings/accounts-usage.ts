@@ -1,5 +1,6 @@
 import {
   accountCreditsWindowLabel,
+  formatAccountCreditBalance,
   localizeHarnessPresentation,
   type AccountCreditsSnapshot,
 } from "@codexhost/shared-contracts";
@@ -334,6 +335,9 @@ export function renderAccountUsage(
     return { cells: [cell], continuationCells: [] };
   }
   const credits = state.credits;
+  const hasUsageWindows =
+    credits.usedPercent !== undefined || (credits.productUsage?.length ?? 0) > 0;
+  const creditBalanceText = formatAccountCreditBalance(credits.creditBalance, messages.locale);
   if (credits.remaining !== undefined && credits.unit) {
     const cell = document.createElement("td");
     cell.colSpan = usageColumns;
@@ -354,6 +358,19 @@ export function renderAccountUsage(
     value.title = `${amount} ${messages.accountCreditsRemaining}`;
     meter.append(value);
     usage.append(meter);
+    cell.append(usage);
+    return { cells: [cell], continuationCells: [] };
+  }
+  if (!hasUsageWindows && creditBalanceText) {
+    const cell = document.createElement("td");
+    cell.colSpan = usageColumns;
+    cell.className = "settings-account-usage-cell";
+    const usage = document.createElement("div");
+    usage.className = "settings-account-usage";
+    const value = document.createElement("span");
+    value.className = "settings-account-usage__balance";
+    value.textContent = `${messages.accountCreditBalance}: ${creditBalanceText}`;
+    usage.append(value);
     cell.append(usage);
     return { cells: [cell], continuationCells: [] };
   }
@@ -378,6 +395,12 @@ export function renderAccountUsage(
         cell.className = "settings-account-usage-cell";
         if (pair.length === 1) cell.colSpan = 2;
         cell.append(renderUsageWindow(document, window, messages, display));
+        if (index === 0 && creditBalanceText) {
+          const badge = document.createElement("span");
+          badge.className = "settings-account-credit-balance";
+          badge.textContent = `${messages.accountCreditBalance}: ${creditBalanceText}`;
+          cell.append(badge);
+        }
         return cell;
       }),
     );
@@ -443,6 +466,18 @@ export function renderAccountUsageGrid(
     ...additional,
   ]);
   if (windows.length === 0) {
+    const creditBalanceText = formatAccountCreditBalance(
+      state.credits.creditBalance,
+      messages.locale,
+    );
+    if (creditBalanceText) {
+      container.dataset.state = "balance";
+      const value = document.createElement("span");
+      value.className = "settings-account-usage__balance";
+      value.textContent = `${messages.accountCreditBalance}: ${creditBalanceText}`;
+      container.append(value);
+      return container;
+    }
     container.dataset.state = "empty";
     const message = document.createElement("span");
     message.className = "settings-account-usage__message";
@@ -454,6 +489,16 @@ export function renderAccountUsageGrid(
   container.dataset.cols = windows.length === 1 ? "1" : "2";
   for (const window of windows) {
     container.append(renderUsageWindow(document, window, messages, display));
+  }
+  const creditBalanceText = formatAccountCreditBalance(
+    state.credits.creditBalance,
+    messages.locale,
+  );
+  if (creditBalanceText) {
+    const badge = document.createElement("span");
+    badge.className = "settings-account-credit-balance";
+    badge.textContent = `${messages.accountCreditBalance}: ${creditBalanceText}`;
+    container.append(badge);
   }
   return container;
 }

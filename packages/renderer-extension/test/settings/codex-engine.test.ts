@@ -32,7 +32,7 @@ function mountConnectionsPage(
   const page = createConnectionsSettingsPage(
     rendererSettingsMessages(locale),
     () => diagnostics,
-    groupStore,
+    () => groupStore,
   );
   const cleanup = page.mount({
     content: root,

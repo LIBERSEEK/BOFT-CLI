@@ -230,7 +230,10 @@ export interface UiWorkspace {
   setGroupSidebarSource(
     source: HostObservable<readonly SidebarGroupRoomItem[]>,
     statusSource?: HostObservable<SidebarGroupListStatus>,
+    onOpenMemberThread?: (roomId: string, threadId: SessionId) => void,
   ): () => void;
+  /** Open a Group Chat member Thread via the bound group sidebar opener, falling back to `openSession`. */
+  openGroupMemberThread(roomId: string, threadId: SessionId): void;
   /**
    * Register a redirect handler for hidden related Threads (direct subagents & persistent Side Chats)
    * intercepted before `replaceMain()` on cached, sync, or cold `openSession()` paths.
@@ -294,8 +297,12 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     failedHostIds: [],
   });
   private disposeGroupRoomsSource: (() => void) | undefined;
-  /** Blanks this client pointed at a section; a plain New Session reusing one clears it. */
-  private readonly sectionTargetedDrafts = new Set<SessionId>();
+  private groupMemberOpener: ((roomId: string, threadId: SessionId) => void) | undefined;
+  /** Blanks this client pointed at a section, keyed to their target sectionId for draft handoffs. */
+  private readonly sectionTargetedDrafts = new Map<SessionId, string>();
+  /** Pending sectionId for an in-flight or failed creation before mainReference is established. */
+  private pendingCreationSection:
+    { readonly token: number; readonly sectionId: string } | undefined;
 
   /**
    * @param ctx - Client root Context.
@@ -350,8 +357,10 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   setGroupSidebarSource(
     source: HostObservable<readonly SidebarGroupRoomItem[]>,
     statusSource?: HostObservable<SidebarGroupListStatus>,
+    onOpenMemberThread?: (roomId: string, threadId: SessionId) => void,
   ): () => void {
     this.disposeGroupRoomsSource?.();
+    this.groupMemberOpener = onOpenMemberThread;
     const syncRooms = (): void => {
       this.groupRooms.set(source.getSnapshot());
     };
@@ -372,12 +381,21 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       unsubStatus?.();
       if (this.disposeGroupRoomsSource === dispose) {
         this.disposeGroupRoomsSource = undefined;
+        this.groupMemberOpener = undefined;
         this.groupRooms.set([]);
         this.groupListStatus.set({ loading: false, listError: false, failedHostIds: [] });
       }
     };
     this.disposeGroupRoomsSource = dispose;
     return dispose;
+  }
+
+  openGroupMemberThread(roomId: string, threadId: SessionId): void {
+    if (this.groupMemberOpener !== undefined) {
+      this.groupMemberOpener(roomId, threadId);
+      return;
+    }
+    this.openSession(threadId);
   }
 
   async connectWorkspace(workspaceId: WorkspaceId): Promise<SessionId> {
@@ -821,18 +839,27 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       const current = this.creating.getSnapshot();
       const token = current.state === "idle" ? ++this.creationToken : current.token;
       const initialPrompt = current.state === "idle" ? undefined : current.initialPrompt;
+      const sectionId =
+        current.state !== "idle" && this.pendingCreationSection?.token === current.token
+          ? this.pendingCreationSection.sectionId
+          : undefined;
       await this.runCreation({
         workspaceId,
         token,
         ...(initialPrompt === undefined ? {} : { initialPrompt }),
+        ...(sectionId === undefined ? {} : { sectionId }),
         ...(beforeOpen === undefined ? {} : { beforeOpen }),
       });
       return;
     }
+    const sourceSessionId = this.mainReference.sessionId;
     const carried = this.carriedDraftSelection(workspaceId);
     if (carried !== undefined && this.draftMatchesWorkspace(carried.currentId, workspaceId)) {
       return;
     }
+    const sourceSummary = this.sessions.list.getSnapshot().byId[sourceSessionId];
+    const inheritedSectionId =
+      sourceSummary?.blank === true ? this.sectionTargetedDrafts.get(sourceSessionId) : undefined;
     const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal]);
     let sessionId: SessionId;
     try {
@@ -852,6 +879,17 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       throw error;
     }
     if (navigation.aborted) return;
+    if (
+      sourceSessionId !== sessionId &&
+      (inheritedSectionId !== undefined || this.sectionTargetedDrafts.has(sessionId))
+    ) {
+      await this.targetDraftSection(sessionId, inheritedSectionId);
+      if (navigation.aborted) return;
+      if (inheritedSectionId !== undefined) {
+        await this.targetDraftSection(sourceSessionId, undefined);
+        if (navigation.aborted) return;
+      }
+    }
     if (workspaceId === null)
       this.openProjectlessBlank(sessionId, navigation, "reveal", beforeOpen);
     else this.replaceMain(sessionId, navigation, "reveal", beforeOpen);
@@ -942,10 +980,15 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       if (this.creatingLoad !== load) return;
       this.creatingLoad = undefined;
       this.retryCreate = undefined;
+      this.pendingCreationSection = undefined;
       this.creating.set({ state: "idle" });
     };
     navigation.addEventListener("abort", clear, { once: true });
     this.creatingLoad = load;
+    this.pendingCreationSection =
+      request.sectionId === undefined
+        ? undefined
+        : { token: request.token, sectionId: request.sectionId };
     this.creating.set({
       state: "creating",
       workspaceId: request.workspaceId,
@@ -1006,7 +1049,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     try {
       await setDraftSection(sessionId, sectionId ?? null);
       if (sectionId === undefined) this.sectionTargetedDrafts.delete(sessionId);
-      else this.sectionTargetedDrafts.add(sessionId);
+      else this.sectionTargetedDrafts.set(sessionId, sectionId);
     } catch (error: unknown) {
       if (sectionId !== undefined)
         this.notify({
@@ -1171,6 +1214,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const remote = this.ctx.get("remote");
     const disposeRemoved = remote?.$on("api-session/removed", (sessionId: SessionId) => {
       if (this.lifetime.signal.aborted) return;
+      this.sectionTargetedDrafts.delete(sessionId);
       this.clearRemovedRemoteCurrent(sessionId);
     });
     const saved = this.selection.getSnapshot();

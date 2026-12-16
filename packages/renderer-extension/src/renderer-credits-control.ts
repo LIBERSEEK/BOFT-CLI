@@ -1,5 +1,6 @@
 import {
   accountCreditsWindowLabel,
+  formatAccountCreditBalance,
   formatAccountCreditsCompactCountdown,
   formatAccountCreditsResetCountdown,
   groupAccountCreditsWindows,
@@ -71,6 +72,7 @@ interface RendererCreditsMessages {
   readonly account: string;
   readonly balance: string;
   readonly balanceDetails: string;
+  readonly creditBalance: string;
 }
 
 const ENGLISH_CREDITS_MESSAGES: RendererCreditsMessages = Object.freeze({
@@ -90,6 +92,7 @@ const ENGLISH_CREDITS_MESSAGES: RendererCreditsMessages = Object.freeze({
   account: "Account limit",
   balance: "Balance",
   balanceDetails: "Account balance details",
+  creditBalance: "Credit balance",
 });
 
 const CHINESE_CREDITS_MESSAGES: RendererCreditsMessages = Object.freeze({
@@ -109,6 +112,7 @@ const CHINESE_CREDITS_MESSAGES: RendererCreditsMessages = Object.freeze({
   account: "账号额度",
   balance: "余额",
   balanceDetails: "账号余额详情",
+  creditBalance: "剩余额度",
 });
 
 function rendererCreditsMessages(locale: RendererSettingsLocale): RendererCreditsMessages {
@@ -282,6 +286,15 @@ function renderCreditsHeader(
   }
 
   if (credits.usedPercent === undefined) {
+    const creditBalance = formatAccountCreditBalance(credits.creditBalance, locale);
+    if (creditBalance) {
+      const value = document.createElement("span");
+      value.textContent = `${messages.remaining} ${creditBalance}`;
+      value.style.fontSize = "13px";
+      value.style.fontWeight = "600";
+      value.style.fontVariantNumeric = "tabular-nums";
+      left.append(value);
+    }
     wrapper.append(top);
     return wrapper;
   }
@@ -420,25 +433,61 @@ function renderCompactCreditsRow(
   return row;
 }
 
+function renderCreditBalanceFooter(
+  formatted: string,
+  messages: RendererCreditsMessages,
+  hasPrecedingContent: boolean,
+): HTMLDivElement {
+  const row = document.createElement("div");
+  row.dataset.codexhostCreditBalance = "";
+  row.style.display = "flex";
+  row.style.alignItems = "baseline";
+  row.style.justifyContent = "space-between";
+  row.style.gap = "12px";
+  if (hasPrecedingContent) {
+    row.style.marginTop = "10px";
+    row.style.paddingTop = "9px";
+    row.style.borderTop = "1px solid color-mix(in srgb, currentColor 12%, transparent)";
+  }
+  const label = document.createElement("span");
+  label.textContent = messages.creditBalance;
+  label.style.fontSize = "12px";
+  label.style.color = "color-mix(in srgb, currentColor 72%, transparent)";
+  const value = document.createElement("span");
+  value.textContent = formatted;
+  value.style.fontSize = hasPrecedingContent ? "13px" : "20px";
+  value.style.fontWeight = hasPrecedingContent ? "600" : "700";
+  value.style.whiteSpace = "nowrap";
+  value.style.fontVariantNumeric = "tabular-nums";
+  row.append(label, value);
+  return row;
+}
+
 function renderDetails(
   popover: HTMLDivElement,
   credits: AccountCreditsSnapshot,
   locale: RendererSettingsLocale,
 ): void {
   const messages = rendererCreditsMessages(locale);
+  const creditBalanceText = formatAccountCreditBalance(credits.creditBalance, locale);
   if (credits.usedPercent === undefined) {
     const amount =
       credits.remaining === undefined || !credits.unit
-        ? ""
+        ? (formatAccountCreditBalance(credits.creditBalance, locale) ?? "")
         : formatAccountCreditsBalance(credits.remaining, credits.unit);
     popover.style.backgroundImage = "";
     popover.setAttribute("aria-label", messages.details);
     popover.replaceChildren();
-    const header = document.createElement("div");
-    header.textContent = amount ? `${messages.remaining} ${amount}` : messages.account;
-    header.style.fontSize = "13px";
-    header.style.fontWeight = "600";
-    popover.append(header);
+    if (amount) {
+      const header = document.createElement("div");
+      header.textContent = `${messages.remaining} ${amount}`;
+      header.style.fontSize = "13px";
+      header.style.fontWeight = "600";
+      popover.append(header);
+    }
+    if (creditBalanceText) {
+      popover.append(renderCreditBalanceFooter(creditBalanceText, messages, Boolean(amount)));
+    }
     return;
   }
   const glowColor = toneColor(rendererCreditsTone(credits.usedPercent));
@@ -467,6 +516,8 @@ function renderDetails(
     const lastTile = tiles.at(-1);
     if (lastTile) lastTile.style.marginBottom = "0";
     popover.append(...tiles);
+    if (creditBalanceText)
+      popover.append(renderCreditBalanceFooter(creditBalanceText, messages, true));
     return;
   }
 
@@ -508,6 +559,8 @@ function renderDetails(
     group.append(...tiles);
     popover.append(group);
   });
+  if (creditBalanceText)
+    popover.append(renderCreditBalanceFooter(creditBalanceText, messages, true));
 }
 
 function popoverIsOpen(popover: HTMLDivElement): boolean {
@@ -801,10 +854,51 @@ export function renderRendererCreditsControl(
   locale: RendererSettingsLocale = "en",
   accountBalance: AccountBalanceSnapshot | null = null,
 ): boolean {
-  if (!composerCreditsChipVisible(accountCredits) || !control.anchor?.parentElement) {
-    if (accountBalance !== null && control.anchor?.parentElement) {
+  if (!control.anchor?.parentElement) {
+    control.root.style.display = "none";
+    closePopover(control);
+    return false;
+  }
+  if (accountCredits?.usedPercent === undefined) {
+    const creditText = formatAccountCreditBalance(accountCredits?.creditBalance, locale);
+    const remainingText =
+      accountCredits?.remaining !== undefined && accountCredits.unit
+        ? formatAccountCreditsBalance(accountCredits.remaining, accountCredits.unit)
+        : null;
+    const amount = creditText ?? remainingText;
+    if (!amount && accountBalance)
       return renderRendererBalanceControl(control, accountBalance, locale);
+    if (!amount) {
+      control.root.style.display = "none";
+      closePopover(control);
+      return false;
     }
+    const messages = rendererCreditsMessages(locale);
+    const title = `${creditText ? messages.creditBalance : messages.remaining} ${amount}`;
+    const ringSlot = control.trigger.querySelector<HTMLElement>("[data-codexhost-credits-ring]");
+    const label = control.trigger.querySelector<HTMLElement>("[data-codexhost-credits-label]");
+    if (ringSlot) {
+      ringSlot.replaceChildren();
+      ringSlot.hidden = true;
+      ringSlot.style.display = "none";
+    }
+    if (label) label.textContent = amount;
+    control.root.setAttribute("data-codexhost-credits-mode", "balance");
+    applyRendererTriggerChipSqueezeRoot(
+      control.root,
+      rendererCreditsBalanceTriggerMaxWidth(),
+      "auto",
+      "0 0 auto",
+    );
+    control.root.style.display = "inline-flex";
+    control.trigger.setAttribute("aria-label", title);
+    control.trigger.title = title;
+    renderDetails(control.popover, accountCredits!, locale);
+    return true;
+  }
+  if (!composerCreditsChipVisible(accountCredits)) {
+    if (accountBalance !== null)
+      return renderRendererBalanceControl(control, accountBalance, locale);
     control.root.style.display = "none";
     closePopover(control);
     return false;

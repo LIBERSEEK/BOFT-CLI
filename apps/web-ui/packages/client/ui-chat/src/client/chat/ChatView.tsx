@@ -252,6 +252,7 @@ export function ChatView({
   loadHandoffGroupBindings,
   clearHandoffRequest,
   loadModelCatalog,
+  loadHandoffRoles,
   loadTurnDiffs,
   editMessage,
   fileMentions,
@@ -313,7 +314,12 @@ export function ChatView({
           return remotePeerFileMediaUrl(document.baseURI, sessionId, path);
         }
         if (isRemote) return undefined;
-        return fileMediaUrl(document.baseURI, resolveWorkspacePath(cwd, path));
+        const local = resolveWorkspacePath(cwd, path);
+        const url = fileMediaUrl(document.baseURI, local);
+        // Let the Host verify Windows project links against the loaded Thread.
+        return url && /^\/?[a-z]:[/\\]/i.test(local)
+          ? url + "&sessionId=" + encodeURIComponent(sessionId)
+          : url;
       },
       labels: {
         open: t("image.open"),
@@ -781,6 +787,7 @@ export function ChatView({
           groupBindingsState={handoffGroupBindings?.()}
           loadGroupBindings={loadHandoffGroupBindings}
           loadModelCatalog={loadModelCatalog}
+          loadRoles={loadHandoffRoles}
           onSubmit={handoff}
           onClose={closeHandoffModal}
           t={t}

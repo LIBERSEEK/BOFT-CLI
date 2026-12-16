@@ -1250,10 +1250,10 @@ fn host_chain_failure_message(outcome: HostChainWaitOutcome) -> Option<&'static 
             Some("Codex Desktop exited before starting the codexhost Host chain")
         }
         HostChainWaitOutcome::TimedOut => {
-            Some("Codex Desktop did not start the codexhost Host chain before timeout")
+            Some("Codex Desktop did not start the BOFT CLI Host chain before timeout")
         }
         HostChainWaitOutcome::DirectStockCliWithoutShim => {
-            Some("Codex Desktop started the official Codex CLI without the codexhost Shim")
+            Some("Codex Desktop started the official Codex CLI without the BOFT CLI Shim")
         }
         HostChainWaitOutcome::Ready | HostChainWaitOutcome::Stopped => None,
     }
@@ -2587,7 +2587,7 @@ mod tests {
         );
         assert_eq!(
             host_chain_failure_message(HostChainWaitOutcome::TimedOut),
-            Some("Codex Desktop did not start the codexhost Host chain before timeout")
+            Some("Codex Desktop did not start the BOFT CLI Host chain before timeout")
         );
         assert_eq!(
             host_chain_failure_message(HostChainWaitOutcome::Ready),

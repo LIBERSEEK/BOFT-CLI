@@ -1598,70 +1598,44 @@ describe("Antigravity ACP Session", () => {
         .map((event) => event.snapshot.item),
     ).toMatchObject([{ text: "new" }]);
   });
-  it("projects committed subagent spawns even when ACP omits their results or calls", async () => {
-    const home = await mkdtemp(path.join(os.tmpdir(), "agy-live-subagents-"));
+  it("respawns agy acp before the next Turn when the Keyring account changed outside CodexHost", async () => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "agy-account-switch-"));
     directories.push(home);
-    const { adapter, transports } = fixture({ environment: { HOME: home, USERPROFILE: home } });
-    const nativeRef = ref();
-    const database = await createNativeHistoryDatabase(home, nativeRef.nativeSessionId);
-    const childIds = [
-      "11111111-1111-4111-8111-111111111111",
-      "22222222-2222-4222-8222-222222222222",
-      "33333333-3333-4333-8333-333333333333",
-    ];
-    const writeSpawn = (idx: number, childId: string, createdAtMs = Date.now()) => {
-      const args = { Role: `Researcher ${idx}`, TypeName: "research", Prompt: "Check results" };
-      const call = Buffer.concat([
-        textField(1, `call-${idx}`),
-        textField(2, "invoke_subagent"),
-        textField(3, JSON.stringify(args)),
-      ]);
-      const result = `Created the following subagent:\n${JSON.stringify({ conversationId: childId })}`;
-      database
-        .prepare("INSERT INTO steps (idx, step_type, status, step_payload) VALUES (?, 132, 3, ?)")
-        .run(
-          idx,
-          Buffer.concat([bytes(5, bytes(4, call)), bytes(140, bytes(2, textField(1, result)))]),
-        );
-      stampStep(database, idx, createdAtMs);
-      return args;
-    };
-    try {
-      database.exec("ALTER TABLE steps ADD COLUMN metadata BLOB");
-      userStep(database, 0, "previous turn");
-      writeSpawn(1, required(childIds[0]));
-      const { session, outputs } = await sessionOf(
-        await adapter.open({ kind: "resume", cwd: home, nativeRef }),
-      );
-      const transport = await start(session, transports);
-      userStep(database, 2, "hello");
-      stampStep(database, 2, Date.now());
-      writeSpawn(3, required(childIds[1]));
-      const args = writeSpawn(4, required(childIds[2]));
-      const handler = required(transport.handler);
-      handler.onEvent({ type: "tool.call", toolCallId: "call-4", name: "invoke_subagent", args });
-      handler.onEvent({ type: "tool.update", toolCallId: "call-4", status: "completed" });
-      await vi.waitFor(() =>
-        expect(events(outputs).filter((event) => event.type === "item.completed")).toHaveLength(2),
-      );
-      transport.result.resolve({ stopReason: "end_turn" });
-      await completed(outputs);
-      expect(
-        events(outputs).flatMap((event) => {
-          if (event.type !== "item.completed" || event.snapshot.item.type !== "subagentDelegation")
-            return [];
-          return event.snapshot.item.subagents.map(({ nativeSubagentId, description }) => ({
-            nativeSubagentId,
-            description,
-          }));
-        }),
-      ).toEqual([
-        { nativeSubagentId: childIds[1], description: "Researcher 3" },
-        { nativeSubagentId: childIds[2], description: "Researcher 4" },
-      ]);
-    } finally {
-      database.close();
-    }
+    const tokenFile = path.join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token");
+    await mkdir(path.dirname(tokenFile), { recursive: true });
+    const login = (email: string) =>
+      writeFile(tokenFile, JSON.stringify({ id_token_email: email, refresh_token: email }));
+    await login("old@example.com");
+    const { adapter, transports } = fixture({
+      environment: { HOME: home, USERPROFILE: home },
+      authDependencies: {
+        storage: { platform: "linux", homeDirectory: home, isWsl: async () => true },
+      },
+    });
+    const { session, outputs } = await sessionOf(await adapter.open({ kind: "create", cwd: home }));
+    const first = await start(session, transports);
+    first.result.resolve({ stopReason: "end_turn" });
+    await completed(outputs);
+    first.result = deferred();
+    await start(session, transports, "t2");
+    first.result.resolve({ stopReason: "end_turn" });
+    await completed(outputs, "t2");
+    expect(transports).toHaveLength(1);
+    const nativeSessionId = first.sessionId;
+
+    await login("new@example.com");
+    await start(session, transports, "t3");
+    await vi.waitFor(() => expect(transports[1]?.handler).toBeDefined());
+    const second = required(transports[1]);
+    expect(transports).toHaveLength(2);
+    expect(first.isClosed).toBe(true);
+    expect(second.openSession).toHaveBeenCalledWith({
+      kind: "resume",
+      sessionId: nativeSessionId,
+      cwd: home,
+    });
+    second.result.resolve({ stopReason: "end_turn" });
+    await completed(outputs, "t3");
   });
   it("routes a detached tool update after cancelling its successor Turn", async () => {
     const { adapter, transports } = fixture();
@@ -2782,6 +2756,7 @@ describe("Antigravity ACP Session", () => {
     await session.close();
     expect(transports).toHaveLength(0);
   });
+
   it("applies resume configuration hints and rejects native identity mismatch", async () => {
     const { adapter, transports } = fixture();
     const { session } = await sessionOf(
@@ -6689,4 +6664,206 @@ describe("native session titles", () => {
       }
     },
   );
+  it("discovers live batch swarm(action=add) workers from SQLite when ACP omits rawOutput and publishes post_message summaries", async () => {
+    const home = await homeFixture();
+    const parentId = randomUUID();
+    const worker1 = randomUUID();
+    const worker2 = randomUUID();
+    const toolCallId = "call_18078305155195351805";
+    const nativeOutput = JSON.stringify({
+      status: "added",
+      names: ["pn-1", "pn-2"],
+      model: "claude-opus-5-5-high",
+      model_display_name: "Claude Opus 5.5 (High)",
+      conversation_ids: [worker1, worker2],
+      open_board: "Run /swarm board (default shortcut alt+s) to open the live board.",
+    });
+    const genericStepPayload = Buffer.concat([
+      bytes(5, bytes(4, textField(1, toolCallId))),
+      bytes(140, bytes(2, textField(1, nativeOutput))),
+    ]);
+
+    const parentDb = await createNativeHistoryDatabase(home, parentId);
+    try {
+      userStep(parentDb, 0, "/swarm Audit both slices");
+    } finally {
+      parentDb.close();
+    }
+
+    const summariesPath = path.join(
+      home,
+      ".gemini",
+      "antigravity-cli",
+      "conversation_summaries.db",
+    );
+    const summaryDb = new DatabaseSync(summariesPath);
+    try {
+      summaryDb.exec(
+        "CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT, status TEXT)",
+      );
+      const insert = summaryDb.prepare(
+        "INSERT OR REPLACE INTO conversation_summaries VALUES (?, ?, ?)",
+      );
+      insert.run(worker1, parentId, "CASCADE_RUN_STATUS_RUNNING");
+      insert.run(worker2, parentId, "CASCADE_RUN_STATUS_RUNNING");
+    } finally {
+      summaryDb.close();
+    }
+
+    const workerTranscriptPath = (id: string) =>
+      path.join(
+        home,
+        ".gemini",
+        "antigravity-cli",
+        "brain",
+        id,
+        ".system_generated",
+        "logs",
+        "transcript.jsonl",
+      );
+    for (const id of [worker1, worker2]) {
+      const file = workerTranscriptPath(id);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(
+        file,
+        `${JSON.stringify({ step_index: 0, source: "SYSTEM", type: "SYSTEM_MESSAGE", status: "DONE", content: "[swarm] assigned" })}\n`,
+      );
+    }
+
+    const { adapter, transports } = fixture({
+      environment: { HOME: home, USERPROFILE: home },
+      subagentObservationTimeoutMs: 5_000,
+    });
+    const { session, outputs } = await sessionOf(
+      await adapter.open({ kind: "resume", cwd: home, nativeRef: ref(parentId) }),
+    );
+    try {
+      const transport = await start(session, transports);
+      transport.handler?.onEvent({
+        type: "tool.call",
+        toolCallId,
+        name: "swarm",
+        title: "Run swarm",
+        args: {
+          action: "add",
+          name: "pn",
+          n: 2,
+          model: "claude-opus-5-5-high",
+          brief: "Inspect the assigned slice.",
+        },
+      });
+      const liveDb = new DatabaseSync(nativeBoundaries.nativeConversationDbPath(parentId, home));
+      try {
+        liveDb.prepare("INSERT INTO steps VALUES (?, ?, ?, ?)").run(1, 132, 3, genericStepPayload);
+      } finally {
+        liveDb.close();
+      }
+      transport.handler?.onEvent({
+        type: "tool.update",
+        toolCallId,
+        status: "completed",
+      });
+
+      await vi.waitFor(() => {
+        expect(events(outputs)).toContainEqual(
+          expect.objectContaining({
+            type: "item.completed",
+            snapshot: expect.objectContaining({
+              item: expect.objectContaining({
+                type: "subagentDelegation",
+                operation: "spawn",
+                prompt: "Inspect the assigned slice.",
+                subagents: [
+                  expect.objectContaining({
+                    subagentId: worker1,
+                    nativeSubagentId: worker1,
+                    description: "pn-1",
+                    role: "worker",
+                    model: "claude-opus-5-5",
+                    reasoningEffort: "high",
+                    background: true,
+                    status: "running",
+                  }),
+                  expect.objectContaining({
+                    subagentId: worker2,
+                    nativeSubagentId: worker2,
+                    description: "pn-2",
+                    role: "worker",
+                    model: "claude-opus-5-5",
+                    reasoningEffort: "high",
+                    background: true,
+                    status: "running",
+                  }),
+                ],
+              }),
+            }),
+          }),
+        );
+      });
+
+      const doneDb = new DatabaseSync(summariesPath);
+      try {
+        const update = doneDb.prepare(
+          "UPDATE conversation_summaries SET status = 'CASCADE_RUN_STATUS_IDLE' WHERE conversation_id = ?",
+        );
+        update.run(worker1);
+        update.run(worker2);
+      } finally {
+        doneDb.close();
+      }
+      for (const [id, reply] of [
+        [worker1, "@coordinator [done] slice 1 ok"],
+        [worker2, "@coordinator [done] slice 2 ok"],
+      ] as const) {
+        await writeFile(
+          workerTranscriptPath(id),
+          [
+            {
+              step_index: 0,
+              source: "SYSTEM",
+              type: "SYSTEM_MESSAGE",
+              status: "DONE",
+              content: "[swarm]",
+            },
+            {
+              step_index: 1,
+              source: "MODEL",
+              type: "PLANNER_RESPONSE",
+              status: "DONE",
+              tool_calls: [{ name: "post_message", args: { text: JSON.stringify(reply) } }],
+            },
+            {
+              step_index: 2,
+              source: "MODEL",
+              type: "GENERIC",
+              status: "DONE",
+              content: '{"status":"posted","seq":2}',
+            },
+          ]
+            .map((step) => JSON.stringify(step))
+            .join("\n") + "\n",
+        );
+      }
+
+      await vi.waitFor(() => {
+        expect(events(outputs)).toContainEqual({
+          type: "subagent.state.changed",
+          nativeSubagentId: worker1,
+          status: "completed",
+          resultSummary: "@coordinator [done] slice 1 ok",
+        });
+        expect(events(outputs)).toContainEqual({
+          type: "subagent.state.changed",
+          nativeSubagentId: worker2,
+          status: "completed",
+          resultSummary: "@coordinator [done] slice 2 ok",
+        });
+      });
+
+      transport.result.resolve({ stopReason: "end_turn" });
+      await completed(outputs);
+    } finally {
+      await session.close();
+    }
+  });
 });

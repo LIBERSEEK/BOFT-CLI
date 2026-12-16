@@ -70,7 +70,6 @@ export function projectCodexApiUsageToCredits(
   usage: CodexApiUsageSnapshot,
 ): AccountCreditsSnapshot {
   return {
-    usedPercent: 0,
     remaining: usage.remaining,
     unit: usage.unit,
     periodType: "unknown",
