@@ -282,7 +282,11 @@ export function createConnectionRowView(
       }
 
       const nextActions: HTMLElement[] = [];
-      if (item.codexSnapshot?.availability === "notInstalled" && item.install) {
+      if (
+        (item.codexSnapshot?.availability === "notInstalled" ||
+          item.agentSnapshot?.availability === "notInstalled") &&
+        item.install
+      ) {
         if (!installButton) {
           const button = document.createElement("button");
           button.type = "button";

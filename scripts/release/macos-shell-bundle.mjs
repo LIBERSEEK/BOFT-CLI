@@ -29,7 +29,7 @@ export function createMacosShellInfoPlist(version) {
 <plist version="1.0">
 <dict>
   <key>CFBundleDisplayName</key>
-  <string>BOFT CLI</string>
+  <string>CodexHost</string>
   <key>CFBundleAllowMixedLocalizations</key>
   <true/>
   <key>CFBundleLocalizations</key>
@@ -84,7 +84,18 @@ export function createMacosShellInfoPlist(version) {
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>BOFT CLI</string>
+  <string>CodexHost</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.codexhost.shell.link</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>codexhost</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -98,7 +109,7 @@ export function createMacosShellInfoPlist(version) {
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>BOFT CLI uses the microphone for voice input.</string>
+  <string>CodexHost uses the microphone for voice input.</string>
 </dict>
 </plist>
 `;

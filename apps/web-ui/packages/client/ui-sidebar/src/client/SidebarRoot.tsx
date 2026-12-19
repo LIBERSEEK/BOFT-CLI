@@ -28,11 +28,9 @@ import {
   type ReactNode,
 } from "react";
 import clsx from "clsx";
+import { ChevronDown, PanelLeft, SquarePen } from "lucide-react";
 import {
   FishLogo,
-  IconNewChatOutlineMedium,
-  IconNewChatOutlineRegular,
-  IconPanelLeftOutlineRegular,
   isDarwinDesktop,
   ShortcutKeys,
   Tooltip,
@@ -103,6 +101,7 @@ function PanelNavigationRow({
   icon: ReactNode;
   onClick: () => void;
 }) {
+  const phoneSidebar = usePhoneSidebar();
   return (
     <Tooltip label={label} delayMs={500} disabled={wide}>
       <button
@@ -111,7 +110,10 @@ function PanelNavigationRow({
         data-sidebar-entry={entryId}
         aria-label={label}
         aria-current={active ? "page" : undefined}
-        onClick={onClick}
+        onClick={() => {
+          phoneSidebar?.close();
+          onClick();
+        }}
       >
         <span className={css.panelGlyph} aria-hidden="true">
           {icon}
@@ -132,7 +134,7 @@ function PanelRow({ id, label, wide, usePanelInfo, selectPanel, renderSlot }: Pa
       wide={wide}
       active={active}
       icon={renderSlot("sidebar.panellist", { size: wide ? 16 : 18, active }, { only: id })}
-      onClick={() => selectPanel(id)}
+      onClick={() => selectPanel(active ? null : id)}
     />
   );
 }
@@ -396,9 +398,11 @@ export function SidebarRoot({
             {renderSlot("sidebar.brand.mark", { size: 24 }, { fallback: <FishLogo size={24} /> })}
           </span>
         )}
-        <IconPanelLeftOutlineRegular
+        <PanelLeft
           className={css.panelIcon}
-          size={wide || windowsTitlebar ? 16 : 18}
+          size={wide || windowsTitlebar ? 15 : 17}
+          strokeWidth={1.7}
+          aria-hidden="true"
         />
         {!wide && renderSlot("sidebar.toggle.badge", {})}
       </button>
@@ -441,13 +445,6 @@ export function SidebarRoot({
           (() => {
             const identity = (
               <span className={css.brandIdentity} aria-hidden="true">
-                <span className={css.brandMark}>
-                  {renderSlot(
-                    "sidebar.brand.mark",
-                    { size: 24 },
-                    { fallback: <FishLogo size={24} /> },
-                  )}
-                </span>
                 <span className={css.brandName}>
                   {renderSlot(
                     "sidebar.brand.name",
@@ -514,11 +511,11 @@ export function SidebarRoot({
           >
             <span className={css.newSessionLabelMask}>
               <span className={css.newSessionContent}>
-                {wide ? (
-                  <IconNewChatOutlineMedium size={18} />
-                ) : (
-                  <IconNewChatOutlineRegular size={windowsTitlebar ? 16 : 18} />
-                )}
+                <SquarePen
+                  size={wide ? 15 : windowsTitlebar ? 15 : 17}
+                  strokeWidth={1.7}
+                  aria-hidden="true"
+                />
                 {wide && (
                   <span className={clsx(css.newSessionLabel, css.wide)}>{t("session.new")}</span>
                 )}
@@ -540,25 +537,15 @@ export function SidebarRoot({
               aria-expanded={panelsExpanded}
               onClick={togglePanelsExpanded}
             >
-              <svg
+              <ChevronDown
                 className={clsx(
                   css.panelToggleChevron,
                   panelsExpanded && css.panelToggleChevronOpen,
                 )}
-                width="14"
-                height="14"
-                viewBox="0 0 14 14"
-                fill="none"
+                size={13}
+                strokeWidth={1.75}
                 aria-hidden="true"
-              >
-                <path
-                  d="M3.75 5.5L7 8.75L10.25 5.5"
-                  stroke="currentColor"
-                  strokeWidth="1.45"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              />
             </button>
           </Tooltip>
         )}

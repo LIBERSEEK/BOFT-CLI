@@ -22,6 +22,7 @@ import {
 import type { SubagentAddress } from "@deepseek-ai/dsh-subagent/client";
 import type {
   IWorkspaces,
+  WorkspaceCreateError,
   WorkspaceId,
   WorkspaceSnapshot,
   WorkspaceView,
@@ -87,7 +88,12 @@ function readDraftModelSelection(value: unknown): ModelSelection | undefined {
  * starts the conversation from a custom Thread section: the blank remembers it
  * and the Host appends the Thread to that section once the first prompt starts it.
  */
-export type StartSessionOptions = DraftInitializationOptions & { readonly sectionId?: string };
+type InitialModel = NonNullable<Parameters<ISessions["create"]>[0]>["initialModel"];
+
+export type StartSessionOptions = DraftInitializationOptions & {
+  readonly sectionId?: string;
+  readonly initialModel?: InitialModel;
+};
 
 /** Local target resolution; it is independent of sidebar and configuration loading. */
 export type SessionOpeningState =
@@ -172,6 +178,8 @@ export interface UiWorkspace {
    * @param options - initial content; existing text or attachments are preserved unless clearPreviousDraft is true.
    */
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void;
+  /** Open a local folder from a link and show a notice if its Workspace cannot be resolved. */
+  startSessionInFolder(path: string, options?: StartSessionOptions): Promise<void>;
   /**
    * Archive a Session and clear it when it is the current selection.
    * @param sessionId - Session to archive.
@@ -231,9 +239,12 @@ export interface UiWorkspace {
     source: HostObservable<readonly SidebarGroupRoomItem[]>,
     statusSource?: HostObservable<SidebarGroupListStatus>,
     onOpenMemberThread?: (roomId: string, threadId: SessionId) => void,
+    onMarkGroupRoomsRead?: (roomIds: readonly string[]) => void,
   ): () => void;
   /** Open a Group Chat member Thread via the bound group sidebar opener, falling back to `openSession`. */
   openGroupMemberThread(roomId: string, threadId: SessionId): void;
+  /** Advance the Group Chat read cursor of the given rooms via the bound group sidebar source. */
+  markGroupRoomsRead(roomIds: readonly string[]): void;
   /**
    * Register a redirect handler for hidden related Threads (direct subagents & persistent Side Chats)
    * intercepted before `replaceMain()` on cached, sync, or cold `openSession()` paths.
@@ -298,6 +309,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   });
   private disposeGroupRoomsSource: (() => void) | undefined;
   private groupMemberOpener: ((roomId: string, threadId: SessionId) => void) | undefined;
+  private groupRoomsReadMarker: ((roomIds: readonly string[]) => void) | undefined;
   /** Blanks this client pointed at a section, keyed to their target sectionId for draft handoffs. */
   private readonly sectionTargetedDrafts = new Map<SessionId, string>();
   /** Pending sectionId for an in-flight or failed creation before mainReference is established. */
@@ -358,9 +370,11 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     source: HostObservable<readonly SidebarGroupRoomItem[]>,
     statusSource?: HostObservable<SidebarGroupListStatus>,
     onOpenMemberThread?: (roomId: string, threadId: SessionId) => void,
+    onMarkGroupRoomsRead?: (roomIds: readonly string[]) => void,
   ): () => void {
     this.disposeGroupRoomsSource?.();
     this.groupMemberOpener = onOpenMemberThread;
+    this.groupRoomsReadMarker = onMarkGroupRoomsRead;
     const syncRooms = (): void => {
       this.groupRooms.set(source.getSnapshot());
     };
@@ -382,6 +396,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       if (this.disposeGroupRoomsSource === dispose) {
         this.disposeGroupRoomsSource = undefined;
         this.groupMemberOpener = undefined;
+        this.groupRoomsReadMarker = undefined;
         this.groupRooms.set([]);
         this.groupListStatus.set({ loading: false, listError: false, failedHostIds: [] });
       }
@@ -396,6 +411,10 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       return;
     }
     this.openSession(threadId);
+  }
+
+  markGroupRoomsRead(roomIds: readonly string[]): void {
+    this.groupRoomsReadMarker?.(roomIds);
   }
 
   async connectWorkspace(workspaceId: WorkspaceId): Promise<SessionId> {
@@ -906,8 +925,35 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     });
   }
 
+  async startSessionInFolder(path: string, options?: StartSessionOptions): Promise<void> {
+    let workspace: WorkspaceView;
+    try {
+      workspace = await this.workspaces.create({ path });
+    } catch (error) {
+      if (this.lifetime.signal.aborted) return;
+      const failure =
+        error instanceof Error && error.name === "WorkspaceCreateError"
+          ? (error as WorkspaceCreateError).rpcError.code
+          : remoteFailureCode(error);
+      const t = this.ctx.locale.bind("workspace");
+      const guidance =
+        failure === "workspace/invalid-path"
+          ? t("folderLink.invalidPath")
+          : failure === "workspace/legacy-project-conflict"
+            ? t("folderLink.projectNotSynced")
+            : failure === "workspace/refresh-failed"
+              ? t("folderLink.refreshFailed")
+              : t("folderLink.unavailable");
+      const folder = path.split(/[\\/]/u).filter(Boolean).at(-1) ?? path;
+      this.notify({ kind: "folderOpenFailed", folder, message: guidance });
+      console.error("Opening a folder from a link failed:", error);
+      return;
+    }
+    if (!this.lifetime.signal.aborted) this.startSession(workspace.workspaceId, options);
+  }
+
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void {
-    const { sectionId, ...contentOptions } = options ?? {};
+    const { sectionId, initialModel, ...contentOptions } = options ?? {};
     const draftOptions = options === undefined ? undefined : contentOptions;
     const initializeDraft =
       draftOptions !== undefined &&
@@ -938,10 +984,12 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       this.clearMain();
       return;
     }
+    // Release the previous main session before the panel stops covering it, so the session
+    // leaving the main view is not treated as seen.
+    this.releaseMainSelection();
     // Reveal the Conversation Hero immediately before creating the navigation signal;
     // selectPanel aborts any earlier pending navigation.
     this.ctx.layout.selectPanel(null);
-    this.releaseMainSelection();
     const token = ++this.creationToken;
     void this.runCreation({
       workspaceId: target,
@@ -949,6 +997,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       ...(draftOptions?.prompt === undefined ? {} : { initialPrompt: draftOptions.prompt }),
       ...(initializeDraft ? { draftOptions } : {}),
       ...(sectionId === undefined ? {} : { sectionId }),
+      ...(initialModel === undefined ? {} : { initialModel }),
     }).catch((reason: unknown) => {
       console.warn("new session failed:", reason);
     });
@@ -960,6 +1009,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     readonly initialPrompt?: string;
     readonly draftOptions?: DraftInitializationOptions;
     readonly sectionId?: string;
+    readonly initialModel?: InitialModel;
     readonly beforeOpen?: (sessionId: SessionId) => void;
   }): Promise<void> {
     // Disarm any prior creation abort listener before beginNavigation so a retry
@@ -1001,9 +1051,14 @@ class UiWorkspaceService extends Service implements UiWorkspace {
         throw new WorkspaceRequiredError();
       }
       const sessionId =
-        request.workspaceId === null
-          ? await this.reuseOrCreateProjectlessBlank()
-          : await this.connectWorkspace(request.workspaceId);
+        request.initialModel !== undefined
+          ? await this.sessions.create({
+              ...(request.workspaceId === null ? {} : { workspaceId: request.workspaceId }),
+              initialModel: request.initialModel,
+            })
+          : request.workspaceId === null
+            ? await this.reuseOrCreateProjectlessBlank()
+            : await this.connectWorkspace(request.workspaceId);
       if (navigation.aborted || this.creatingLoad !== load) return;
       await this.targetDraftSection(sessionId, request.sectionId);
       if (navigation.aborted || this.creatingLoad !== load) return;

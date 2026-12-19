@@ -33,13 +33,16 @@ class ReleaseUpdatesTest {
     }
 
     @Test
-    fun restrictsDownloadsToTrustedStaticGithubAndCnbHttpsHosts() {
-        assertTrue(ReleaseUpdates.isAllowedDownloadUrl("https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v0.25.0/boft-cli-0.25.0-android.apk".toHttpUrl()))
+    fun restrictsDownloadsToTrustedStaticGithubCnbAndR2HttpsHosts() {
+        assertTrue(ReleaseUpdates.isAllowedDownloadUrl("https://github.com/BytePioneer-AI/codex-host/releases/download/v0.25.0/codexhost-0.25.0-android.apk".toHttpUrl()))
         assertTrue(ReleaseUpdates.isAllowedDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset/123".toHttpUrl()))
         assertTrue(ReleaseUpdates.isAllowedDownloadUrl("https://release-assets.githubusercontent.com/asset.apk".toHttpUrl()))
-        assertTrue(ReleaseUpdates.isAllowedDownloadUrl("https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v0.25.0/boft-cli-0.25.0-android.apk".toHttpUrl()))
+        assertTrue(ReleaseUpdates.isAllowedDownloadUrl("https://cnb.cool/BytePioneer-AI/codex-host/-/releases/download/v0.25.0/codexhost-0.25.0-android.apk".toHttpUrl()))
         assertTrue(ReleaseUpdates.isAllowedDownloadUrl("https://asset.cnb.cool/blobs/asset.apk".toHttpUrl()))
-        assertFalse(ReleaseUpdates.isAllowedDownloadUrl("https://api.github.com/repos/LIBERSEEK/BOFT-CLI/releases/latest".toHttpUrl()))
+        assertTrue(ReleaseUpdates.isAllowedDownloadUrl("https://dl.chost.dev/releases/v0.25.0/codexhost-0.25.0-android.apk".toHttpUrl()))
+        assertTrue(ReleaseUpdates.isAllowedR2Url("https://dl.chost.dev/releases/latest/release-manifest.json".toHttpUrl()))
+        assertFalse(ReleaseUpdates.isAllowedR2Url("http://dl.chost.dev/releases/latest/release-manifest.json".toHttpUrl()))
+        assertFalse(ReleaseUpdates.isAllowedDownloadUrl("https://api.github.com/repos/BytePioneer-AI/codex-host/releases/latest".toHttpUrl()))
         assertFalse(ReleaseUpdates.isAllowedDownloadUrl("http://github.com/a.apk".toHttpUrl()))
         assertFalse(ReleaseUpdates.isAllowedDownloadUrl("https://evil.example.com/a.apk".toHttpUrl()))
         assertFalse(ReleaseUpdates.isAllowedDownloadUrl("https://github.com:8443/a.apk".toHttpUrl()))
@@ -56,7 +59,7 @@ class ReleaseUpdatesTest {
               "prerelease": false,
               "assets": [
                 {
-                  "name": "boft-cli-0.25.0-android.apk",
+                  "name": "codexhost-0.25.0-android.apk",
                   "size": 1024,
                   "sha256": "$digest"
                 }
@@ -88,15 +91,18 @@ class ReleaseUpdatesTest {
                 assertEquals("v0.25.0", available!!.version)
                 assertEquals(digest, available.apkSha256)
                 assertEquals(
-                    "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v0.25.0/boft-cli-0.25.0-android.apk",
+                    "https://github.com/BytePioneer-AI/codex-host/releases/download/v0.25.0/codexhost-0.25.0-android.apk",
                     available.apkUrl,
                 )
                 assertEquals(
-                    listOf("https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v0.25.0/boft-cli-0.25.0-android.apk"),
+                    listOf(
+                        "https://dl.chost.dev/releases/v0.25.0/codexhost-0.25.0-android.apk",
+                        "https://cnb.cool/BytePioneer-AI/codex-host/-/releases/download/v0.25.0/codexhost-0.25.0-android.apk",
+                    ),
                     available.alternateApkUrls,
                 )
 
-                // When GitHub fails and CNB succeeds, CNB becomes primary with GitHub as alternate.
+                // When GitHub fails and CNB succeeds, CNB becomes primary with R2 & GitHub as alternates.
                 githubServer.enqueue(MockResponse().setResponseCode(503))
                 cnbServer.enqueue(MockResponse().setBody(manifestBody))
                 val cnbAvailable = ReleaseUpdates.checkDualManifests(
@@ -110,13 +116,46 @@ class ReleaseUpdatesTest {
                 )
                 assertNotNull(cnbAvailable)
                 assertEquals(
-                    "https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v0.25.0/boft-cli-0.25.0-android.apk",
+                    "https://cnb.cool/BytePioneer-AI/codex-host/-/releases/download/v0.25.0/codexhost-0.25.0-android.apk",
                     cnbAvailable!!.apkUrl,
                 )
                 assertEquals(
-                    listOf("https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v0.25.0/boft-cli-0.25.0-android.apk"),
+                    listOf(
+                        "https://dl.chost.dev/releases/v0.25.0/codexhost-0.25.0-android.apk",
+                        "https://github.com/BytePioneer-AI/codex-host/releases/download/v0.25.0/codexhost-0.25.0-android.apk",
+                    ),
                     cnbAvailable.alternateApkUrls,
                 )
+
+                // When both GitHub and CNB fail, R2 succeeds as primary with CNB & GitHub as alternates.
+                MockWebServer().use { r2Server ->
+                    githubServer.enqueue(MockResponse().setResponseCode(503))
+                    cnbServer.enqueue(MockResponse().setResponseCode(503))
+                    r2Server.enqueue(MockResponse().setBody(manifestBody))
+                    val r2Available = ReleaseUpdates.checkDualManifests(
+                        installed = "0.24.0",
+                        githubManifestUrl = githubServer.url("/latest/download/release-manifest.json").toString(),
+                        cnbManifestUrl = cnbServer.url("/cnb/release-manifest.json").toString(),
+                        r2ManifestUrl = r2Server.url("/releases/latest/release-manifest.json").toString(),
+                        client = client,
+                        validateGitHubUrl = { true },
+                        validateCnbUrl = { true },
+                        validateR2Url = { true },
+                        freshnessWaitMs = 200,
+                    )
+                    assertNotNull(r2Available)
+                    assertEquals(
+                        "https://dl.chost.dev/releases/v0.25.0/codexhost-0.25.0-android.apk",
+                        r2Available!!.apkUrl,
+                    )
+                    assertEquals(
+                        listOf(
+                            "https://cnb.cool/BytePioneer-AI/codex-host/-/releases/download/v0.25.0/codexhost-0.25.0-android.apk",
+                            "https://github.com/BytePioneer-AI/codex-host/releases/download/v0.25.0/codexhost-0.25.0-android.apk",
+                        ),
+                        r2Available.alternateApkUrls,
+                    )
+                }
             }
         }
     }
@@ -189,11 +228,11 @@ class ReleaseUpdatesTest {
 
     @Test
     fun downloadsApkVerifiesRequiredSha256AndFallsBackToMirror() {
-        val payload = "boft-cli-apk-payload-bytes".toByteArray()
+        val payload = "codexhost-apk-payload-bytes".toByteArray()
         val expectedSha = MessageDigest.getInstance("SHA-256")
             .digest(payload)
             .joinToString("") { "%02x".format(it) }
-        val tempDir = File(System.getProperty("java.io.tmpdir"), "boft-cli-update-test-${System.nanoTime()}")
+        val tempDir = File(System.getProperty("java.io.tmpdir"), "codexhost-update-test-${System.nanoTime()}")
         try {
             MockWebServer().use { server ->
                 // Primary fails, alternate succeeds after redirect.
@@ -206,7 +245,7 @@ class ReleaseUpdatesTest {
                 server.enqueue(MockResponse().setBody(String(payload)))
 
                 var lastDownloaded = 0L
-                val target = File(tempDir, "boft-cli-0.25.0.apk")
+                val target = File(tempDir, "codexhost-0.25.0.apk")
                 val file = ReleaseUpdates.downloadApk(
                     url = server.url("/primary/app.apk").toString(),
                     expectedSha256 = expectedSha,

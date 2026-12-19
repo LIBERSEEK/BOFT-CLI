@@ -50,12 +50,14 @@ import type { RendererSettingsPageDefinition, RendererSettingsPageMountContext }
 import { harnessInstallStore } from "./harness-install-store.js";
 import { harnessHasInstallCommands } from "./harness-installation-guides.js";
 import { createHarnessInstallationPanel } from "./harness-installation-panel.js";
-import { createHarnessLaunchControls } from "./harness-launch-controls.js";
+import {
+  createHarnessLaunchControls,
+  type HarnessLaunchControls,
+  type LaunchPathDraft,
+} from "./harness-launch-controls.js";
 import { mountHarnessAuthPanel, type HarnessAuthPanelHandle } from "./harness-auth.js";
 import { createRendererSettingsIcon } from "./icons.js";
-import { createClaudeLongContextControl } from "./claude-long-context-control.js";
 import type { RendererSettingsMessages } from "./localization.js";
-import { createRendererAdapterStatusSection } from "./renderer-adapter-status.js";
 
 export const CODEXHOST_GITHUB_ISSUES_NEW_URL = "https://github.com/LIBERSEEK/BOFT-CLI/issues/new";
 
@@ -405,14 +407,13 @@ function renderConnectionInspector(
   hostId: string,
   messages: RendererSettingsMessages,
   diagnostics: RendererConnectionDiagnostics | null,
-  existingLaunchControls: HTMLElement | null,
+  existingLaunchControls: HarnessLaunchControls | null,
   authPanelElement: HTMLElement | null,
   refresh: () => void,
-  getOpenExternalUrl?: () => ((url: string) => Promise<void>) | undefined,
   codexVersionPanel?: CodexEngineVersionPanel,
-  refreshCodex?: () => Promise<void> | void,
+  refreshCodex?: () => void,
   enablementElement?: HTMLElement,
-): HTMLElement | null {
+): HarnessLaunchControls | null {
   const header = createInspectorHeader(document, item, messages);
   inspector.replaceChildren(header);
   const body = document.createElement("div");
@@ -546,12 +547,6 @@ function renderConnectionInspector(
     issue.href = CODEXHOST_GITHUB_ISSUES_NEW_URL;
     issue.target = "_blank";
     issue.rel = "noopener noreferrer";
-    issue.addEventListener("click", (event) => {
-      const openExternalUrl = getOpenExternalUrl?.();
-      if (!openExternalUrl) return;
-      event.preventDefault();
-      void openExternalUrl(CODEXHOST_GITHUB_ISSUES_NEW_URL);
-    });
     issue.append(messages.connectionOpenIssue, createRendererSettingsIcon("external-link", 14));
     actions.append(issue);
     const issueNote = document.createElement("p");
@@ -605,7 +600,7 @@ function renderConnectionInspector(
     }
   }
 
-  let launchControls: HTMLElement | null = null;
+  let launchControls: HarnessLaunchControls | null = null;
   const agent = item.agentSnapshot?.agent;
   const getLaunchSettings = diagnostics?.getLaunchSettings?.bind(diagnostics);
   const setLaunchSettings = diagnostics?.setLaunchSettings?.bind(diagnostics);
@@ -619,17 +614,19 @@ function renderConnectionInspector(
     launchControls =
       existingLaunchControls ??
       createHarnessLaunchControls(document, messages, agent, {
-        get: () => getLaunchSettings(hostId, agent),
+        get: (id = agent) => getLaunchSettings(hostId, id),
         set: (path) => setLaunchSettings(hostId, agent, path),
       });
-    body.append(launchControls);
+    body.append(launchControls.element);
   }
   inspector.append(body);
   return launchControls;
 }
 
 function connectionItems(
+  snapshot: RendererConnectionSnapshot,
   host: RendererConnectionHostSnapshot,
+  messages: RendererSettingsMessages,
   diagnostics: RendererConnectionDiagnostics | null,
 ): ConnectionListItem[] {
   const inventory = new Map(
@@ -658,6 +655,12 @@ function connectionItems(
           },
         ]
       : []),
+    {
+      key: "renderer-adapter",
+      name: messages.connectionAdapter,
+      availability: snapshot.adapter.state,
+      error: null,
+    },
     ...(host.directoryError
       ? [
           {
@@ -793,7 +796,6 @@ export function createConnectionsSettingsPage(
   getDiagnostics: () => RendererConnectionDiagnostics | null,
   groupPreferenceFor: (hostId: string) => AgentGroupPreferenceStore = getAgentGroupPreferenceStore,
   getRemoteConnections: () => RemoteConnectionsControl | null = () => null,
-  getOpenExternalUrl?: () => ((url: string) => Promise<void>) | undefined,
 ): RendererSettingsPageDefinition {
   return Object.freeze({
     id: "connections",
@@ -822,17 +824,19 @@ export function createConnectionsSettingsPage(
       const syncMessage = document.createElement("p");
       syncMessage.className = "settings-page-description";
       syncMessage.setAttribute("role", "status");
-      const adapterStatus = createRendererAdapterStatusSection(document, messages);
-      context.content.append(header, syncMessage, content, adapterStatus.element);
+      context.content.append(header, syncMessage, content);
 
       let pending = false;
       let selectedHostId: string | null = null;
       let renderedHostId: string | null = null;
       let selectedItemKey: string | null = null;
-      const longContextControls = new Map<string, HTMLElement>();
-      // Background availability updates must not discard drafts, saves, or active auth panels.
-      let launchControls: { hostId: string; itemKey: string; element: HTMLElement | null } | null =
-        null;
+      // Background availability updates must not discard a path draft, an in-flight save,
+      // or an active OAuth / device-code sign-in panel.
+      let launchControls: {
+        hostId: string;
+        itemKey: string;
+        controls: HarnessLaunchControls | null;
+      } | null = null;
       let authPanel: {
         hostId: string;
         itemKey: string;
@@ -881,33 +885,6 @@ export function createConnectionsSettingsPage(
       };
 
       const diagnostics = getDiagnostics();
-      const longContextControlFor = (
-        hostId: string,
-        item: ConnectionListItem,
-      ): HTMLElement | undefined => {
-        const agent = item.agentSnapshot?.agent;
-        const availability = item.agentSnapshot?.availability;
-        const getLongContext = diagnostics?.getLongContext;
-        const setLongContext = diagnostics?.setLongContext;
-        if (
-          agent !== "claude-code" ||
-          availability === "notInstalled" ||
-          availability === "checking" ||
-          !getLongContext ||
-          !setLongContext
-        ) {
-          return undefined;
-        }
-        const key = JSON.stringify([hostId, agent]);
-        const cached = longContextControls.get(key);
-        if (cached) return cached;
-        const element = createClaudeLongContextControl(document, messages, {
-          get: () => getLongContext(hostId, agent),
-          set: (enabled) => setLongContext(hostId, agent, enabled),
-        });
-        longContextControls.set(key, element);
-        return element;
-      };
       const versions = createConnectionVersions(
         context.content,
         messages,
@@ -1077,7 +1054,7 @@ export function createConnectionsSettingsPage(
       bindMoreDropTarget(groupDisclosure.element);
       bindMoreDropTarget(moreZone);
 
-      const runRefresh = (): Promise<void> | undefined => {
+      const runRefresh = (): void => {
         if (pending || !diagnostics) return;
         pending = true;
         refresh.disabled = true;
@@ -1085,7 +1062,7 @@ export function createConnectionsSettingsPage(
           createRendererSettingsIcon("diagnose", 16),
           messages.connectionRefreshing,
         );
-        return context.runLatest(() => diagnostics.refresh(undefined, "retry"), {
+        void context.runLatest(() => diagnostics.refresh(undefined, "retry"), {
           success() {
             installs?.clearErrors();
             pending = false;
@@ -1156,7 +1133,7 @@ export function createConnectionsSettingsPage(
           inspectorSwitchKey === key && root?.activeElement === inspectorSwitch?.input;
         const existing =
           launchControls?.hostId === hostId && launchControls.itemKey === item.key
-            ? launchControls.element
+            ? launchControls.controls
             : null;
         let authPanelElement: HTMLElement | null = null;
         if (shouldMountHarnessAuthPanel(item, currentDiagnostics) && item.agentSnapshot) {
@@ -1210,7 +1187,7 @@ export function createConnectionsSettingsPage(
           : null;
         inspectorSwitchKey = key;
         if (inspectorSwitch && item.enablement) inspectorSwitch.update(item.name, item.enablement);
-        const element = renderConnectionInspector(
+        const controls = renderConnectionInspector(
           document,
           inspector,
           item,
@@ -1220,26 +1197,27 @@ export function createConnectionsSettingsPage(
           existing,
           authPanelElement,
           runRefresh,
-          getOpenExternalUrl,
           codexVersionPanel,
           () => {
-            if (!currentDiagnostics?.refreshCodex) return runRefresh();
-            codexVersionPanel?.invalidate();
-            return currentDiagnostics
-              .refreshCodex(hostId)
-              .then(() => codexVersionPanel?.check({ force: true }))
-              .catch(() => undefined);
+            if (currentDiagnostics?.refreshCodex) {
+              codexVersionPanel?.invalidate();
+              void currentDiagnostics
+                .refreshCodex(hostId)
+                .then(() => codexVersionPanel?.check({ force: true }))
+                .catch(() => undefined);
+            } else {
+              runRefresh();
+            }
           },
           inspectorSwitch?.element,
         );
-        launchControls = { hostId, itemKey: item.key, element };
+        launchControls = { hostId, itemKey: item.key, controls };
         if (restoreSwitchFocus) inspectorSwitch?.input.focus();
         if (versionElement) inspector.append(versionElement);
         renderedInspector = { signature, versionElement };
       };
 
       const render = (snapshot: RendererConnectionSnapshot | null): void => {
-        adapterStatus.update(snapshot?.adapter);
         latestSnapshot = snapshot;
         if (!snapshot) {
           renderedHostId = null;
@@ -1349,61 +1327,61 @@ export function createConnectionsSettingsPage(
         }
 
         resetDisabledVersions(snapshot);
-        const items = connectionItems(selectedHost, diagnostics).map((item): ConnectionListItem => {
-          if (item.codexSnapshot) {
-            const codexPanel = codexVersions.get(selectedHost.hostId, item.codexSnapshot);
-            const codexInstalling = codexPanel?.installing === true;
-            const codexUpdating = codexPanel?.updating === true;
-            const canInstallCodex =
-              Boolean(codexPanel) &&
-              !item.codexSnapshot.legacyFallback &&
-              (codexPanel?.codexState ? codexPanel.codexState.canInstall : true);
+        const items = connectionItems(snapshot, selectedHost, messages, diagnostics).map(
+          (item): ConnectionListItem => {
+            if (item.codexSnapshot) {
+              const codexPanel = codexVersions.get(selectedHost.hostId, item.codexSnapshot);
+              const codexInstalling = codexPanel?.installing === true;
+              const codexUpdating = codexPanel?.updating === true;
+              const canInstallCodex =
+                Boolean(codexPanel) &&
+                !item.codexSnapshot.legacyFallback &&
+                (codexPanel?.codexState ? codexPanel.codexState.canInstall : true);
+              return {
+                ...item,
+                ...(codexPanel ? { version: codexPanel } : {}),
+                ...(codexInstalling
+                  ? { availability: "installing" as const }
+                  : codexUpdating
+                    ? { availability: "updating" as const }
+                    : {}),
+                ...(canInstallCodex && codexPanel
+                  ? {
+                      install: () => {
+                        void codexPanel.install();
+                      },
+                    }
+                  : {}),
+              };
+            }
+            const agent = item.agentSnapshot?.agent;
+            if (!agent || item.availability === "disabled") return item;
+            const state = installs?.get(selectedHost.hostId, agent);
+            const availability = state?.status ?? item.availability;
+            const updating = versions.isUpdating(selectedHost.hostId, agent);
+            const version =
+              updating ||
+              (item.agentSnapshot?.availability !== "notInstalled" &&
+                availability !== "installing" &&
+                availability !== "checking")
+                ? versions.get(selectedHost.hostId, agent, item.name)
+                : undefined;
             return {
               ...item,
-              ...(codexPanel ? { version: codexPanel } : {}),
-              ...(codexInstalling
-                ? { availability: "installing" as const }
-                : codexUpdating
-                  ? { availability: "updating" as const }
-                  : {}),
-              ...(canInstallCodex && codexPanel
+              ...(state ? { availability: state.status } : {}),
+              ...(version ? { version } : {}),
+              ...(version?.updating ? { availability: "updating" as const } : {}),
+              ...(state?.error ? { installError: state.error } : {}),
+              ...(diagnostics?.installation && harnessHasInstallCommands(item.agentSnapshot?.plugin)
                 ? {
                     install: () => {
-                      void codexPanel.install();
+                      void installs?.install(selectedHost.hostId, agent);
                     },
                   }
                 : {}),
             };
-          }
-          const agent = item.agentSnapshot?.agent;
-          if (!agent || item.availability === "disabled") return item;
-          const state = installs?.get(selectedHost.hostId, agent);
-          const availability = state?.status ?? item.availability;
-          const updating = versions.isUpdating(selectedHost.hostId, agent);
-          const version =
-            updating ||
-            (item.agentSnapshot?.availability !== "notInstalled" &&
-              availability !== "installing" &&
-              availability !== "checking")
-              ? versions.get(selectedHost.hostId, agent, item.name)
-              : undefined;
-          const accessory = longContextControlFor(selectedHost.hostId, item);
-          return {
-            ...item,
-            ...(state ? { availability: state.status } : {}),
-            ...(version ? { version } : {}),
-            ...(version?.updating ? { availability: "updating" as const } : {}),
-            ...(state?.error ? { installError: state.error } : {}),
-            ...(accessory ? { accessory } : {}),
-            ...(diagnostics?.installation && harnessHasInstallCommands(item.agentSnapshot?.plugin)
-              ? {
-                  install: () => {
-                    void installs?.install(selectedHost.hostId, agent);
-                  },
-                }
-              : {}),
-          };
-        });
+          },
+        );
         const isGroupableItem = (item: ConnectionListItem): boolean =>
           item.agentSnapshot !== undefined || item.codexSnapshot !== undefined;
         const rawItemAvailability = (
@@ -1526,13 +1504,27 @@ export function createConnectionsSettingsPage(
         }
         currentHostRows = hostRows;
 
-        const selectItem = (item: ConnectionListItem, userInitiated = false): void => {
+        const selectItem = (
+          item: ConnectionListItem,
+          userInitiated = false,
+          draft?: LaunchPathDraft,
+        ): void => {
           if (userInitiated) deferredFocusAgent = null;
+          if (draft && moreKeys.has(item.key) && !moreOpen) {
+            moreOpen = true;
+            scheduleRender();
+          }
           selectedItemKey = item.key;
           for (const [key, view] of currentHostRows) {
             view.setSelected(key === item.key);
           }
           syncSelectedInspector(selectedHost.hostId, item);
+          launchControls?.controls?.updateGuide(
+            item,
+            items,
+            (target, path) => selectItem(target, true, path),
+            draft,
+          );
         };
 
         const ensureRowView = (key: string, groupable: boolean): ConnectionRowView => {

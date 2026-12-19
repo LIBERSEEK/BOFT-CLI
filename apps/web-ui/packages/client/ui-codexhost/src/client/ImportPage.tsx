@@ -22,6 +22,7 @@ import {
   StateDot,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import { copyText } from "./api.ts";
+import { PanelCloseButton } from "./PanelCloseButton.tsx";
 import {
   classifyDefaultSessionImportError,
   createWebSessionImportHostAdapter,
@@ -39,6 +40,8 @@ export interface ImportPageFace {
   openSession?: SessionImportOpenSession | undefined;
   /** Optional host adapter; when omitted, defaults to Web's HTTP RPC transport. */
   adapter?: SessionImportHostAdapter | undefined;
+  /** Dismiss the standalone Import panel and return to the active conversation. */
+  onClose?: (() => void) | undefined;
 }
 
 export type ImportPageProps = ImportPageFace & PropsLocale<"codexhostImport">;
@@ -98,6 +101,7 @@ function candidateKey(
 export function ImportPage({
   openSession,
   adapter: providedAdapter,
+  onClose,
   t,
 }: ImportPageProps): ReactNode {
   const adapter = useMemo<SessionImportHostAdapter>(() => {
@@ -182,7 +186,7 @@ export function ImportPage({
 
   // Debounce live search edits (while respecting CJK IME composition).
   useEffect(() => {
-    if (isDesktop || isComposing || composing.current) return;
+    if (isComposing || composing.current) return;
     const trimmed = query.trim();
     if (trimmed === submittedQuery) return;
     const delayMs = trimmed === "" ? 0 : 200;
@@ -195,7 +199,7 @@ export function ImportPage({
       setSubmittedQuery(trimmed);
     }, delayMs);
     return () => clearTimeout(timer);
-  }, [isDesktop, query, submittedQuery, isComposing]);
+  }, [query, submittedQuery, isComposing]);
 
   // Load Harness sources for the selected Host.
   useEffect(() => {
@@ -388,14 +392,6 @@ export function ImportPage({
     setOpenRecovery(null);
   };
 
-  const submitSearch = (): void => {
-    if (isLocked || composing.current) return;
-    const trimmed = query.trim();
-    if (trimmed === submittedQuery) return;
-    resetList();
-    setSubmittedQuery(trimmed);
-  };
-
   const refresh = (): void => {
     if (isLocked) return;
     forceRefresh.current = true;
@@ -429,15 +425,6 @@ export function ImportPage({
   const showSearch = sources !== null && sources.length > 0 && statusError === null;
   const isLoading =
     statusError === null && (sources === null || (active !== null && items === null));
-  const searchLabel = t(isDesktop ? "import.desktopSearchPlaceholder" : "search");
-  const rangeLabel =
-    items === null
-      ? null
-      : t(isDesktop ? "import.desktopRange" : "range", {
-          start: String(total === 0 ? 0 : offset + 1),
-          end: String(offset + items.length),
-          total: String(total),
-        });
 
   return (
     <div
@@ -447,23 +434,30 @@ export function ImportPage({
     >
       <div className={css.inner}>
         <header className={css.header} data-window-drag={!isDesktop || undefined}>
-          <div className={css.heading}>
-            <h1 className={css.title}>{t(isDesktop ? "import.desktopTitle" : "title")}</h1>
+          <h1 className={css.title}>{t("title")}</h1>
+          <div className={css.subcopy}>
             <p className={css.subtitle}>
               {isDesktop ? t("import.desktopSubtitle") : t("subtitle")}
             </p>
             {isDesktop && <p className={css.note}>{t("import.availabilityNote")}</p>}
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className={css.refresh}
-            icon={<IconRefreshOutlineRegular size={14} />}
-            disabled={isLocked || isLoading}
-            onClick={refresh}
-          >
-            {t("refresh")}
-          </Button>
+          <div className={css.headerActions}>
+            <Button
+              variant="outline"
+              size="sm"
+              className={css.refresh}
+              icon={<IconRefreshOutlineRegular size={14} />}
+              disabled={isLocked || isLoading}
+              onClick={refresh}
+            >
+              {t("refresh")}
+            </Button>
+          </div>
+          {onClose !== undefined && (
+            <div className={css.closeSlot}>
+              <PanelCloseButton label={t("close")} onClose={onClose} />
+            </div>
+          )}
         </header>
 
         {showHostSelector && (
@@ -488,7 +482,7 @@ export function ImportPage({
         )}
 
         {showHarnessTabs && (
-          <div className={clsx(css.tabs, css.harnessTabs)} role="tablist" aria-label={t("sources")}>
+          <div className={css.tabs} role="tablist" aria-label={t("sources")}>
             {sources.map((source) => (
               <button
                 key={source.harnessId}
@@ -524,71 +518,57 @@ export function ImportPage({
         )}
 
         {showSearch && (
-          <form
-            className={css.searchForm}
-            role="search"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitSearch();
-            }}
-          >
-            <div className={css.searchField}>
-              <IconSearchOutlineRegular size={16} className={css.searchIcon} />
-              <input
-                className={clsx(css.search, query !== "" && css.searchWithClear)}
-                type="search"
-                value={query}
-                maxLength={4_096}
-                aria-label={searchLabel}
-                placeholder={searchLabel}
+          <div className={css.searchField} role="search">
+            <IconSearchOutlineRegular size={16} className={css.searchIcon} />
+            <input
+              className={clsx(css.search, query !== "" && css.searchWithClear)}
+              type="search"
+              value={query}
+              maxLength={4_096}
+              aria-label={t("search")}
+              placeholder={t("search")}
+              disabled={isLocked}
+              onCompositionStart={() => {
+                composing.current = true;
+                setIsComposing(true);
+              }}
+              onCompositionEnd={(event) => {
+                composing.current = false;
+                setIsComposing(false);
+                setQuery(event.currentTarget.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !composing.current && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  const trimmed = query.trim();
+                  if (trimmed !== submittedQuery) {
+                    resetList();
+                    setSubmittedQuery(trimmed);
+                  }
+                }
+              }}
+              onChange={(event) => {
+                setQuery(event.target.value);
+              }}
+            />
+            {query !== "" && (
+              <button
+                type="button"
+                className={css.searchClear}
+                aria-label={t("import.clearSearch")}
                 disabled={isLocked}
-                onCompositionStart={() => {
-                  composing.current = true;
-                  setIsComposing(true);
-                }}
-                onCompositionEnd={(event) => {
-                  composing.current = false;
-                  setIsComposing(false);
-                  setQuery(event.currentTarget.value);
-                }}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !composing.current &&
-                    !event.nativeEvent.isComposing
-                  ) {
-                    event.preventDefault();
-                    submitSearch();
+                onClick={() => {
+                  setQuery("");
+                  if (submittedQuery !== "") {
+                    resetList();
+                    setSubmittedQuery("");
                   }
                 }}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                }}
-              />
-              {query !== "" && (
-                <button
-                  type="button"
-                  className={css.searchClear}
-                  aria-label={t("import.clearSearch")}
-                  disabled={isLocked}
-                  onClick={() => {
-                    setQuery("");
-                    if (submittedQuery !== "") {
-                      resetList();
-                      setSubmittedQuery("");
-                    }
-                  }}
-                >
-                  <IconCloseOutlineRegular size={14} />
-                </button>
-              )}
-            </div>
-            {isDesktop && (
-              <Button type="submit" variant="outline" size="sm" disabled={isLocked}>
-                {t("import.desktopSearch")}
-              </Button>
+              >
+                <IconCloseOutlineRegular size={14} />
+              </button>
             )}
-          </form>
+          </div>
         )}
 
         {statusError !== null && statusError.kind === "select-host" && (
@@ -764,11 +744,6 @@ export function ImportPage({
 
         {statusError === null && active !== null && openRecovery === null && (
           <div className={css.footer}>
-            {isDesktop && (
-              <span className={css.range} role="status">
-                {rangeLabel}
-              </span>
-            )}
             <div className={css.pageSize}>
               <span>{t("pageSize")}</span>
               <SelectField
@@ -791,7 +766,15 @@ export function ImportPage({
               />
             </div>
             <div className={css.pager}>
-              {!isDesktop && rangeLabel !== null && <span className={css.range}>{rangeLabel}</span>}
+              {items !== null && (
+                <span className={css.range}>
+                  {t("range", {
+                    start: String(total === 0 ? 0 : offset + 1),
+                    end: String(offset + items.length),
+                    total: String(total),
+                  })}
+                </span>
+              )}
               <Button
                 variant="outline"
                 size="sm"

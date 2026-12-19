@@ -10,7 +10,7 @@ import {
   CODEXHOST_GITHUB_LATEST_MANIFEST_URL,
   downloadArtifact,
   fetchLatestGitHubManifestRelease,
-  fetchLatestRelease,
+  fetchLatestRelease as fetchLatestReleaseImpl,
   fetchWithAllowedRedirects,
   isAllowedGitHubStaticHost,
   parseCnbReleaseManifest,
@@ -21,6 +21,8 @@ import {
 } from "../src/index.js";
 
 const roots: string[] = [];
+const fetchLatestRelease: typeof fetchLatestReleaseImpl = (options) =>
+  fetchLatestReleaseImpl({ ...options, r2Mirror: options.r2Mirror ?? false });
 
 async function temporaryDirectory(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), "codexhost-cnb-updater-"));
@@ -42,7 +44,7 @@ function cnbManifest(overrides: Record<string, unknown> = {}) {
     schemaVersion: 1,
     tagName: "v1.3.0",
     version: "1.3.0",
-    name: "BOFT CLI 1.3.0",
+    name: "codexhost 1.3.0",
     body: "## Changes\n\n- CNB mirror support",
     publishedAt: "2026-12-13T00:00:00.000Z",
     prerelease: false,
@@ -252,6 +254,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     expect(selected.source).toEqual({
       url: "https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v1.3.0/boft-cli-1.3.0-macos-arm64.dmg",
       alternateUrls: [
+        "https://dl.chost.dev/releases/v1.3.0/boft-cli-1.3.0-macos-arm64.dmg",
         "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.3.0/boft-cli-1.3.0-macos-arm64.dmg",
       ],
       sha256: manifest.assets[0]!.sha256,
@@ -307,7 +310,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
       false,
     );
     expect(release.assets[0]?.downloadUrl).toBe(
-      "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.3.0/codexhost-1.3.0-macos-arm64.dmg",
+      "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.3.0/boft-cli-1.3.0-macos-arm64.dmg",
     );
     expect(release.assets[0]?.alternateDownloadUrls).toEqual([
       "https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v1.3.0/boft-cli-1.3.0-macos-arm64.dmg",
@@ -378,6 +381,43 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     expect(release.assets[0]?.alternateDownloadUrls).toEqual([
       "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.3.0/boft-cli-1.3.0-macos-arm64.dmg",
     ]);
+  });
+
+  it("preserves both GitHub and CNB underlying causes (redacted) when all discovery sources fail", async () => {
+    const githubError = new TypeError("fetch failed", {
+      cause: Object.assign(
+        new Error("unable to verify the first certificate via http://user:pass@proxy.corp:8080"),
+        { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" },
+      ),
+    });
+    const cnbError = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:7890"), {
+        code: "ECONNREFUSED",
+      }),
+    });
+
+    await expect(
+      fetchLatestRelease({
+        r2Mirror: false,
+        fetchGitHub: async () => {
+          throw githubError;
+        },
+        fetchCnb: async () => {
+          throw cnbError;
+        },
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      expect(error).toBeInstanceOf(Error);
+      const message = (error as Error).message;
+      expect(message).toContain("GitHub:");
+      expect(message).toContain("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
+      expect(message).toContain("CNB:");
+      expect(message).toContain("ECONNREFUSED");
+      expect(message).toContain("http://proxy.corp:8080");
+      expect(message).not.toContain("user:pass");
+      expect(message.length).toBeLessThanOrEqual(500);
+      return true;
+    });
   });
 
   it("preserves an already-received CNB candidate when overall timeoutMs fires, while still honoring user cancellation", async () => {
@@ -566,7 +606,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     });
     expect(parsed.releaseNotesUrl).toBe("https://github.com/someone/fork/releases/tag/v1.3.0");
     expect(parsed.assets[0]?.downloadUrl).toBe(
-      "https://github.com/someone/fork/releases/download/v1.3.0/codexhost-1.3.0-macos-arm64.dmg",
+      "https://github.com/someone/fork/releases/download/v1.3.0/boft-cli-1.3.0-macos-arm64.dmg",
     );
     expect(parsed.assets[0]?.alternateDownloadUrls).toBeUndefined();
   });
@@ -579,17 +619,17 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
         return new Response(null, { status: 404 });
       }
       if (
-        url === "https://github.com/BytePioneer-AI/codex-host/releases/latest" &&
+        url === "https://github.com/LIBERSEEK/BOFT-CLI/releases/latest" &&
         init?.method === "HEAD"
       ) {
         return new Response(null, {
           status: 302,
-          headers: { location: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.4.0" },
+          headers: { location: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.4.0" },
         });
       }
       if (
         url ===
-        "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.4.0/release-manifest.json"
+        "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.4.0/release-manifest.json"
       ) {
         return new Response(null, {
           status: 302,
@@ -607,7 +647,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     const release = await fetchLatestGitHubManifestRelease({ fetch: fetchImpl });
     expect(release.version).toBe("1.4.0");
     expect(release.assets[0]?.downloadUrl).toBe(
-      "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.4.0/codexhost-1.3.0-macos-arm64.dmg",
+      "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.4.0/boft-cli-1.3.0-macos-arm64.dmg",
     );
 
     const apiBounceFetch = vi.fn(
@@ -615,7 +655,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
         new Response(null, {
           status: 302,
           headers: {
-            location: "https://api.github.com/repos/BytePioneer-AI/codex-host/releases/latest",
+            location: "https://api.github.com/repos/LIBERSEEK/BOFT-CLI/releases/latest",
           },
         }),
     ) as unknown as typeof fetch;
@@ -635,12 +675,12 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     const ghManifest = cnbManifest({
       tagName: "v1.3.0",
       version: "1.3.0",
-      assets: [{ name: "codexhost-1.3.0-macos-arm64.dmg", size: 100, sha256: "a".repeat(64) }],
+      assets: [{ name: "boft-cli-1.3.0-macos-arm64.dmg", size: 100, sha256: "a".repeat(64) }],
     });
     const cnbConflict = cnbManifest({
       tagName: "v1.3.0",
       version: "1.3.0",
-      assets: [{ name: "codexhost-1.3.0-macos-arm64.dmg", size: 100, sha256: "b".repeat(64) }],
+      assets: [{ name: "boft-cli-1.3.0-macos-arm64.dmg", size: 100, sha256: "b".repeat(64) }],
     });
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
@@ -758,11 +798,11 @@ describe("concurrent speed-racing download and automatic fallback", () => {
           return new Response(null, {
             status: 302,
             headers: {
-              location: "https://release-assets.githubusercontent.com/boft-cli-1.3.0.dmg",
+              location: "https://release-assets.githubusercontent.com/codexhost-1.3.0.dmg",
             },
           });
         }
-        if (url === "https://release-assets.githubusercontent.com/boft-cli-1.3.0.dmg") {
+        if (url === "https://release-assets.githubusercontent.com/codexhost-1.3.0.dmg") {
           return new Response(goodPayload, { status: 200 });
         }
         throw new Error(`unexpected URL: ${url}`);
@@ -789,7 +829,7 @@ describe("concurrent speed-racing download and automatic fallback", () => {
         "release-assets.githubusercontent.com",
       ]);
       expect(result.finalUrl).toBe(
-        "https://release-assets.githubusercontent.com/boft-cli-1.3.0.dmg",
+        "https://release-assets.githubusercontent.com/codexhost-1.3.0.dmg",
       );
       expect(await readFile(destination)).toEqual(goodPayload);
       expect(progressEvents).toContain(0);

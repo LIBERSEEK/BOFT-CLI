@@ -1,27 +1,382 @@
 <div align="center">
 
-# BOFT CLI
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-lockup-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-lockup-light.png" />
+    <img src="../imgs/readme-lockup-light.png" alt="CodexHost" width="420" />
+  </picture>
+</p>
 
-**在 Codex Desktop 里用 Claude Code、Pi、Grok 等 15+ 个 Agent，不用来回切换应用**
+<h2>Codex 级界面体验，真正好用的多 Agent 协作工作台。</h2>
 
-它们和 Codex 一样有 Diff 审查、Fork 和审批，还能互相派活。
+<p>
+  把 <b>Codex</b>、<b>Claude Code</b>、<b>Antigravity</b>、<b>Grok</b>、<b>Pi</b> 等 20+ 款编程 Agent 统一收进一个界面——<br />
+  支持跨 Agent 并行委派、拉不同 Agent 进群聊、多机互联跨机派活；自带独立桌面端，也支持增强官方 Codex，桌面、Web 与手机实时同步。
+</p>
 
-但 **Codex** 并不是唯一优秀的 **Agent Harness**，还有 **Claude Code**、**Pi**
+<p>
+  <b><a href="#下载与安装">下载</a></b> &nbsp;·&nbsp;
+  <a href="https://chost.dev">官网</a> &nbsp;·&nbsp;
+  <a href="#常见问题">常见问题</a> &nbsp;·&nbsp;
+  <a href="#微信交流群">加入微信群</a> &nbsp;·&nbsp;
+  <a href="../../README.md">English</a>
+</p>
 
-**BOFT CLI** 让你在 **Codex Desktop** 中原生使用其他 **Harness**，并让它们协作完成任务
+<p>
+  <a href="https://github.com/BytePioneer-AI/codex-host/releases"><img alt="release" src="https://img.shields.io/github/v/release/BytePioneer-AI/codex-host?label=release&style=flat-square&labelColor=262a30&color=0d9488" /></a>
+  <a href="https://github.com/BytePioneer-AI/codex-host/releases"><img alt="downloads" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fext-stats.chost.dev%2Fbadges%2Fdownloads.json&style=flat-square&labelColor=262a30" /></a>
+  <a href="#下载与安装"><img alt="platform" src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Win%20%C2%B7%20Linux-444c56?style=flat-square&labelColor=262a30" /></a>
+  <a href="https://linux.do"><img alt="LINUX DO" src="../imgs/badge-linuxdo.svg" /></a>
+</p>
 
-另有 **Web 端**：同样的 Codex 界面，占用内存更少，手机和任何电脑都能远程使用本机上的所有 Agent。
+<a id="赞助"></a>
+<p><sub>赞助支持 · <a href="mailto:hello@chost.dev?subject=CodexHost%20%E8%B5%9E%E5%8A%A9%E5%90%88%E4%BD%9C">成为赞助商</a></sub></p>
 
-⭐ 如果这个项目对你有帮助，请给我们一个 Star！⭐
+<p>
+  <a href="https://ext-stats.chost.dev/go/vibeapi?src=zh"><picture><source media="(prefers-color-scheme: dark)" srcset="../imgs/sponsors/card-vibeapi-zh-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="../imgs/sponsors/card-vibeapi-zh-light.svg" /><img src="../imgs/sponsors/card-vibeapi-zh-light.svg" alt="VibeAPI — Codex、Claude 等主流 AI 模型统一接入" width="385" /></picture></a>&nbsp;&nbsp;<a href="https://ext-stats.chost.dev/go/mtnapi?src=zh"><picture><source media="(prefers-color-scheme: dark)" srcset="../imgs/sponsors/card-mtnapi-zh-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="../imgs/sponsors/card-mtnapi-zh-light.svg" /><img src="../imgs/sponsors/card-mtnapi-zh-light.svg" alt="千山算力 — 稳定低价的 ChatGPT 与最新生图模型中转" width="385" /></picture></a>
+</p>
+
+<br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-hero-zh-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-hero-zh-light.png" />
+  <img src="../imgs/readme-hero-zh-light.png" alt="CodexHost 桌面工作台与手机端实时同步实景：多 Agent 群聊、侧栏委派树，以及 Antigravity（Gemini 4 Neon）、Claude Code、Codex、Grok 多会话并行委派" width="100%" />
+</picture>
+
+</div>
+
+---
+
+## 核心优势
+
+<table>
+<tr>
+
+<td width="25%" valign="top">
+
+### Codex 级界面体验
+
+界面干净克制、开箱即用，拥有和官方 Codex 一样顺手的桌面交互。
+
+自带轻量独立端，也支持增强官方客户端，并与 Web、手机实时同步。
+
+</td>
+
+<td width="25%" valign="top">
+
+### 跨 Agent 委派，自动回流
+
+打 `#` 即可把子任务并行派给不同 Agent（原生子会话独立执行），跑完自动汇总回流。
+
+聊到一半还能把完整上下文无损交给另一款 Agent 接着干。
+
+</td>
+
+<td width="25%" valign="top">
+
+### 多 Agent 群聊，分工协作
+
+把 Codex、Claude Code、Antigravity、Grok 和自定义角色拉进同一个群聊。
+
+群内共享记忆、明确职责边界，直接 `@成员` 接力推进。
+
+</td>
+
+<td width="25%" valign="top">
+
+### 多机互联，跨机委派
+
+Mac、Linux、Windows 一键双向互通，不同机器上的不同 Agent 可直接跨机互相派活、自动回流结果。
+
+离开电脑也能用手机随时审批与接管。
+
+</td>
+
+</tr>
+</table>
+
+---
+
+<a id="多-agent-协作"></a>
+
+## 多 Agent 协作：群聊、并行委派与无损交接
+
+不同任务交给最擅长的 Agent——把多款 Agent 和自定义角色拉进同一个**多 Agent 群聊**共享记忆并 `@成员` 接力；在任意输入框打 `#` 拆出独立原生子会话并行跑、跑完自动汇总回流；聊到一半还能用 **[跨 Agent 无损交接（Handoff）](../architecture/cross-harness-handoff.md)** 把完整上下文无缝交给另一款 Agent。
+
+群里临时调整任务时，用 `@!成员` 给正在工作的成员插话。消息已经排队时，可以展开等待列表，点选一位成员的「插话」。其他成员照常排队。支持同轮插话的成员会继续原任务，回复仍留在群里。
 
 <p align="center">
-  <a href="https://pi.dev/"><img alt="Pi" src="https://img.shields.io/badge/Pi-000000?logo=pi&logoColor=white" /></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-feat-groupchat-zh-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-feat-groupchat-zh-light.png" />
+    <img src="../imgs/readme-feat-groupchat-zh-light.png" alt="多 Agent 协作群实景：Antigravity、Claude Code、Codex、前端设计师角色与 Grok 共享记忆并按分工接力" width="100%" />
+  </picture>
+  <sub><b>多 Agent 群聊与自定义角色</b> — 把不同 Harness 与自定义角色拉进同一群聊，开启共享记忆、明确分工边界，用 <code>@成员</code> 直接接力协作。</sub>
+</p>
+
+> 「让 `#claude-code` 写登录逻辑，让 `#antigravity` 做前端界面与深色主题，让 `#grok` 查最新 OAuth 安全方案，最后让 `#codex` 做代码审查并跑通单测。」
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-feat-hash-menu-zh-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-feat-hash-menu-zh-light.png" />
+    <img src="../imgs/readme-feat-hash-menu-zh-light.png" alt="在输入框输入 # 一键唤起本机全部可用编程 Agent 并发委派任务" width="100%" />
+  </picture>
+  <sub><b><code>#</code> 跨 Agent 并行委派</b> — 输入框键入 <code>#</code> 即刻唤起本机全部可用 Agent，直接并行派发原生子会话，完成后自动汇总回流。</sub>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-feat-handoff-zh-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-feat-handoff-zh-light.png" />
+    <img src="../imgs/readme-feat-handoff-zh-light.png" alt="跨 Agent 上下文无损交接弹窗：任意轮次一键将完整上下文交接至另一款 Agent 继续执行" width="100%" />
+  </picture>
+  <sub><b>跨 Agent 无损交接（Handoff）</b> — 任意轮次一键整理当前上下文，自由切换目标 Harness 与模型无缝接力。</sub>
+</p>
+
+<details>
+<summary><b>查看原理：多 Agent 并行委派与交接流程图</b></summary>
+
+<br />
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-diagram-teamwork-zh-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-diagram-teamwork-zh-light.svg" />
+    <img src="../imgs/readme-diagram-teamwork-zh-light.svg" alt="多 Agent 并行委派与跨 Agent 无损交接流程" width="100%" />
+  </picture>
+</p>
+
+</details>
+
+---
+
+<a id="多机互联"></a>
+
+## 多机互联，跨机委派
+
+不止是「远程看另一台电脑」——开启**一键双向互通**后，你的 Mac、Linux 服务器与 Windows 电脑组成私有协作网络，**不同机器上的不同 Agent 可以直接跨机互相委派任务**，完成后自动把结果回传回来。
+
+> 「本机 Mac 里的 Agent 统筹需求，直接派给 Linux 服务器上的 Claude Code 编译跑测试，再交给 Windows 机器上的 Grok 做兼容验证，把两份结果一起带回来。」
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-feat-mesh-zh-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-feat-mesh-zh-light.png" />
+    <img src="../imgs/readme-feat-mesh-zh-light.png" alt="CodexHost 远程主机与 4 节点双向互通连接拓扑：本机、Linux GPU Server、Windows Test Rig 与 Mac Studio 组成跨机互相委派网络" width="100%" />
+  </picture>
+  <sub><b>原生多机连接拓扑（一键双向互通）</b> — 本机与 Linux GPU Server、Windows Test Rig、Mac Studio 实时互联，各机器上的 Agent 可跨机互相委派协作。</sub>
+</p>
+
+- **[多机互联与跨节点委派](../product/multi-remote-peers.md)**：把多台 Mac、Linux 与 Windows 收进同一侧栏，支持局域网、Tailscale 与加密中转混合组网，节点间双向互通。
+- **[手机扫码即连](../product/web-remote-access.md)**：无需折腾公网端口，离开电脑同样随时审批与接力；对合规有要求的团队可一键部署 **[私有化自建 Relay](../product/self-hosted-relay.md)**。
+- **本地优先与隐私边界**：代码、对话历史与各家 Agent 凭据全部留在你自己的机器上，直连官方模型服务，不经任何第三方代理。
+
+<details>
+<summary><b>进阶：SSH 远程与 Windows Remote Control 连接</b></summary>
+
+<br />
+
+除一键互通外，也支持复用官方 Codex Desktop 通道操控远端机器上的 Agent（两端需安装相同版本 CodexHost）：
+- **macOS / Linux（SSH 远程）**：在被控机执行 `codexhost remote install && codexhost remote start`，详见 [SSH 远程配置与诊断 →](../platforms/remote/remote-ssh-host.zh-CN.md)
+- **Windows（Remote Control 实验）**：复用官方 Remote Control 认证，不开放公网端口，详见 [Remote Control 说明 →](../platforms/remote/remote-control-host.zh-CN.md)
+
+</details>
+
+---
+
+<a id="下载与安装"></a>
+
+## 下载与安装
+
+### 1. 安装包（推荐）
+
+<table>
+<tr>
+<td width="50%" align="center">
+
+[**官网下载（推荐） →**](https://chost.dev/download)<br /><sub>macOS · Windows · Linux · Android · iOS (PWA)</sub>
+
+</td>
+<td width="50%" align="center">
+
+[**GitHub Releases →**](https://github.com/BytePioneer-AI/codex-host/releases/latest)<br /><sub>全部版本安装包 · <a href="../platforms/linux/linux.zh-CN.md">Linux 说明</a></sub>
+
+</td>
+</tr>
+</table>
+
+Windows WinGet：`winget install --id BytePioneer-AI.CodexHost --exact`
+
+通过 CodexHost 启动的 Windows 官方 Codex Desktop 可以[单独设置代理](../platforms/windows/desktop-proxy.md)。
+
+macOS 一键安装（推荐，免验证弹窗）：
+
+```bash
+curl -fsSL https://chost.dev/install.sh | bash
+```
+
+> [!NOTE]
+> **macOS 手动装 `.dmg` 提示「无法验证」**：执行 `xattr -dr com.apple.quarantine /Applications/codexhost.app`，或在「系统设置 → 隐私与安全性」点「仍要打开」。
+> **更新后不想重授系统权限**：在「设置 → 更新」开启「更新后保留系统权限」即可。
+
+### 2. npm 安装
+
+```bash
+npm install -g @codexhost/cli
+```
+
+```bash
+codexhost          # 启动桌面端（独立客户端或官方 Codex 增强模式）
+codexhost app      # 直接打开轻量独立客户端
+codexhost web      # 启动本地 Web 端
+codexhost web pair # 在服务器 / SSH 终端配置远程访问
+codexhost status   # 查看服务状态
+codexhost update   # 升级到最新版本
+codexhost shortcut install|remove|status  # 管理 macOS / Windows 桌面图标
+codexhost stop     # 停止后台服务（npm 重装前先执行）
+```
+
+<details>
+<summary><b>更多排查（本地控制台 / Windows 绿色版 Codex Desktop）</b></summary>
+
+<br />
+
+- **启动失败或官方 Codex Desktop 未加载功能**：运行 `codexhost console`（Windows：开始菜单 → `codexhost console`）打开本地控制台 `http://127.0.0.1:4399/` 查看日志与版本状态。
+- **Windows 使用绿色解压版 Codex Desktop**：设置用户环境变量 `CODEXHOST_INSTALL_ROOT` 指向解压目录，完全退出进程后重开终端运行 `codexhost`：
+  ```powershell
+  [Environment]::SetEnvironmentVariable("CODEXHOST_INSTALL_ROOT", "D:\CodexPortable", "User")
+  ```
+
+</details>
+
+---
+
+## 一个后台，全端实时同步
+
+电脑上开的任务，切到独立端、Web 或手机上无缝接着聊，所有会话、委派树与审批状态实时同步：
+
+<table>
+<tr>
+
+<td width="33%" valign="top">
+
+### 轻量独立客户端
+
+**开箱即用，更低内存。**
+
+基于 Tauri 的轻量 CodexHost 原生桌面端，无需安装官方 Codex Desktop，macOS / Windows / Linux 体验一致。
+
+</td>
+
+<td width="33%" valign="top">
+
+### 官方 Codex 增强
+
+**保留习惯，能力倍增。**
+
+无侵入增强官方 Codex Desktop，不修改官方安装包，原生 Diff 审查、Worktree 与审批体验原样保留。
+
+</td>
+
+<td width="33%" valign="top">
+
+### Web 与手机端
+
+**随时随地，实时接管。**
+
+浏览器打开同款界面，搭配 Android 原生 APK 与 iOS PWA，离开工位照样查看进度、审批命令与回复。
+
+</td>
+
+</tr>
+</table>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-ch-desktop-zh-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-ch-desktop-zh-light.png" />
+    <img src="../imgs/readme-ch-desktop-zh-light.png" alt="轻量 CodexHost 独立桌面端实景：与官方 Codex 客户端共用同一本地后台，实时同步完全一致的会话、委派树与 # 多 Agent 委派" width="100%" />
+  </picture>
+  <sub><b>轻量独立客户端</b> — 与官方 Codex 客户端实时同步完全一致的会话、委派树与进行中状态。</sub>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-feat-mobile-zh-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-feat-mobile-zh-light.png" />
+    <img src="../imgs/readme-feat-mobile-zh-light.png" alt="CodexHost 手机端实景三联屏：工作区委派树侧栏、多 Agent 实时对话与回流、以及一键跨 Agent 上下文交接" width="100%" />
+  </picture>
+  <sub><b>手机端随时掌控（Android APK / iOS PWA）</b> — 离开电脑照样查看工作区委派树、跟进多 Agent 汇报，并一键发起跨 Agent 交接与追问。</sub>
+</p>
+
+<details>
+<summary><b>查看架构总览图（多端如何共享同一本地后台）</b></summary>
+
+<br />
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-diagram-arch-zh-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-diagram-arch-zh-light.svg" />
+    <img src="../imgs/readme-diagram-arch-zh-light.svg" alt="CodexHost 架构总览：轻量独立客户端、官方 Codex Desktop、Web 与手机共用同一本地共享 Host" width="100%" />
+  </picture>
+</p>
+
+</details>
+
+---
+
+## 原生工作台：Diff 审查、插件市场与用量洞察
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-feat-diff-zh-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-feat-diff-zh-light.png" />
+    <img src="../imgs/readme-feat-diff-zh-light.png" alt="原生 Git Diff 审查工作台：左侧多 Agent 委派树与对话结论，右侧未暂存变更（+604 -12）、语法高亮 Diff 与改动文件树同屏对照" width="100%" />
+  </picture>
+  <sub><b>原生 Git Diff 审查</b> — 边看多 Agent 结论边审代码，未暂存改动（<code>+604 -12</code>）、变更文件树与逐行红绿对比同屏呈现，支持一键暂存与还原。</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>跨客户端插件市场</strong><br /><sub>主题外观、MCP 统一中心、侧栏委派树、上下文洞察等一键安装，同时覆盖 Codex Desktop 与 CH Web</sub></p>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-feat-plugins-zh-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-feat-plugins-zh-light.png" />
+        <img src="../imgs/readme-feat-plugins-zh-light.png" alt="CodexHost 插件中心市场：同时支持 Codex Desktop 与 CH Web" />
+      </picture>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>多 Agent 统一用量与费用</strong><br /><sub>跨各家 Harness 统计费用、Token、缓存命中率与日趋势，支持导出 CSV</sub></p>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="../imgs/readme-feat-usage-zh-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="../imgs/readme-feat-usage-zh-light.png" />
+        <img src="../imgs/readme-feat-usage-zh-light.png" alt="多 Agent 统一用量统计看板：汇总费用、总 Token、缓存命中率与各 Harness 分布趋势" />
+      </picture>
+    </td>
+  </tr>
+</table>
+
+---
+
+<a id="支持的-agent"></a>
+
+## 支持的 Agent
+
+直接复用本机已登录的各家官方 CLI 与订阅，保留完整原生能力——原生支持 **Codex**，并预装接入 **20+ 款编程 Agent**（基于各家原生 SDK / RPC 或 [ACP](https://agentclientprotocol.com/)）：
+
+<p align="center">
   <a href="https://openai.com/codex/"><img alt="Codex" src="../imgs/badge-codex.svg" /></a>
   <a href="https://code.claude.com/docs/en/quickstart"><img alt="Claude Code" src="https://img.shields.io/badge/Claude_Code-D97757?logo=claudecode&logoColor=white" /></a>
+  <a href="https://pi.dev/"><img alt="Pi" src="https://img.shields.io/badge/Pi-000000?logo=pi&logoColor=white" /></a>
   <a href="https://opencode.ai/docs/"><img alt="OpenCode" src="../imgs/badge-opencode.svg" /></a>
   <a href="https://grok.com/"><img alt="Grok" src="https://img.shields.io/badge/Grok-000000?logo=x&logoColor=white" /></a>
   <a href="https://github.com/can1357/oh-my-pi"><img alt="Oh My Pi" src="../imgs/badge-omp-v5.svg" /></a><br />
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness" src="https://img.shields.io/badge/DeepSeek_Harness-4D6BFE?logo=deepseek&logoColor=white" /></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DSH" src="https://img.shields.io/badge/DSH-4D6BFE?logo=deepseek&logoColor=white" /></a>
   <a href="https://github.com/QwenLM/qwen-code"><img alt="Qwen Code" src="https://img.shields.io/badge/Qwen_Code-6950EF?logo=qwen&logoColor=white" /></a>
   <a href="https://docs.devin.ai/cli"><img alt="Devin" src="../imgs/badge-devin.svg" /></a>
   <a href="https://antigravity.google/product/antigravity-cli"><img alt="AGY" src="../imgs/badge-agy.svg" /></a>
@@ -31,231 +386,67 @@
   <a href="https://cursor.com/docs/cli/overview"><img alt="Cursor" src="../imgs/badge-cursor.svg" /></a>
   <a href="https://hermes-agent.nousresearch.com/docs"><img alt="Hermes" src="../imgs/badge-hermes.svg" /></a>
   <a href="https://qoder.com/cli"><img alt="Qoder" src="../imgs/badge-qoder.svg" /></a>
+  <a href="https://moonshotai.github.io/kimi-code/"><img alt="Kimi Code" src="../imgs/badge-kimi.svg" /></a>
+  <a href="https://zcode.z.ai/"><img alt="ZCode" src="../imgs/badge-zcode.svg" /></a>
   <a href="../harnesses/copilot/copilot-harness-integration.md"><img alt="GitHub Copilot" src="https://img.shields.io/badge/Copilot-181717?logo=githubcopilot&logoColor=white" /></a>
   <a href="../harnesses/doubao/doubao-harness-integration.md"><img alt="Doubao" src="https://img.shields.io/badge/Doubao-3C6CF0" /></a>
 </p>
 
-<p align="center"><a href="https://github.com/LIBERSEEK/BOFT-CLI/releases"><strong>下载</strong></a> · <a href="#跨-agent-协作">跨 Agent 协作</a> · <a href="#远程连接-harness">远程连接</a> · <a href="#微信交流群">微信交流群</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a></p>
+<p align="center">
+  <a href="../harnesses/capability-boundaries.md"><strong>各 Harness 能力边界文档 →</strong></a> &nbsp;·&nbsp;
+  <a href="../../.agents/skills/codexhost-add-harness/SKILL.md">新增自定义 Harness →</a>
+</p>
 
-<img width="90%" src="../imgs/hero-desktop-phone.png" alt="Codex Desktop 中同一项目下的多个 Agent 会话与 Diff 审查面板，右下角是手机上打开的同一个会话">
+---
 
-</div>
+<a id="常见问题"></a>
 
-## 赞助
-
-<details open>
-<summary>点击收起</summary>
-
-<table>
-<tr>
-<td width="180"><a href="https://vibeapi.cc/sign-up?aff=AOYp"><img src="../imgs/sponsors/vibeapi.jpg" alt="VibeAPI" width="160"></a></td>
-<td>感谢 <b>VibeAPI</b> 赞助本项目！VibeAPI 主要面向重度开发者与团队，提供主流 AI 模型统一接入。主打 Codex 与 Claude 系列，坚持自建号池可溯源。首流响应极速，SLA 稳定性达 99.9%，缓存命中率高达 95%+。提供 7×24 小时人工技术支持，全面支持对公开票与企业合作。<a href="https://vibeapi.cc/sign-up?aff=AOYp">点此前往薅赛博鸡蛋</a></td>
-</tr>
-</table>
-</details>
-
-<a id="快速开始"></a>
-
-## 快速开始
-
-macOS 和 Windows 上，通过 `boft launch` 启动官方 Codex Desktop 或通过 `boft web` 打开浏览器时，BOFT CLI 也会启动常驻托盘。托盘可重新打开启动选择页；静默启动不会创建主窗口。详见[独立 Web 与启动方式](../product/standalone-web.md)。
-
-**方式一：npm**（macOS / Windows / Linux）
-
-```bash
-npm install -g @liberseek/boft-cli
-boft          # 启动 Codex Desktop
-boft web      # 启动 Web 并在浏览器中打开
-boft stop     # 停止 BOFT CLI 的全部后台服务
-```
-
-**方式二：安装包**（macOS / Windows / Linux）
-
-从 [Releases](https://github.com/LIBERSEEK/BOFT-CLI/releases) 下载对应平台的安装包；Linux 使用 `.tar.gz` 压缩包，见 [Linux 说明](../platforms/linux/linux.zh-CN.md#压缩包)。Web 端：安装后运行 `boft web`，或在本地访问 http://127.0.0.1:4400。
-
-> Linux 支持 x64 / ARM64，详见 [Linux 说明](../platforms/linux/linux.zh-CN.md)。
-
-系统显示名称为 **BOFT CLI**；Windows 开始菜单入口为 **BOFT CLI** 和 **BOFT CLI console**，升级时会移除旧的 BOFT 快捷方式。命令仍为 `boft`，应用身份和用户数据目录保持不变。macOS 应用元数据使用 **BOFT CLI**，文件名仍为 **BOFT.app**，兼容原位更新和手动覆盖安装；Finder 中也可能显示该文件名。
-
-运行 `boft update` 可在终端检查并准备升级到最新版本。有更新时请先退出 Codex Desktop；准备完成后由后台更新器安装并重新启动 BOFT CLI。已是最新版本时直接退出。
-
-运行 `boft stop` 停止全部后台服务。用 npm 覆盖安装前，请先运行 `boft stop`。
+## 常见问题
 
 <details>
-<summary>安装问题排查</summary>
+<summary><b>一定要安装官方 Codex Desktop 才能用吗？</b></summary>
 
-**BOFT CLI 启动失败，或 Codex 打开了但没有 BOFT CLI 功能**
-
-运行 `boft console`（Windows：开始菜单 →“BOFT CLI console”），打开本地控制台 `http://127.0.0.1:4399/`。可以查看上次启动失败的原因、Codex Desktop 版本、Host Runtime 日志，并在 Codex 未运行时更新。安装包正常启动时不打开控制台；启动失败时才在浏览器打开。终端启动时会输出访问地址。`codexhost console` 仍可作为兼容别名使用。
-
-**macOS：首次打开提示「应用无法验证」**
-
-```bash
-xattr -dr com.apple.quarantine /Applications/BOFT.app
-```
-
-**Windows：使用绿色解压版 Codex Desktop**
-
-1. 将 `CODEXHOST_INSTALL_ROOT` 设置为 Codex Desktop 的解压目录：
-
-   ```powershell
-   [Environment]::SetEnvironmentVariable("CODEXHOST_INSTALL_ROOT", "D:\CodexPortable", "User")
-   ```
-
-2. 完全退出运行中的 Codex Desktop 与 `boft` 进程（必要时检查托盘或任务管理器），重新打开终端，再运行 `boft`。`codexhost` 仍可作为兼容别名使用。
-
-   > BOFT CLI 会自动从 `AppxManifest.xml`、`resources/app.asar` 或 `package.json` 读取版本信息。控制台总览页面将显示 Desktop 版本、来源（`绿色便携版` 或 `MSIX 已注册包`）与安装路径。
-
-</details>
-
-### 功能介绍
-
-<table>
-  <tr>
-    <td width="33%" valign="top">
-      <p><strong>Diff 审查面板</strong><br /><sub>每轮改动自动汇总，点「审核」查看完整 Diff</sub></p>
-      <img src="../imgs/highlight-diff-review.png" alt="对话中的改动汇总卡片与右侧审查面板中的 Diff">
-    </td>
-    <td width="33%" valign="top">
-      <p><strong>从任意消息 Fork</strong><br /><sub>在当前工作空间，或新建 Worktree 并行开发</sub></p>
-      <img src="../imgs/highlight-fork-worktree.png" alt="从消息创建分支的菜单：在此工作空间或新工作树中创建分支">
-    </td>
-    <td width="33%" valign="top">
-      <p><strong>Subagent 可见</strong><br /><sub>每个 Subagent 有独立图标，可在右侧查看完整对话</sub></p>
-      <img src="../imgs/highlight-subagent.png" alt="主对话中显示 4 个 Subagent 的状态，右侧打开其中一个的完整对话">
-    </td>
-  </tr>
-</table>
-
-<details>
-<summary>更多：工具细节、用量、账号导入、图表渲染</summary>
-
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <p><strong>工具调用与思考过程</strong><br /><sub>每次编辑、命令、思考都可展开查看细节</sub></p>
-      <img src="../imgs/highlight-tool-details.png" alt="展开编辑记录后显示新建文件的 Diff">
-    </td>
-    <td width="50%" valign="top">
-      <p><strong>用量一目了然</strong><br /><sub>缓存命中率、费用估算、上下文占用实时显示</sub></p>
-      <img src="../imgs/highlight-usage.png" alt="用量浮层：上下文、缓存命中率、缓存读写、Token 总数、费用估算">
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <p><strong>账号一键导入</strong><br /><sub>本机已登录的 Codex、Grok 凭证一键复制给 Pi，额度实时可见</sub></p>
-      <img src="../imgs/highlight-account-import.png" alt="账号设置页：账号的 5 小时与 7 天剩余额度，以及已导入 Pi 的账号">
-    </td>
-    <td width="50%" valign="top">
-      <p><strong>比终端更好看</strong><br /><sub>左：Codex Desktop + Pi，Mermaid 图表直接渲染；右：Pi TUI，只能看到源码</sub></p>
-      <img src="../imgs/codex-vs-pi-agent-tui.png" alt="Pi + Codex Desktop 与 Pi Agent TUI 的 Mermaid 图表可视化渲染对比">
-    </td>
-  </tr>
-</table>
+不需要。CodexHost 自带轻量独立桌面端（支持 macOS / Windows / Linux）以及 Web 和手机端，装完即用；如果你平时也用官方 Codex Desktop，CodexHost 可以无侵入增强官方客户端，并与独立端和手机实时同步。
 
 </details>
 
 <details>
-<summary>各 Agent 功能支持情况</summary>
+<summary><b>免费开源吗？需要单独购买模型额度吗？</b></summary>
 
-| 能力 | <a href="https://pi.dev/"><img alt="Pi" src="https://img.shields.io/badge/-000000?logo=pi&logoColor=white" /></a> | <a href="https://github.com/can1357/oh-my-pi"><img alt="Oh My Pi" src="../imgs/harness-icon-omp-v5.svg" /></a> | <a href="https://code.claude.com/docs/en/quickstart"><img alt="Claude Code" src="https://img.shields.io/badge/-D97757?logo=claudecode&logoColor=white" /></a> | <a href="https://opencode.ai/docs/"><img alt="OpenCode" src="../imgs/harness-icon-opencode.svg" /></a> | <a href="https://grok.com/"><img alt="Grok" src="https://img.shields.io/badge/-000000?logo=x&logoColor=white" /></a> | <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness" src="https://img.shields.io/badge/-4D6BFE?logo=deepseek&logoColor=white" /></a> | <a href="https://antigravity.google/product/antigravity-cli"><img alt="AGY" src="../imgs/harness-icon-agy.svg" /></a> | <a href="https://www.codebuddy.cn/home/"><img alt="CodeBuddy" src="../imgs/harness-icon-codebuddy.svg" width="24" height="24" /></a> | <a href="https://www.workbuddy.ai/docs/workbuddy/Quickstart"><img alt="WorkBuddy" src="../../packages/adapters/workbuddy/assets/icon.svg" width="24" height="24" /></a> | <a href="https://cursor.com/docs/cli/overview"><img alt="Cursor" src="../imgs/harness-icon-cursor.svg" /></a> | <a href="https://hermes-agent.nousresearch.com/docs"><img alt="Hermes" src="../imgs/harness-icon-hermes.svg" /></a> | <a href="https://qoder.com/cli"><img alt="Qoder" src="../../packages/adapters/qoder/assets/icon.svg" width="28" height="28" /></a> | <a href="../harnesses/copilot/copilot-harness-integration.md"><img alt="Copilot" src="../../packages/adapters/copilot/assets/icon.png" width="28" height="28" /></a> | <a href="https://github.com/QwenLM/qwen-code"><img alt="Qwen Code" src="../../packages/adapters/qwen-code/assets/icon.svg" width="28" height="28" /></a> | <a href="../harnesses/devin/devin-cli-acp-integration.md"><img alt="Devin" src="../../packages/adapters/devin/assets/icon.svg" width="28" height="28" /></a> |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 流式回复 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 工具状态 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Edit Diff | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
-| 提问 / 取消 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — / ✅ |
-| Model / Thinking 选择 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ / — | ✅ / ◐ |
-| 工具审批 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 权限模式 | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Agent 间任务协作 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ◐ |
-| Usage | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ | — |
-| Fork | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ◐ |
-| 上下文压缩 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | — | ✅ | ✅ | ✅ | — | — |
-| 斜杠命令 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | — | — |
-| 修订上一条消息 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ◐ |
-
-Devin：◐ 表示有条件支持或仍待原生验证。Thinking 依赖原生公布的选择器；Fork 和消息修订依赖协商成功的 revert 扩展，且仅支持同一工作区。已实现接收委派，但完整委派尚未验证。Thinking 与历史操作仍需登录后的真实原生验收，详见[集成文档](../harnesses/devin/devin-cli-acp-integration.md)。
+CodexHost 基于 LGPL-3.0 完全免费开源，不绑定账号也不转卖额度。它直接复用你本机已安装和登录的各家官方 CLI（如 Codex、Claude Code、Antigravity、Grok 等），用量仍由对应官方服务商计费。
 
 </details>
-
-<a id="多-agent-分工"></a>
-
-<a id="跨-agent-协作"></a>
-
-## 多个 Agent 互相分工
-
-在[群聊](../architecture/multi-harness-group-chat.md)中，Agent 和自定义角色可以共享群记忆，并用 `@提及` 交接任务。通过[跨 Harness 交接](../architecture/cross-harness-handoff.md)可以把选定的对话上下文交给另一个 Agent。通过[远程节点](../product/multi-remote-peers.md)配对 Host 后，可以跨机器委派任务，并在发起会话中收到结果。
-
-在输入框输入 `#`，选一个 Agent，把一件独立的事交给它：
-
-> 让 `claude-code` 独立审查这次修改，并指出兼容性风险。
->
-> 让 `pi` 调查这个测试为什么偶发失败。
->
-> 让 `#omp` 实现这个功能，我继续整理文档。
->
-> 让 `#opencode` 在独立 Thread 中验证这个修复，并运行相关测试。
-
-每个被委派的任务都是目标 Agent 的一个独立原生会话，出现在会话列表里，随时可以打开查看或接着聊。任务做完，结果会回到发起它的会话。
-
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <p><strong>多个 Agent 并行</strong><br /><sub>各自独立会话，互不打扰</sub></p>
-      <img src="../product/images/multi-agent-parallel-sessions.png" alt="多个 Agent 的委派会话在侧边栏中并行运行">
-    </td>
-    <td width="50%" valign="top">
-      <p><strong>做完自动汇报</strong><br /><sub>委派任务结束后通知发起的会话</sub></p>
-      <img src="../product/images/multi-agent-completion-notice.png" alt="委派任务完成后在发起会话中显示的通知">
-    </td>
-  </tr>
-</table>
-
-**给开发者**：终端脚本、Claude Desktop、常驻 bot 等本机程序，也能通过 `boft delegate` / `boft thread` 命令或 MCP 给这些 Agent 派任务、等结果，详见[外部客户端](../architecture/external-clients.md)。
 
 <details>
-<summary><h3 id="远程连接-harness">进阶：在本机界面里用另一台机器上的 Agent</h3></summary>
+<summary><b>能同时用 Claude Code、Codex、Antigravity、Grok 一起干活吗？</b></summary>
 
-在本机 Codex Desktop 中使用被控机器上的 Harness，任务在被控机器执行，界面仍在本地。两端需安装相同版本的 BOFT CLI。
-
-| 被控机器 | 连接方式 |
-| --- | --- |
-| macOS / Linux | [SSH 远程](#ssh-远程) |
-| Windows | [Remote Control 远程](#remote-control-远程实验)（实验） |
-
-#### SSH 远程
-
-前提：已在 Codex Desktop「设置 → 连接 → SSH」中添加被控机器。客户端支持 macOS / Linux / Windows。
-
-<div align="center">
-  <img width="70%" src="../imgs/remote-ssh-connections.png" alt="Codex Desktop 设置 → 连接 → SSH 页面中已添加的 SSH 连接">
-</div>
-
-1. 在被控机器上安装并启动：
-
-   ```bash
-   npm install -g @liberseek/boft-cli
-   boft remote install
-   boft remote start
-   boft remote status
-   ```
-
-2. 在本地通过 boft 启动 Codex Desktop，打开 SSH 工作区。
-3. 在输入框的 Agent / Model 选择器中选择目标 Harness。
-
-[SSH 配置、诊断与卸载 →](../platforms/remote/remote-ssh-host.zh-CN.md)
-
-#### Remote Control 远程（实验）
-
-复用 Codex Desktop 官方 Remote Control 的配对与认证，在另一台电脑上使用 Windows 上的 Agent。
-
-前提：官方 Remote Control 已能正常运行 Codex 任务。不新增公网服务或端口，Agent 凭据只保留在 Windows 上。
-
-[Remote Control 配置、传输边界与诊断 →](../platforms/remote/remote-control-host.zh-CN.md)
+可以。既可以在同一个项目树里并排开会话，也能在输入框打 `#` 一键并行委派跨 Harness 子会话并自动汇总回流，还可以把不同 Harness 和自定义角色拉进同一个群聊直接 `@成员` 协作，或随时无损交接上下文。
 
 </details>
 
-<a id="加入交流群"></a>
+<details>
+<summary><b>不同机器上的不同 Agent 真的能互相派活吗？</b></summary>
+
+可以。在多机互联里把你的 Mac、Linux 服务器、Windows 电脑一键双向配对后，一台机器上的 Agent 就能直接向另一台机器上的任意可用 Harness 派发任务并自动收回汇报。
+
+</details>
+
+<details>
+<summary><b>代码、对话记录和账号凭据安全吗？</b></summary>
+
+全部留在你自己的机器上。每个 Agent 直接使用你本机登录态连接对应官方服务，不经过任何第三方模型中转；远程访问支持局域网、Tailscale 以及私有化自建加密 Relay。
+
+</details>
+
+<details>
+<summary><b>支持哪些系统和手机端？</b></summary>
+
+桌面端支持 macOS、Windows 和 Linux；浏览器可直接使用响应式 Web 端；手机端提供 Android 原生 APK 和 iOS PWA，离开电脑照样随时查看进度、审批和回复。
+
+</details>
+
+---
+
 <a id="微信交流群"></a>
 
 ## 微信交流群
@@ -264,74 +455,47 @@ Devin：◐ 表示有条件支持或仍待原生验证。Thinking 依赖原生�
   <tr>
     <td>
       <strong>微信交流群</strong><br />
-      <sub>扫码添加微信（备注“BOFT CLI”），我们会邀请你加入交流群。</sub>
+      <sub>扫码加入微信交流群，也可添加个人微信 <code>a28417416</code>（备注「CodexHost」）拉群，或直接提 <a href="https://github.com/BytePioneer-AI/codex-host/issues">GitHub Issue</a>：</sub>
       <ul>
-        <li><sub>安装问题可以加群询问</sub></li>
-        <li><sub>功能建议与反馈</sub></li>
-        <li><sub>开发问题讨论</sub></li>
-        <li><sub>Bug 问题建议提交 <strong>issue</strong></sub></li>
+        <li><sub>安装配置、远程连机与多 Agent 使用交流</sub></li>
+        <li><sub>新 Agent 适配需求、功能建议与开发讨论</sub></li>
+        <li><sub>Bug 反馈建议直接提交 <strong>GitHub Issue</strong></sub></li>
       </ul>
-      <sub><strong>欢迎一起贡献~ </strong></sub>
     </td>
     <td align="center">
-      <img width="230" alt="微信二维码" src="../imgs/wechat-contact-qrcode.jpg" />
+      <img width="200" alt="微信交流群二维码" src="../imgs/wechat-group-qrcode.jpg" />
     </td>
   </tr>
 </table>
 
 <details>
-<summary><h3>架构与开发</h3></summary>
+<summary><b>从源码构建与参与开发</b></summary>
 
-#### 怎么做的
+<br />
 
-多数「多 Agent 客户端」会自己重做一套聊天界面，再用统一协议接入不同 Agent。CodexHost 的做法不同：
-
-- **Desktop 侧**：通过 CDP / Electron Inspector 增强官方 Codex Desktop，不重做聊天界面，也不修改官方安装包
-- **协议侧**：通过 CLI Shim 接入官方 app-server，原生 Codex 请求原样转发，不受影响
-- **Agent 侧**：优先使用各自的原生接口（Pi 走 RPC，Claude Code 走 Agent SDK），没有原生接口的通过 [ACP](https://agentclientprotocol.com/) 接入；流式输出、工具状态、Diff、审批和提问统一投影到 Codex Desktop 的原生界面
-- **编排侧**：委派任务在目标 Agent 中作为独立的原生会话运行，发起方可以选择等待结果或让它在后台运行
-- **Web 侧**：Desktop 与 Web 连接同一个后台 Host，会话、审批和提问只有一份，两边看到的是同一个状态
-
-#### 开发
-
-提交 Issue 或 PR 前可阅读[贡献说明](../../CONTRIBUTING.md)；PR 标题标签、简短 CI 结果和发布前校验见[仓库维护自动化](../operations/repository-maintenance.md)。
-
-环境要求：官方 Codex Desktop、Node.js 22.19+ 或 24、Rust。
+环境要求：Node.js 22.19+ 或 24、Rust（如需调试官方桌面端增强模式，另需安装 Codex Desktop）。详见 [贡献说明](../../CONTRIBUTING.md) 与 [仓库维护自动化](../operations/repository-maintenance.md)。
 
 ```bash
-git clone https://github.com/LIBERSEEK/BOFT-CLI
-cd BOFT-CLI
+git clone https://github.com/BytePioneer-AI/codex-host
+cd codex-host
 npm ci
-npm start
+npm run start:app   # 启动独立桌面端
 ```
 
-如果所在网络无法访问 `download.qoder.com`（Qoder CN 为 `static.qoder.com.cn`），Qoder SDK 的 `postinstall` 下载运行时会导致 `npm ci` 失败，可改用 `QODER_SKIP_DOWNLOAD=1 npm ci`（PowerShell：`$env:QODER_SKIP_DOWNLOAD=1; npm ci`）。CodexHost 启动的是本机已安装的 CLI（Qoder 为 `qodercli`，Qoder CN 为 `qoderclicn`），不依赖 SDK 自带的运行时；使用哪个 Qoder Harness，就需要先安装对应的 CLI。
-
-可用 `npm start 0.12.0` 指定当前源码的运行版本，也支持 `0.13.0-rc.1` 等预发布版本。Host 状态、控制台版本和更新检查中的当前版本统一使用这个值。不传参数时仍为 `<仓库版本>-dev`；构建一次后，可用 `npm start 0.12.0 -- --no-build` 复用构建产物。参数只对本次启动生效，不修改版本文件、不发布 npm 包。源码安装仍不具备发行包的自更新资源；远程 npm 安装下载的是该版本已发布的包，不是本地源码。
-
-#### 运行架构
-
-以 Pi 为例。从左到右是一次请求的调用链：Desktop → 公共层 → Pi 插件 → 原生进程。
-
-<div align="center">
-  <img width="100%" src="../imgs/pi-runtime-architecture.png" alt="以 Pi 为例的运行架构：Desktop 到公共层，再到 Pi 插件和原生进程">
-</div>
-
-#### 新增 Harness
-
-主要实现插件的 Manifest、工厂、Adapter、Session 及原生通信与转换逻辑。当前 Renderer 仍有静态接线，完整 Desktop 接入还需单独处理。
-新增 Harness 时，可以让编码 Agent 使用仓库内的 [codexhost-add-harness Skill](../../.agents/skills/codexhost-add-harness/SKILL.md)。它说明了插件结构、公共 Adapter 接口、能力实现与测试要求。
+| 命令 | 作用 |
+| :--- | :--- |
+| `npm run start:app` | 构建并启动独立桌面端 |
+| `npm run start:web` | 构建并启动独立 Web 端（默认热更新） |
+| `npm start` | 构建并启动官方 Codex Desktop 增强模式 |
+| `npm stop` | 停止当前用户的本地 codexhost 后台服务 |
 
 </details>
 
-## 鸣谢
+---
 
-- 感谢 [LINUX DO](https://linux.do/) 社区一直以来的支持。
-- 感谢 [Paseo](https://github.com/getpaseo/paseo) 项目在多 Harness 接入思路与架构设计方面带来的启发与参考。
+## 鸣谢与贡献者
 
-## 贡献者
-
-感谢所有为 CodexHost 做出贡献的开发者。
+感谢 [LINUX DO](https://linux.do/) 社区、[Paseo](https://github.com/getpaseo/paseo)（多 Harness 架构启发）、[DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness)（Web 端基础）以及所有为 CodexHost 做出贡献的开发者。
 
 <a href="https://github.com/BytePioneer-AI/codex-host/graphs/contributors">
   <img alt="CodexHost 贡献者" src="https://contrib.rocks/image?repo=BytePioneer-AI/codex-host" />

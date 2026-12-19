@@ -119,6 +119,7 @@ import {
   PiRpcFaultError,
   PiRpcBusyError,
   PiRpcSession,
+  PiRpcSteerNotTakenError,
   PiRpcSteerRejectedError,
   PiRpcSteerTargetEndedError,
   PiRpcUnsupportedCommandError,
@@ -1274,7 +1275,6 @@ class PiHarnessSession implements HarnessSession {
       active &&
       !active.cancellationRequested &&
       active.acceptingSteers &&
-      active.tools.size > 0 &&
       this.#transport,
     );
   }
@@ -1310,7 +1310,8 @@ class PiHarnessSession implements HarnessSession {
       await accepted;
       return { ok: true, value: { accepted: true } };
     } catch (error) {
-      if (error instanceof PiRpcSteerRejectedError) {
+      if (error instanceof PiRpcSteerRejectedError || error instanceof PiRpcSteerNotTakenError) {
+        // Nothing reached this Turn: the Host may deliver the input as the next one.
         return { ok: false, error: invalidState(error.message) };
       }
       if (error instanceof PiRpcSteerTargetEndedError) active.steerFailure = error;
