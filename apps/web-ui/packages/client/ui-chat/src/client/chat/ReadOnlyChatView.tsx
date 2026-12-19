@@ -39,8 +39,10 @@ import type {
 } from "../contract/slots.ts";
 import type { ChatStoreState, TurnProcessViewEntry } from "../contract/store.ts";
 import type { NS } from "../locale.ts";
+import { useReadOnlyScroll } from "./use-read-only-scroll.ts";
 import { ChatMarkdown } from "./ChatMarkdown.tsx";
 import { ChatNodeList } from "./ChatView.tsx";
+import { SideChatTurnNavigator } from "./SideChatTurnNavigator.tsx";
 import { RunningStatus } from "./RunningStatus.tsx";
 import css from "./ChatView.module.css";
 
@@ -74,6 +76,7 @@ function makeSessionState(running: boolean): SessionState {
 }
 
 export interface ReadOnlyChatInjected {
+  readonly showTurnNavigation?: boolean;
   readonly uiConversation: UiConversation;
   readonly ScopeBindingProvider: (props: {
     binding: StandardSourceBinding;
@@ -108,12 +111,15 @@ export function ReadOnlyChatView(props: ReadOnlyChatViewProps): ReactNode {
 
 function ReadOnlyChatViewInner({
   readOnlyId,
+  showTurnNavigation,
   events,
   turnIds,
+  readingKey,
   running,
   cwd,
   turnTimes,
   turnChanges,
+  loadTurnDiffs,
   loadImage,
   topBanner,
   hasOlder,
@@ -249,6 +255,13 @@ function ReadOnlyChatViewInner({
     conversationSource.getSnapshot,
   );
   const entries: readonly RenderEntry[] = conversationSnapshot.views.grouped("chat")?.entries ?? [];
+
+  const frameRef = useReadOnlyScroll(
+    uiConversation,
+    readingKey,
+    previousTurnIds,
+    entries.length > 0,
+  );
 
   const usePresentation = useMemo<UsePresentation>(
     () =>
@@ -409,6 +422,9 @@ function ReadOnlyChatViewInner({
     [loadImage, renderDeclaredSlot],
   );
 
+  const listRef = useRef<HTMLDivElement>(null);
+  const columnRef = useRef<HTMLDivElement>(null);
+  const navigation = showTurnNavigation ? chatSnapshot.navigation.items() : undefined;
   const runningStartTime = useMemo(() => {
     if (!running) return null;
     const latestTurn = chatSnapshot.timeline.turnOrder.at(-1);
@@ -419,10 +435,10 @@ function ReadOnlyChatViewInner({
 
   return (
     <ScopeBindingProvider binding={readOnlyScope}>
-      <div className={css.frame}>
+      <div ref={frameRef} className={css.frame}>
         <div className={css.root}>
-          <div className={css.scroll}>
-            <div className={css.column} data-chat-flow="">
+          <div ref={listRef} className={css.scroll}>
+            <div ref={columnRef} className={css.column} data-chat-flow="">
               {topBanner}
               {hasOlder && onLoadOlder ? (
                 <div className={css.older}>
@@ -462,7 +478,7 @@ function ReadOnlyChatViewInner({
                     inspectCall={undefined}
                     forkAt={undefined}
                     handoffAt={undefined}
-                    loadTurnDiffs={undefined}
+                    loadTurnDiffs={loadTurnDiffs}
                     messageEditing={undefined}
                     loadImage={loadImage}
                     renderMessageImages={renderMessageImages}
@@ -483,6 +499,15 @@ function ReadOnlyChatViewInner({
             </div>
           </div>
         </div>
+        {navigation && navigation.length >= 2 && (
+          <SideChatTurnNavigator
+            key={turnIds?.[0]}
+            listRef={listRef}
+            columnRef={columnRef}
+            turns={navigation}
+            t={t}
+          />
+        )}
       </div>
     </ScopeBindingProvider>
   );

@@ -17,6 +17,11 @@ import {
   delegationChinese,
   type DelegationMessages,
 } from "./delegation-messages.js";
+import {
+  sponsorChinese,
+  sponsorEnglish,
+  type SponsorSettingsMessages,
+} from "./sponsor-messages.js";
 import type { DefaultRendererSettingsPageId } from "./pages.js";
 import {
   harnessVersionEnglish,
@@ -242,15 +247,16 @@ export interface RendererSettingsMessages {
   readonly harnessAuth: HarnessAuthMessages;
   readonly delegation: DelegationMessages;
   readonly desktopExtensions: DesktopExtensionsMessages;
+  readonly sponsor: SponsorSettingsMessages;
   readonly locale: RendererSettingsLocale;
-  readonly starOnGitHub: string;
   readonly title: string;
   readonly close: string;
+  readonly starOnGitHub: string;
   readonly sectionsLabel: string;
+  readonly generalSection: string;
   readonly agentsSection: string;
   readonly accessSection: string;
   readonly activitySection: string;
-  readonly generalSection: string;
   readonly pluginsSection: string;
   readonly otherSection: string;
   readonly appearanceDescription: string;
@@ -309,9 +315,6 @@ export interface RendererSettingsMessages {
   readonly accountColumnAccount: string;
   readonly accountConnected: string;
   readonly accountDefaultBadge: string;
-  readonly accountColumnActions: string;
-  readonly accountOpenSite: string;
-  readonly accountColumnCredits: string;
   readonly accountSearch: string;
   readonly accountLoading: string;
   readonly accountEmpty: string;
@@ -336,6 +339,14 @@ export interface RendererSettingsMessages {
   readonly accountAuthApiIdentityFallback: string;
   readonly accountSectionApi: string;
   readonly accountSectionChat: string;
+  readonly accountColumnCredits: string;
+  readonly accountColumnActions: string;
+  readonly accountOpenSite: string;
+  readonly connectionDesktopIntegration: string;
+  readonly connectionLongContextLabel: string;
+  readonly connectionLongContextOn: string;
+  readonly connectionLongContextOff: string;
+  readonly connectionLongContextModelsLabel: string;
   readonly accountCreditsUsed: string;
   readonly accountCreditsResetAt: string;
   readonly accountCreditsResetIn: string;
@@ -351,7 +362,6 @@ export interface RendererSettingsMessages {
   readonly accountResetCredits: string;
   readonly accountResetCreditsDetails: string;
   readonly accountResetCreditsCardExpiry: string;
-  readonly connectionDesktopIntegration: string;
   readonly accountResetCreditsUse: string;
   readonly accountResetCreditsDialogTitle: string;
   readonly accountResetCreditsDialogWarning: string;
@@ -424,14 +434,17 @@ export interface RendererSettingsMessages {
   readonly launchPathLoading: string;
   readonly launchPathLoadError: string;
   readonly launchPathSaveError: string;
+  readonly launchPathMismatch: string;
+  readonly launchPathOpen: string;
+  readonly launchPathDraft: string;
+  readonly launchPathOccupied: string;
+  readonly launchPathCheckFailed: string;
+  readonly launchPathCleanup: string;
   readonly connectionOfficialWebsite: string;
   readonly connectionOpenHarnessWeb: string;
   readonly connectionDeepSeekTestedVersions: string;
   readonly connectionInstall: string;
-  readonly connectionLongContextLabel: string;
-  readonly connectionLongContextOn: string;
-  readonly connectionLongContextOff: string;
-  readonly connectionLongContextModelsLabel: string;
+  readonly connectionInstallDescription: string;
   readonly connectionInstallRunning: string;
   readonly harnessVersion: HarnessVersionMessages;
   readonly harnessVersionTitle: string;
@@ -529,10 +542,17 @@ export interface RendererSettingsMessages {
   readonly updateRestarting: string;
   readonly updateSucceeded: string;
   readonly updateFailed: string;
+  readonly updateCompletedWithWarning: string;
+  readonly updateBackupCleanupDetail: string;
+  readonly updateRollbackSucceeded: string;
+  readonly updateRollbackFailed: string;
+  readonly updateRollbackUsable: string;
   readonly updateRecoverySucceeded: string;
   readonly updateRecoveryFailed: string;
+  readonly updateRestartRecovered: string;
   readonly updateWaitingForRegistry: string;
   readonly updateRetry: string;
+  readonly updateRetryAutomatic: string;
   readonly updateManualNpmDescription: string;
   readonly updateWindowsInstallerDescription: string;
   readonly updateManualTitle: string;
@@ -543,6 +563,12 @@ export interface RendererSettingsMessages {
   readonly updateDownloadFromReleases: string;
   readonly updateDownloadWindowsInstaller: string;
   readonly updateViewAnnouncement: string;
+  readonly updateOptionsGroup: string;
+  readonly updateResourcesGroup: string;
+  readonly updateAnnouncementRowTitle: string;
+  readonly updateAnnouncementRowDescription: string;
+  readonly updateReleasesRowTitle: string;
+  readonly updateNotesTitle: string;
   readonly releaseAnnouncement: {
     readonly title: string;
     readonly acknowledge: string;
@@ -560,6 +586,8 @@ export interface RendererSettingsMessages {
   readonly githubStarCardClose: string;
   readonly macosSigningTitle: string;
   readonly macosSigningDescription: string;
+  readonly macosSigningHelpLabel: string;
+  readonly macosSigningHelpLines: readonly string[];
   readonly macosSigningStatusEnabled: string;
   readonly macosSigningStatusNeedsResign: string;
   readonly macosSigningEnableButton: string;
@@ -569,13 +597,10 @@ export interface RendererSettingsMessages {
   readonly macosSigningRemoving: string;
   readonly aboutDescription: string;
   readonly aboutTagline: string;
-  readonly aboutLead: string;
-  readonly aboutExtensionIntro: string;
-  readonly aboutAgents: readonly Readonly<{ name: string; description: string }>[];
-  readonly aboutClosingParagraphs: readonly string[];
+  readonly aboutParagraphs: readonly string[];
+  readonly aboutOpenSource: string;
+  readonly aboutSponsorButton: string;
   readonly aboutStarCallout: string;
-  readonly aboutBrand: string;
-  readonly aboutBrandTagline: string;
   readonly aboutLinksTitle: string;
   readonly aboutRepository: string;
   readonly aboutRepositoryDescription: string;
@@ -584,8 +609,8 @@ export interface RendererSettingsMessages {
   readonly aboutIssues: string;
   readonly aboutIssuesDescription: string;
   readonly aboutConsoleTitle: string;
-  readonly aboutConsoleOpen: string;
   readonly aboutConsole: string;
+  readonly aboutConsoleOpen: string;
   readonly aboutConsoleOpening: string;
   readonly aboutConsoleFailed: string;
   readonly pageLabels: Readonly<Record<DefaultRendererSettingsPageId, string>>;
@@ -597,16 +622,17 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   harnessAuth: harnessAuthEnglish,
   delegation: delegationEnglish,
   desktopExtensions: desktopExtensionsEnglish,
+  sponsor: sponsorEnglish,
   locale: "en",
-  starOnGitHub: "Star to support",
   title: "Settings",
   close: "Close settings",
+  starOnGitHub: "Star to support",
   sectionsLabel: "Settings sections",
+  generalSection: "General",
   agentsSection: "Agents",
   accessSection: "Access",
   activitySection: "Sessions & activity",
-  generalSection: "General",
-  pluginsSection: "Plugin Settings",
+  pluginsSection: "Plugin Pages",
   otherSection: "About",
   appearanceDescription: "BOFT CLI window, conversation display, and local resource management.",
   appearanceGroup: "Appearance",
@@ -675,13 +701,10 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   runtimeCapabilityNotInstalled: "This runtime capability is not installed yet.",
   connectionsDescription:
     "View runtime status by Host. Select an item to inspect details or complete its setup.",
-  accountsDescription: "View the current Codex identity and quotas, plus other Agent accounts.",
+  accountsDescription: "Sign in, switch Agent accounts in place, and track real-time quotas.",
   accountConnected: "Accounts",
   accountDefaultBadge: "Current",
   accountColumnAccount: "Account",
-  accountColumnActions: "Manage",
-  accountOpenSite: "Open site",
-  accountColumnCredits: "Quota",
   accountSearch: "Search accounts or Agents…",
   accountLoading: "Loading accounts…",
   accountEmpty:
@@ -708,6 +731,15 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountAuthApiIdentityFallback: "BANK OF TOKEN",
   accountSectionApi: "API",
   accountSectionChat: "Accounts",
+  accountColumnCredits: "Credits",
+  accountColumnActions: "Actions",
+  accountOpenSite: "Open site",
+  connectionDesktopIntegration: "Desktop integration",
+  connectionLongContextLabel: "1M",
+  connectionLongContextOn:
+    "On: Claude models use a 1M context window. Claude CLI uses that larger window locally.",
+  connectionLongContextOff: "Off: Claude models use the 200k window.",
+  connectionLongContextModelsLabel: "Models:",
   accountCreditsUsed: "Used",
   accountCreditsResetAt: "Quota resets: {time}",
   accountCreditsResetIn: "Quota resets in {time}",
@@ -723,7 +755,6 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountResetCredits: "Reset cards",
   accountResetCreditsDetails: "Reset card details",
   accountResetCreditsCardExpiry: "Card {index} · expires {time}",
-  connectionDesktopIntegration: "Desktop integration",
   accountResetCreditsUse: "Use reset card",
   accountResetCreditsDialogTitle: "Use reset card",
   accountResetCreditsDialogWarning:
@@ -806,16 +837,21 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
     "Could not load launch settings. Save an installation directory or reset to automatic discovery to replace them.",
   launchPathSaveError:
     "Could not save. Enter an existing absolute installation folder on this Host and check configuration permissions.",
+  launchPathMismatch:
+    "This path belongs to {target}. Review it there before saving. The original path will stay here.",
+  launchPathOpen: "Go to {target}",
+  launchPathDraft: "Path from {source}. Review it before saving.",
+  launchPathOccupied: "This engine already has a path. Its settings are unchanged.",
+  launchPathCheckFailed:
+    "Could not verify both paths. Nothing was saved. Reopen the engine to check again.",
+  launchPathCleanup:
+    "Saved. Restart codexhost and verify the connection. Then clear the old path in {source} manually and restart again.",
   connectionOfficialWebsite: "Visit official website",
   connectionOpenHarnessWeb: "Open DeepSeek Harness Web",
   connectionDeepSeekTestedVersions:
     "Supported DSH versions: 0.1.7-rc.1, 0.1.7-rc.2, 0.2.0-rc.1, 0.2.0-rc.2, 0.2.1-rc.1, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.4, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.2, 0.2.2-rc.3, 0.2.2-rc.4, 0.2.2-rc.5, 0.3.0-rc.1, 0.3.0-rc.2 and 0.3.0-rc.3. Versions newer than 0.3.0-rc.3 can be tried, but compatibility may be limited; versions older than 0.1.7-rc.1 must be upgraded first.",
   connectionInstall: "Install",
-  connectionLongContextLabel: "1M",
-  connectionLongContextOn:
-    "On: Claude models use a 1M context window. Claude CLI uses that larger window locally.",
-  connectionLongContextOff: "Off: Claude models use the 200k window.",
-  connectionLongContextModelsLabel: "Models:",
+  connectionInstallDescription: "This Harness was not detected.",
   connectionInstallRunning:
     "Installing on the selected Host. You can leave this page; login or setup may still be required afterward.",
   harnessVersion: harnessVersionEnglish,
@@ -871,10 +907,10 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   connectionGroupUnavailable:
     "Harness order is read-only because this connection does not support it. The last confirmed order is kept.",
   connectionLocalHarnessUnsupported:
-    "This local connection does not support external Agents. You can still use Codex. On Windows, if Agent environment is set to WSL, switch it to Windows in Codex Settings → General, then restart Desktop through BOFT CLI. To use Agents installed in WSL, connect to WSL through Remote SSH instead.",
+    "This local connection does not support codexhost Harnesses. You can still use Codex. On Windows, if Agent environment is set to WSL, switch it to Windows in Codex Settings → General, then restart Desktop through codexhost. To use Harnesses installed in WSL, connect to WSL through Remote SSH instead.",
   pickerMoreAgentsLabel: "More agents",
-  pickerManageLink: "Settings",
-  pickerHideUnusedAgentsCta: "Customize agents",
+  pickerManageLink: "Manage",
+  pickerHideUnusedAgentsCta: "Hide unused agents",
   enabled: "Enabled",
   disabled: "Disabled",
   openSettings: "Open BOFT CLI settings",
@@ -928,12 +964,21 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateRestarting: "Restarting to finish the update...",
   updateSucceeded: "Update installed successfully.",
   updateFailed: "Update failed.",
-  updateRecoverySucceeded: "The previous version was restarted and is still available.",
-  updateRecoveryFailed:
-    "The previous version could not be restarted either; update manually as described below.",
+  updateCompletedWithWarning: "Updated to {version}, but a problem occurred during the update.",
+  updateBackupCleanupDetail:
+    "The previous version’s backup could not be removed and still uses disk space. You can delete the hidden .codexhost-backup-*.app folder next to codexhost.app.",
+  updateRollbackSucceeded: "The previous version was restored.",
+  updateRollbackFailed:
+    "The previous version could not be restored. Reinstall using the instructions below.",
+  updateRollbackUsable: "The previous version was restored and is available to use.",
+  updateRecoverySucceeded: "Services are available again.",
+  updateRecoveryFailed: "The updater could not restart services automatically.",
+  updateRestartRecovered:
+    "The first restart after the update did not succeed. Services were restored after an automatic retry and are available to use.",
   updateWaitingForRegistry:
     "This version is released, but your npm registry does not have it yet. Try again later.",
   updateRetry: "Retry",
+  updateRetryAutomatic: "Retry automatic update",
   updateManualNpmDescription: "To update manually, quit BOFT CLI and run this command:",
   updateWindowsInstallerDescription:
     "To update manually, download and run the installer for this system.",
@@ -946,6 +991,12 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateDownloadFromReleases: "Download from GitHub Releases",
   updateDownloadWindowsInstaller: "Download Windows installer",
   updateViewAnnouncement: "View release announcement",
+  updateOptionsGroup: "Update options",
+  updateResourcesGroup: "Releases & manual install",
+  updateAnnouncementRowTitle: "Release announcement",
+  updateAnnouncementRowDescription: "Highlights and key changes in this release.",
+  updateReleasesRowTitle: "GitHub Releases",
+  updateNotesTitle: "Release notes",
   releaseAnnouncement: Object.freeze({
     title: "Release announcement",
     acknowledge: "Got it",
@@ -953,20 +1004,6 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   }),
   updateStarCallout:
     "If BOFT CLI has helped you, please Star it on GitHub. It means a lot to us 👉",
-  aboutTagline: "An Extension for running third-party Agent Harnesses in Codex.",
-  aboutLead: "Codex provides an excellent desktop development experience.",
-  aboutExtensionIntro:
-    "BOFT CLI builds on that, bringing in more compelling Agents through an Extension.",
-  aboutAgents: Object.freeze([
-    Object.freeze({
-      name: "Pi Agent",
-      description: "A lightweight coding Agent, integrated through its official RPC.",
-    }),
-    Object.freeze({
-      name: "DeepSeek Harness",
-      description: "DeepSeek's native Harness, with full streaming and tool fidelity.",
-    }),
-  ]),
   githubStar: "Star",
   githubStarred: "Starred",
   githubStarring: "Starring…",
@@ -978,8 +1015,12 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   githubStarCardThanks: "Thanks for starring CodexHost!",
   githubStarCardClose: "Dismiss",
   macosSigningTitle: "Keep macOS permissions after updates",
-  macosSigningDescription:
-    "Avoid re-granting notification or microphone permissions on updates (verified once on this Mac).",
+  macosSigningDescription: "Keep notification and microphone permissions across updates.",
+  macosSigningHelpLabel: "How local signing keeps macOS permissions",
+  macosSigningHelpLines: Object.freeze([
+    "Verified once on this Mac with a local signing certificate.",
+    "Future DMG updates reuse the same local identity so macOS does not reset app permissions.",
+  ]),
   macosSigningStatusEnabled: "On",
   macosSigningStatusNeedsResign: "Needs re-sign",
   macosSigningEnableButton: "Enable",
@@ -988,13 +1029,14 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   macosSigningRemoveButton: "Turn off",
   macosSigningRemoving: "Turning off...",
   aboutDescription: "Product overview, open-source links, and local support tools.",
-  aboutClosingParagraphs: Object.freeze([
-    "Experience the strengths of third-party Agent Harnesses conveniently inside Codex.",
-    "Keep the native Codex experience, and organize them to get outstanding work done.",
+  aboutTagline: "BOFT CLI · Multi-Agent workbench synced across desktop, web, and mobile",
+  aboutParagraphs: Object.freeze([
+    "BOFT CLI brings Codex, Claude Code, Antigravity, Grok, Pi, and other coding Agents together in one workspace with parallel delegation, group chats, and real-time multi-device sync.",
+    "Use it out of the box as a lightweight standalone desktop, web, and mobile app, or run it alongside official Codex Desktop.",
   ]),
-  aboutStarCallout: "⭐ If this project helps you, please give us a Star! ⭐",
-  aboutBrand: "LIBERSEEK",
-  aboutBrandTagline: "Explore toward the future",
+  aboutOpenSource: "BOFT CLI is an open-source project. The source code is available at:",
+  aboutSponsorButton: "Sponsor",
+  aboutStarCallout: "If BOFT CLI helps your workflow, a GitHub Star is always appreciated.",
   aboutLinksTitle: "Links & tools",
   aboutRepository: "GitHub repository",
   aboutRepositoryDescription: "Browse source code, documentation, and community discussions.",
@@ -1003,23 +1045,24 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   aboutIssues: "Report an issue",
   aboutIssuesDescription: "Report bugs or suggest features on GitHub Issues.",
   aboutConsoleTitle: "Local console",
-  aboutConsoleOpen: "Open console",
   aboutConsole:
-    "Runs independently to show startup diagnostics and logs, and can update BOFT CLI even if the main app cannot start.",
+    "Runs independently to show startup diagnostics and logs, and can update CodexHost even if the main app cannot start.",
+  aboutConsoleOpen: "Open console",
   aboutConsoleOpening: "Opening…",
   aboutConsoleFailed: "The console could not be opened",
   pageLabels: Object.freeze({
     connections: "Agents",
     "mobile-web": "Phone & browser",
-    appearance: "Appearance",
-    "remote-connections": "Remote connections",
-    "desktop-extensions": "Extension Marketplace",
+    "remote-connections": "Other computers (SSH)",
+    appearance: "General",
+    "desktop-extensions": "Plugins",
     accounts: "Accounts",
-    "session-import": "Sessions",
     delegation: "Multi-Agent",
+    "session-import": "Session Import",
     "usage-statistics": "Usage statistics",
     updates: "Updates",
     about: "About",
+    sponsor: "Sponsor",
   }),
 });
 
@@ -1029,16 +1072,17 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   harnessAuth: harnessAuthChinese,
   delegation: delegationChinese,
   desktopExtensions: desktopExtensionsChinese,
+  sponsor: sponsorChinese,
   locale: "zh-CN",
-  starOnGitHub: "Star 支持",
   title: "设置",
   close: "关闭设置",
+  starOnGitHub: "Star 支持",
   sectionsLabel: "设置分类",
+  generalSection: "通用",
   agentsSection: "Agents",
   accessSection: "访问与账号",
   activitySection: "会话与活动",
-  generalSection: "通用",
-  pluginsSection: "插件设置",
+  pluginsSection: "插件页面",
   otherSection: "关于",
   appearanceDescription: "BOFT CLI 窗口、会话显示与本地资源管理。",
   appearanceGroup: "外观",
@@ -1103,13 +1147,10 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   notAvailable: "暂不可用",
   runtimeCapabilityNotInstalled: "运行时尚未安装该项能力，因此暂不可用。",
   connectionsDescription: "按 Host 查看运行时状态。选择一项，在右侧检查详情或完成配置。",
-  accountsDescription: "查看当前 Codex 身份与额度，以及其他 Agent 账号。",
+  accountsDescription: "管理已登录的 Agent 账号、查看实时额度并随时切换。",
   accountConnected: "账号",
   accountDefaultBadge: "当前",
   accountColumnAccount: "账号",
-  accountColumnActions: "管理",
-  accountOpenSite: "前往站点",
-  accountColumnCredits: "额度",
   accountSearch: "搜索账号或 Agent…",
   accountLoading: "正在加载账号信息…",
   accountEmpty: "尚未识别到当前身份，请在 Codex Desktop 或对应 Harness 的原生客户端登录。",
@@ -1135,6 +1176,15 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountAuthApiIdentityFallback: "BANK OF TOKEN",
   accountSectionApi: "API 接入",
   accountSectionChat: "账号接入",
+  accountColumnCredits: "额度",
+  accountColumnActions: "操作",
+  accountOpenSite: "打开网站",
+  connectionDesktopIntegration: "桌面集成",
+  connectionLongContextLabel: "1M",
+  connectionLongContextOn:
+    "开启后：Claude 模型使用 1M 上下文，Claude CLI 也会在本地按这个更大的窗口工作。",
+  connectionLongContextOff: "关闭后：Claude 模型将使用 200k 窗口。",
+  connectionLongContextModelsLabel: "适配模型：",
   accountCreditsUsed: "已用",
   accountCreditsResetAt: "额度重置时间：{time}",
   accountCreditsResetIn: "距重置还有 {time}",
@@ -1150,7 +1200,6 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountResetCredits: "重置卡",
   accountResetCreditsDetails: "重置卡详情",
   accountResetCreditsCardExpiry: "第 {index} 张 · {time}到期",
-  connectionDesktopIntegration: "桌面集成",
   accountResetCreditsUse: "使用重置卡",
   accountResetCreditsDialogTitle: "使用重置卡",
   accountResetCreditsDialogWarning: "将消耗 1 张重置卡重置当前 Codex 额度，操作不可撤销。",
@@ -1227,16 +1276,19 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   launchPathLoading: "正在读取启动设置…",
   launchPathLoadError: "无法读取启动设置。保存安装目录或恢复自动发现即可替换。",
   launchPathSaveError: "保存失败。请填写此 Host 上实际存在的安装目录绝对路径，并确认配置目录可写。",
+  launchPathMismatch: "此路径属于 {target}。前往核对后再保存，这里的路径会保留。",
+  launchPathOpen: "前往 {target}",
+  launchPathDraft: "已从 {source} 预填路径，请核对后保存。",
+  launchPathOccupied: "此引擎已有自定义路径，已保留原设置。",
+  launchPathCheckFailed: "无法确认两边的路径，未保存。请重新打开引擎检查。",
+  launchPathCleanup:
+    "已保存。重启 codexhost 并确认连接正常后，再手动清除 {source} 的旧路径并再次重启。",
   connectionOfficialWebsite: "访问官网",
   connectionOpenHarnessWeb: "打开 DeepSeek Harness Web",
   connectionDeepSeekTestedVersions:
     "支持 DSH 版本：0.1.7-rc.1、0.1.7-rc.2、0.2.0-rc.1、0.2.0-rc.2、0.2.1-rc.1、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.4、0.2.1-rc.5、0.2.2-rc.1、0.2.2-rc.2、0.2.2-rc.3、0.2.2-rc.4、0.2.2-rc.5、0.3.0-rc.1、0.3.0-rc.2 和 0.3.0-rc.3。高于 0.3.0-rc.3 的版本可以尝试连接，但适配度可能有限；低于 0.1.7-rc.1 的版本需要先升级。",
   connectionInstall: "安装",
-  connectionLongContextLabel: "1M",
-  connectionLongContextOn:
-    "开启后: Claude 模型使用 1M 上下文。Claude CLI 会在本地按这个更大的窗口工作。",
-  connectionLongContextOff: "关闭后: Claude 模型将使用 200k 窗口。",
-  connectionLongContextModelsLabel: "适配模型:",
+  connectionInstallDescription: "尚未检测到该 Harness。",
   connectionInstallRunning: "正在所选 Host 上安装，离开页面不会中断。安装后可能仍需登录或配置。",
   harnessVersion: harnessVersionChinese,
   harnessVersionTitle: "Harness CLI 版本",
@@ -1287,10 +1339,10 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
     "Harness 排序同步失败，当前显示上次确认的顺序。请确认 codexhost 正常运行后重试修改。",
   connectionGroupUnavailable: "此连接不支持修改 Harness 排序，已保留上次确认的顺序。",
   connectionLocalHarnessUnsupported:
-    "此本地连接不支持外部 Agent，仍可使用原生 Codex。在 Windows 上，如果 Agent environment 设为 WSL，请在 Codex「设置 → 常规」中切换到 Windows，再通过 BOFT CLI 重启 Desktop。若要使用安装在 WSL 内的 Agent，请改用 Remote SSH 连接 WSL。",
+    "此本地连接不支持 codexhost Harness，仍可使用原生 Codex。在 Windows 上，如果 Agent environment 设为 WSL，请在 Codex「设置 → 常规」中切换到 Windows，再通过 codexhost 重启 Desktop。若要使用安装在 WSL 内的 Harness，请改用 Remote SSH 连接 WSL。",
   pickerMoreAgentsLabel: "更多 Agent",
-  pickerManageLink: "设置",
-  pickerHideUnusedAgentsCta: "设置 Agent 显示",
+  pickerManageLink: "管理",
+  pickerHideUnusedAgentsCta: "收起不常用的 Agent",
   enabled: "已开启",
   disabled: "已关闭",
   openSettings: "打开 BOFT CLI 设置",
@@ -1341,10 +1393,18 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateRestarting: "正在重启以完成更新...",
   updateSucceeded: "更新安装成功。",
   updateFailed: "更新失败。",
-  updateRecoverySucceeded: "已恢复为更新前的版本，可继续使用。",
-  updateRecoveryFailed: "更新前的版本也未能重新启动，请按下方说明手动更新。",
+  updateCompletedWithWarning: "已更新至 {version}，但更新过程中出现问题。",
+  updateBackupCleanupDetail:
+    "旧版本备份未能自动删除，仍占用磁盘空间。可手动删除 codexhost.app 同目录下隐藏的 .codexhost-backup-*.app 文件夹。",
+  updateRollbackSucceeded: "已回滚到更新前的版本。",
+  updateRollbackFailed: "未能回滚到更新前的版本，请按下方说明重新安装。",
+  updateRollbackUsable: "已回滚到更新前的版本，可继续使用。",
+  updateRecoverySucceeded: "服务已恢复，可继续使用。",
+  updateRecoveryFailed: "更新程序未能自动重启服务。",
+  updateRestartRecovered: "更新后首次重启未成功，自动重试后服务已恢复，可继续使用。",
   updateWaitingForRegistry: "新版本已发布，你使用的 npm 源还没有同步，同步后即可更新，请稍后再试。",
   updateRetry: "重试",
+  updateRetryAutomatic: "重试自动更新",
   updateManualNpmDescription:
     "如需手动更新，请在终端运行以下命令。更新完成后，请退出 Codex 并通过 boft 重新启动。",
   updateWindowsInstallerDescription: "如需手动更新，请下载并运行适用于当前系统的安装包。",
@@ -1357,25 +1417,18 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateDownloadFromReleases: "前往 GitHub Releases 下载",
   updateDownloadWindowsInstaller: "下载 Windows 安装包",
   updateViewAnnouncement: "查看本版公告",
+  updateOptionsGroup: "更新选项",
+  updateResourcesGroup: "发布与获取",
+  updateAnnouncementRowTitle: "本版更新公告",
+  updateAnnouncementRowDescription: "查看当前版本的重点更新与亮点。",
+  updateReleasesRowTitle: "GitHub Releases",
+  updateNotesTitle: "更新日志",
   releaseAnnouncement: Object.freeze({
     title: "更新公告",
     acknowledge: "我知道了",
     fullNotes: "查看完整更新说明",
   }),
   updateStarCallout: "如果 BOFT CLI 帮到了你，请在 GitHub 点个 Star，这对我们意义重大 👉",
-  aboutTagline: "在 Codex 中运行第三方 Agent Harness 的 Extension。",
-  aboutLead: "Codex 提供了优秀的桌面开发交互体验。",
-  aboutExtensionIntro: "BOFT CLI 在基础上，通过 Extension 加入了更多引人入胜的 Agent。",
-  aboutAgents: Object.freeze([
-    Object.freeze({
-      name: "Pi Agent",
-      description: "轻量编程 Agent，通过官方 RPC 接入。",
-    }),
-    Object.freeze({
-      name: "DeepSeek Harness",
-      description: "深度求索原生 Harness，保留完整流式与工具能力。",
-    }),
-  ]),
   githubStar: "Star",
   githubStarred: "已 Star",
   githubStarring: "正在 Star…",
@@ -1386,7 +1439,12 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   githubStarCardThanks: "感谢你的 Star 支持！",
   githubStarCardClose: "关闭",
   macosSigningTitle: "更新后保留系统权限",
-  macosSigningDescription: "避免每次更新后重新授予通知、麦克风等权限（仅需本机验证一次）。",
+  macosSigningDescription: "更新后无需重新授予通知、麦克风等系统权限。",
+  macosSigningHelpLabel: "了解本机签名如何保留系统权限",
+  macosSigningHelpLines: Object.freeze([
+    "仅需在本机验证一次，通过本机自签证书保持应用签名身份一致。",
+    "开启后，后续 DMG 更新会自动复用同一签名，避免系统重置通知与麦克风权限。",
+  ]),
   macosSigningStatusEnabled: "已开启",
   macosSigningStatusNeedsResign: "需重新验证",
   macosSigningEnableButton: "开启",
@@ -1395,13 +1453,14 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   macosSigningRemoveButton: "关闭",
   macosSigningRemoving: "关闭中…",
   aboutDescription: "了解 BOFT CLI 的产品定位、开源仓库与本机工具入口。",
-  aboutClosingParagraphs: Object.freeze([
-    "让你便捷地在 Codex 中尽情体验第三方 Agent Harness 带来的优质能力。",
-    "同时保留 Codex 的原生体验，并组织它们出色地完成任务。",
+  aboutTagline: "BOFT CLI · 多 Agent 协作工作台，桌面、Web 与手机实时同步",
+  aboutParagraphs: Object.freeze([
+    "BOFT CLI 将 Codex、Claude Code、Antigravity、Grok、Pi 等多个编码 Agent 汇聚到统一工作台，支持跨 Agent 并行委派、群聊协作与多端实时同步。",
+    "既可作为轻量独立桌面端与 Web/移动端开箱即用，也支持在官方 Codex Desktop 中原生增强使用。",
   ]),
-  aboutStarCallout: "⭐ 如果这个项目对你有帮助，请给我们一个 Star！⭐",
-  aboutBrand: "LIBERSEEK",
-  aboutBrandTagline: "向未来探索",
+  aboutOpenSource: "BOFT CLI 是一个免费开源项目，开源地址：",
+  aboutSponsorButton: "赞助",
+  aboutStarCallout: "如果这个项目对你有帮助，欢迎去 GitHub 点一个 Star。",
   aboutLinksTitle: "开源与支持",
   aboutRepository: "GitHub 开源仓库",
   aboutRepositoryDescription: "查看源码、架构文档与开源社区动态。",
@@ -1410,22 +1469,23 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   aboutIssues: "反馈问题",
   aboutIssuesDescription: "提交 Bug 反馈或功能建议。",
   aboutConsoleTitle: "本地控制台",
-  aboutConsoleOpen: "打开控制台",
   aboutConsole: "独立运行的本机诊断与更新控制台，可查看启动日志并在主应用异常时完成更新。",
+  aboutConsoleOpen: "打开控制台",
   aboutConsoleOpening: "正在打开…",
   aboutConsoleFailed: "控制台打开失败",
   pageLabels: Object.freeze({
-    connections: "Agents",
+    connections: "Agent 与引擎",
     "mobile-web": "手机与浏览器",
-    appearance: "外观",
-    "remote-connections": "远程连接",
-    "desktop-extensions": "扩展市场",
-    accounts: "账号",
-    "session-import": "会话",
+    "remote-connections": "其他电脑（SSH）",
+    appearance: "通用",
+    "desktop-extensions": "插件",
+    accounts: "账号与额度",
     delegation: "多 Agent 协作",
+    "session-import": "会话",
     "usage-statistics": "用量统计",
     updates: "更新",
     about: "关于",
+    sponsor: "赞助",
   }),
 });
 

@@ -42,6 +42,7 @@ import {
   type ExternalThreadRepository,
   type PendingTurnIdentityHint,
 } from "./external-thread-repository.js";
+import { openWithMissingCwdRecovery, type ProjectRootsResolver } from "./external-thread-cwd.js";
 import { threadDelegationEnvironment } from "./bearer-token.js";
 import { normalizeStoredModelRef, storedModelCatalog } from "./stored-model-ref.js";
 import { SessionStateObserver } from "./session-state-observer.js";
@@ -476,6 +477,27 @@ function isDeferredPendingRecord(record: StoredThreadRecordV1): boolean {
   );
 }
 
+/**
+ * Whether a stored External Thread has never executed a Turn and owns no imported/forked history,
+ * so a vanished Native Session (e.g. a Harness that only persists Sessions on first Turn) can be
+ * recreated on wake without losing any conversation state.
+ */
+function isRecreateableEmptyRecord(record: StoredThreadRecordV1): boolean {
+  return (
+    record.state === "ready" &&
+    record.nativeSessionRef !== undefined &&
+    !record.subagent &&
+    !record.archived &&
+    !record.forkSource &&
+    !record.importSourceRef &&
+    !record.attachedToThreadId &&
+    record.turnMappings.length === 0 &&
+    (record.failedTurns?.length ?? 0) === 0 &&
+    (record.inheritedTurnCount ?? 0) === 0 &&
+    (record.injectedTurnPrefixes?.length ?? 0) === 0
+  );
+}
+
 /** Host-persisted usage telemetry for an unloaded External Thread without opening its Session. */
 export function persistedThreadUsage(record: StoredThreadRecordV1): HostUsage | null {
   const savedSnapshot = validPersistedUsageSnapshot(record)?.values ?? null;
@@ -528,6 +550,7 @@ export class ExternalThreadRuntime {
   #closed = false;
   readonly #onWorkspace: ((cwd: string) => void) | undefined;
   readonly #onHistoryHydrated: ((threadId: string) => void) | undefined;
+  readonly #resolveProjectRoots: ProjectRootsResolver | undefined;
   readonly #coldHistoryCache = new Map<
     string,
     {
@@ -544,6 +567,7 @@ export class ExternalThreadRuntime {
     consumeOutputs(thread: ExternalThread): Promise<void>;
     onWorkspace?(cwd: string): void;
     onHistoryHydrated?(threadId: string): void;
+    resolveProjectRoots?: ProjectRootsResolver;
     diagnose(error: unknown): void;
     subagentRunning?(threadId: string): boolean;
     hasRunningDescendants?(threadId: string): boolean;
@@ -563,6 +587,7 @@ export class ExternalThreadRuntime {
     this.#consumeOutputs = input.consumeOutputs;
     this.#onWorkspace = input.onWorkspace;
     this.#onHistoryHydrated = input.onHistoryHydrated;
+    this.#resolveProjectRoots = input.resolveProjectRoots;
     this.#diagnose = input.diagnose;
     this.#subagentRunning = input.subagentRunning ?? (() => false);
     this.#hasRunningDescendants = input.hasRunningDescendants ?? (() => false);
@@ -786,6 +811,18 @@ export class ExternalThreadRuntime {
   async drain(): Promise<void> {
     await this.#lifecycle.drain();
     await this.#usageSnapshotWrites.drain();
+  }
+
+  /** Keep sanitized native resume/create failures in the Runtime log for diagnosis. */
+  #diagnoseFailure(
+    threadId: string,
+    operation: "create" | "resume",
+    error: ExternalThreadRpcError,
+  ): void {
+    if (!error.diagnostic) return;
+    this.#diagnose(
+      `External Thread ${operation} failed (threadId=${threadId}, externalThreadCode=${error.code}): ${error.diagnostic}`,
+    );
   }
 
   async adoptImported(record: StoredThreadRecordV1, session: HarnessSession): Promise<void> {
@@ -1150,6 +1187,41 @@ export class ExternalThreadRuntime {
     }
   }
 
+  async renameTitle(
+    threadId: string,
+    title: string,
+  ): Promise<
+    | { kind: "official" }
+    | { kind: "error"; error: ExternalThreadRpcError }
+    | { kind: "readOnly" }
+    | { kind: "persistFailed" }
+    | { kind: "renamed"; record: StoredThreadRecordV1 }
+  > {
+    try {
+      return await this.#withLifecycle(threadId, async () => {
+        const location = await this.#locate(threadId);
+        if (location.kind !== "external") return location;
+        if (location.record.subagent) return { kind: "readOnly" };
+        let record: StoredThreadRecordV1;
+        try {
+          record = await this.#repository.setTitle(location.record.hostThreadId, title, {
+            ifUnnamed: false,
+          });
+        } catch {
+          return { kind: "persistFailed" };
+        }
+        if (location.thread) {
+          location.thread.record = record;
+          location.thread.thread.name = record.title;
+          location.thread.thread.updatedAt = Math.floor(Date.now() / 1000);
+        }
+        return { kind: "renamed", record };
+      });
+    } catch (error) {
+      return { kind: "error", error: recoveryError(error) };
+    }
+  }
+
   async #locate(threadId: string): Promise<ExternalThreadLocation> {
     const loaded = this.#threads.get(threadId);
     if (loaded) return { kind: "external", record: loaded.record, thread: loaded };
@@ -1177,7 +1249,13 @@ export class ExternalThreadRuntime {
 
   async resolve(
     threadId: string,
-    options?: { touch?: boolean; preserveUpdatedAt?: boolean; skipInitialSnapshot?: boolean },
+    options?: {
+      touch?: boolean;
+      preserveUpdatedAt?: boolean;
+      skipInitialSnapshot?: boolean;
+      cwd?: string;
+      recreateEmptySessionOnNotFound?: boolean;
+    },
   ): Promise<ExternalThreadResolution> {
     try {
       return await this.#withLifecycle(threadId, async () => {
@@ -1200,6 +1278,10 @@ export class ExternalThreadRuntime {
         const thread = await this.#restore(location.record, undefined, {
           ...(options?.preserveUpdatedAt ? { preserveUpdatedAt: true } : {}),
           ...(skipInitialSnapshot ? { skipInitialSnapshot: true } : {}),
+          ...(options?.cwd ? { cwd: options.cwd } : {}),
+          ...(options?.recreateEmptySessionOnNotFound
+            ? { recreateEmptySessionOnNotFound: true }
+            : {}),
         });
         return {
           kind: "external",
@@ -1512,18 +1594,32 @@ export class ExternalThreadRuntime {
           if (this.#ephemeralRestoreGate.closed) {
             throw this.#ephemeralRestoreGate.closedError();
           }
-          const openPromise = adapter.open({
-            kind: "resume",
-            cwd: record.cwd,
-            environment: threadDelegationEnvironment(this.#environment, record.hostThreadId),
-            nativeRef: record.nativeSessionRef as NativeSessionRef,
-            knownTurnRefs: record.turnMappings.map(({ nativeTurnRef }) => nativeTurnRef),
-            ...(restoredSelection?.model ? { model: restoredSelection.model } : {}),
-            ...(restoredSelection?.thinkingOptionId
-              ? { thinkingOptionId: restoredSelection.thinkingOptionId }
-              : {}),
-            ...(restoredSelection?.permissionModeId
-              ? { permissionModeId: restoredSelection.permissionModeId }
+          const openPromise = openWithMissingCwdRecovery({
+            record,
+            operation: "resume",
+            open: (target) =>
+              adapter.open({
+                kind: "resume",
+                cwd: target.cwd,
+                environment: threadDelegationEnvironment(this.#environment, target.hostThreadId),
+                nativeRef: target.nativeSessionRef as NativeSessionRef,
+                knownTurnRefs: target.turnMappings.map(({ nativeTurnRef }) => nativeTurnRef),
+                ...(restoredSelection?.model ? { model: restoredSelection.model } : {}),
+                ...(restoredSelection?.thinkingOptionId
+                  ? { thinkingOptionId: restoredSelection.thinkingOptionId }
+                  : {}),
+                ...(restoredSelection?.permissionModeId
+                  ? { permissionModeId: restoredSelection.permissionModeId }
+                  : {}),
+              }),
+            persistCwd: (hostThreadId, cwd, conditions) =>
+              this.#repository.updateMetadata(hostThreadId, { cwd }, conditions),
+            releaseSession: async (openedSession) => {
+              // Hand off to the enclosing finally block so release uses #lifecycle with lease ownership.
+              session = openedSession;
+            },
+            ...(this.#resolveProjectRoots
+              ? { resolveProjectRoots: this.#resolveProjectRoots }
               : {}),
           });
 
@@ -1542,7 +1638,7 @@ export class ExternalThreadRuntime {
               settleCaller(shutdownResult);
               try {
                 const late = await openPromise;
-                if (late.ok) session = late.value;
+                if (late.ok) session = late.session;
               } catch {
                 // Late open rejected; nothing to close.
               }
@@ -1552,12 +1648,14 @@ export class ExternalThreadRuntime {
           }
 
           if (!opened.ok) {
+            this.#diagnoseFailure(threadId, "resume", opened.error);
             return {
               kind: "error",
-              error: mapExternalThreadHarnessError(opened.error, "resume"),
+              error: opened.error,
             };
           }
-          session = opened.value;
+          const activeRecord = opened.record;
+          session = opened.session;
 
           let snapshot: Awaited<ReturnType<HarnessSession["readSnapshot"]>>;
           try {
@@ -1581,9 +1679,9 @@ export class ExternalThreadRuntime {
             };
           }
           let aligned = await this.#alignDetachedSnapshot(
-            record,
+            activeRecord,
             snapshot.value,
-            this.#failedTurns(record),
+            this.#failedTurns(activeRecord),
             { preserveUpdatedAt: true },
           );
           const restoredState = snapshot.value.state;
@@ -2063,44 +2161,54 @@ export class ExternalThreadRuntime {
       unmatchedStoredModel,
       catalogUnavailable,
     } = await this.#storedSelection(adapter, thread.record);
-    const opened = isDeferredCreate
-      ? await adapter.open({
-          kind: "create",
-          cwd: thread.record.cwd,
-          environment: threadDelegationEnvironment(this.#environment, thread.record.hostThreadId),
-          ...(restoredSelection?.model ? { model: restoredSelection.model } : {}),
-          ...(restoredSelection?.thinkingOptionId
-            ? { thinkingOptionId: restoredSelection.thinkingOptionId }
-            : {}),
-          ...(restoredSelection?.permissionModeId
-            ? { permissionModeId: restoredSelection.permissionModeId }
-            : {}),
-        })
-      : await adapter.open({
-          kind: "resume",
-          cwd: thread.record.cwd,
-          environment: threadDelegationEnvironment(this.#environment, thread.record.hostThreadId),
-          nativeRef: thread.record.nativeSessionRef as NativeSessionRef,
-          knownTurnRefs: thread.record.turnMappings.map(({ nativeTurnRef }) => nativeTurnRef),
-          ...(restoredSelection?.model ? { model: restoredSelection.model } : {}),
-          ...(restoredSelection?.thinkingOptionId
-            ? { thinkingOptionId: restoredSelection.thinkingOptionId }
-            : {}),
-          ...(restoredSelection?.permissionModeId
-            ? { permissionModeId: restoredSelection.permissionModeId }
-            : {}),
-        });
+    const opened = await openWithMissingCwdRecovery({
+      record: thread.record,
+      operation: isDeferredCreate ? "create" : "resume",
+      open: (target) =>
+        isDeferredCreate
+          ? adapter.open({
+              kind: "create",
+              cwd: target.cwd,
+              environment: threadDelegationEnvironment(this.#environment, target.hostThreadId),
+              ...(restoredSelection?.model ? { model: restoredSelection.model } : {}),
+              ...(restoredSelection?.thinkingOptionId
+                ? { thinkingOptionId: restoredSelection.thinkingOptionId }
+                : {}),
+              ...(restoredSelection?.permissionModeId
+                ? { permissionModeId: restoredSelection.permissionModeId }
+                : {}),
+            })
+          : adapter.open({
+              kind: "resume",
+              cwd: target.cwd,
+              environment: threadDelegationEnvironment(this.#environment, target.hostThreadId),
+              nativeRef: target.nativeSessionRef as NativeSessionRef,
+              knownTurnRefs: target.turnMappings.map(({ nativeTurnRef }) => nativeTurnRef),
+              ...(restoredSelection?.model ? { model: restoredSelection.model } : {}),
+              ...(restoredSelection?.thinkingOptionId
+                ? { thinkingOptionId: restoredSelection.thinkingOptionId }
+                : {}),
+              ...(restoredSelection?.permissionModeId
+                ? { permissionModeId: restoredSelection.permissionModeId }
+                : {}),
+            }),
+      persistCwd: (hostThreadId, cwd, conditions) =>
+        this.#repository.updateMetadata(hostThreadId, { cwd }, conditions),
+      releaseSession: (session) => this.#lifecycle.release(thread.id, session, Promise.resolve()),
+      ...(this.#resolveProjectRoots ? { resolveProjectRoots: this.#resolveProjectRoots } : {}),
+    });
     if (!opened.ok) {
+      this.#diagnoseFailure(thread.id, isDeferredCreate ? "create" : "resume", opened.error);
       await this.#dropIdleSession(thread);
-      return mapExternalThreadHarnessError(opened.error, isDeferredCreate ? "create" : "resume");
+      return opened.error;
     }
-    const session = opened.value;
+    const session = opened.session;
     if (this.#threads.get(thread.id) !== thread) {
       await this.#lifecycle.release(thread.id, session, Promise.resolve());
       return { code: -32076, message: "External Thread recovery failed" };
     }
     try {
-      let currentRecord = thread.record;
+      let currentRecord = opened.record;
       if (isDeferredCreate && session.initialState.nativeRef) {
         currentRecord = await this.#repository.commitNative(
           currentRecord.hostThreadId,
@@ -2174,6 +2282,7 @@ export class ExternalThreadRuntime {
       const previousNativeSessionRef = thread.record.nativeSessionRef;
       thread.session = session;
       thread.record = aligned.record;
+      thread.cwd = aligned.record.cwd;
       thread.turns = turns;
       thread.historicalPlans = aligned.historicalPlans;
       thread.livePlan = null;
@@ -2793,6 +2902,8 @@ export class ExternalThreadRuntime {
     options?: {
       preserveUpdatedAt?: boolean;
       skipInitialSnapshot?: boolean;
+      cwd?: string;
+      recreateEmptySessionOnNotFound?: boolean;
     },
   ): Promise<ExternalThread> {
     const harnessId = record.harnessId as ExternalHarnessId;
@@ -2859,48 +2970,82 @@ export class ExternalThreadRuntime {
       unmatchedStoredModel,
       catalogUnavailable,
     } = await this.#storedSelection(adapter, record);
-    const opened = preparedSession
-      ? { ok: true as const, value: preparedSession }
-      : isDeferredCreate
-        ? await adapter.open({
-            kind: "create",
-            cwd: record.cwd,
-            environment: threadDelegationEnvironment(this.#environment, record.hostThreadId),
-            ...(restoredSelection?.model ? { model: restoredSelection.model } : {}),
-            ...(restoredSelection?.thinkingOptionId
-              ? { thinkingOptionId: restoredSelection.thinkingOptionId }
-              : {}),
-            ...(restoredSelection?.permissionModeId
-              ? { permissionModeId: restoredSelection.permissionModeId }
-              : {}),
-          })
-        : await adapter.open({
-            kind: "resume",
-            cwd: record.cwd,
-            environment: threadDelegationEnvironment(this.#environment, record.hostThreadId),
-            nativeRef: record.nativeSessionRef as NativeSessionRef,
-            knownTurnRefs: record.turnMappings.map(({ nativeTurnRef }) => nativeTurnRef),
-            ...(restoredSelection?.model ? { model: restoredSelection.model } : {}),
-            ...(restoredSelection?.thinkingOptionId
-              ? { thinkingOptionId: restoredSelection.thinkingOptionId }
-              : {}),
-            ...(restoredSelection?.permissionModeId
-              ? { permissionModeId: restoredSelection.permissionModeId }
-              : {}),
-          });
-    if (!opened.ok) {
-      throw new ExternalThreadOpenError(
-        mapExternalThreadHarnessError(opened.error, isDeferredCreate ? "create" : "resume"),
-      );
+    const openCreate = (target: StoredThreadRecordV1) =>
+      adapter.open({
+        kind: "create",
+        cwd: target.cwd,
+        environment: threadDelegationEnvironment(this.#environment, target.hostThreadId),
+        ...(restoredSelection?.model ? { model: restoredSelection.model } : {}),
+        ...(restoredSelection?.thinkingOptionId
+          ? { thinkingOptionId: restoredSelection.thinkingOptionId }
+          : {}),
+        ...(restoredSelection?.permissionModeId
+          ? { permissionModeId: restoredSelection.permissionModeId }
+          : {}),
+      });
+    const openResume = (target: StoredThreadRecordV1) =>
+      adapter.open({
+        kind: "resume",
+        cwd: target.cwd,
+        environment: threadDelegationEnvironment(this.#environment, target.hostThreadId),
+        nativeRef: target.nativeSessionRef as NativeSessionRef,
+        knownTurnRefs: target.turnMappings.map(({ nativeTurnRef }) => nativeTurnRef),
+        ...(restoredSelection?.model ? { model: restoredSelection.model } : {}),
+        ...(restoredSelection?.thinkingOptionId
+          ? { thinkingOptionId: restoredSelection.thinkingOptionId }
+          : {}),
+        ...(restoredSelection?.permissionModeId
+          ? { permissionModeId: restoredSelection.permissionModeId }
+          : {}),
+      });
+    const openSession = (operation: "create" | "resume") =>
+      openWithMissingCwdRecovery({
+        record,
+        operation,
+        open: operation === "create" ? openCreate : openResume,
+        persistCwd: (hostThreadId, cwd, conditions) =>
+          this.#repository.updateMetadata(hostThreadId, { cwd }, conditions),
+        releaseSession: (session) =>
+          this.#lifecycle.release(record.hostThreadId, session, Promise.resolve()),
+        ...(options?.cwd ? { requestedCwd: options.cwd } : {}),
+        ...(this.#resolveProjectRoots ? { resolveProjectRoots: this.#resolveProjectRoots } : {}),
+      });
+    let recreatedEmpty = false;
+    let opened = preparedSession
+      ? { ok: true as const, session: preparedSession, record }
+      : await openSession(isDeferredCreate ? "create" : "resume");
+    if (
+      !opened.ok &&
+      !preparedSession &&
+      !isDeferredCreate &&
+      options?.recreateEmptySessionOnNotFound === true &&
+      opened.error.code === -32079 &&
+      isRecreateableEmptyRecord(record)
+    ) {
+      opened = await openSession("create");
+      if (opened.ok) recreatedEmpty = true;
     }
-    const session = opened.value;
+    if (!opened.ok) {
+      this.#diagnoseFailure(
+        record.hostThreadId,
+        isDeferredCreate ? "create" : "resume",
+        opened.error,
+      );
+      throw new ExternalThreadOpenError(opened.error);
+    }
+    const session = opened.session;
     try {
-      let currentRecord = record;
-      if (isDeferredCreate && session.initialState.nativeRef) {
+      let currentRecord = opened.record;
+      if ((isDeferredCreate || recreatedEmpty) && session.initialState.nativeRef) {
         currentRecord = await this.#repository.commitNative(
           currentRecord.hostThreadId,
           session.initialState.nativeRef,
         );
+      } else if (recreatedEmpty) {
+        throw new ExternalThreadOpenError({
+          code: -32079,
+          message: "External Native Session is unavailable",
+        });
       }
       if (options?.skipInitialSnapshot === true) {
         const effectiveState = session.initialState;

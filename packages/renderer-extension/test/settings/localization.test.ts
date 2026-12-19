@@ -59,14 +59,11 @@ describe("Renderer settings localization", () => {
     expect(chinese.pageLabels.about).toBe("关于");
 
     expect(chinese.pageLabels["session-import"]).toBe("会话");
-    expect(chinese.sessionImportTitle).toBe("会话导入");
     expect(chinese.connectionDesktopIntegration).toBe("桌面集成");
     expect(english.connectionDesktopIntegration).toBe("Desktop integration");
     expect(chinese.agentsSection).toBe("Agents");
     expect(chinese.accessSection).toBe("访问与账号");
     expect(chinese.activitySection).toBe("会话与活动");
-    expect(chinese.sessionImportPageSummary).toContain("{from}-{to}");
-    expect(english.sessionImportPageSummary).toContain("{from}-{to}");
     expect(chinese.generalSection).toBe("通用");
     expect(chinese.otherSection).toBe("关于");
     expect(english.agentsSection).toBe("Agents");
@@ -74,30 +71,10 @@ describe("Renderer settings localization", () => {
     expect(english.activitySection).toBe("Sessions & activity");
     expect(english.otherSection).toBe("About");
 
-    expect(chinese.sessionImportAvailabilityNote).toContain("可选 Harness 来自当前 Host");
-    expect(chinese.sessionImportAvailabilityNote).toContain("先在原生客户端关闭该会话再导入");
-    expect(chinese.sessionImportAvailabilityNote).toContain("避免同时写入");
-    expect(english.sessionImportAvailabilityNote).toContain(
-      "Available Harnesses come from the selected Host",
-    );
-    expect(english.sessionImportAvailabilityNote).toContain(
-      "close the session in its native client before importing",
-    );
-    expect(english.sessionImportAvailabilityNote).toContain("avoid concurrent writes");
-    expect(chinese.aboutTagline).toBe("在 Codex 中运行第三方 Agent Harness 的 Extension。");
-    expect(chinese.aboutLead).toBe("Codex 提供了优秀的桌面开发交互体验。");
-    expect(chinese.aboutAgents).toHaveLength(2);
-    expect(chinese.aboutAgents[0]).toMatchObject({ name: "Pi Agent" });
-    expect(chinese.aboutAgents[1]).toMatchObject({ name: "DeepSeek Harness" });
-    expect(chinese.aboutClosingParagraphs).toHaveLength(2);
-    expect(chinese.aboutStarCallout).toContain("请给我们一个 Star");
-    expect(chinese.aboutBrand).toBe("LIBERSEEK");
-    expect(chinese.aboutBrandTagline).toBe("向未来探索");
-    expect(english.aboutTagline).toBe(
-      "An Extension for running third-party Agent Harnesses in Codex.",
-    );
-    expect(english.aboutLead).toBe("Codex provides an excellent desktop development experience.");
-    expect(english.aboutBrandTagline).toBe("Explore toward the future");
+    expect(chinese.aboutDescription).toContain("BOFT CLI");
+    expect(chinese.aboutParagraphs[0]).toContain("BOFT CLI");
+    expect(english.aboutDescription).toContain("open-source");
+    expect(english.aboutParagraphs[0]).toContain("BOFT CLI");
     expect(Object.keys(chinese.pageLabels)).toEqual(Object.keys(english.pageLabels));
     expect(Object.isFrozen(english)).toBe(true);
     expect(Object.isFrozen(chinese.pageLabels)).toBe(true);
@@ -118,6 +95,7 @@ describe("Renderer settings localization", () => {
       "appearance",
       "updates",
       "about",
+      "sponsor",
     ]);
 
     const chinese = rendererSettingsMessages("zh-CN");
