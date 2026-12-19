@@ -16,10 +16,20 @@ export { SearchField } from "./SearchField.tsx";
 export { InlineEditor } from "./InlineEditor.tsx";
 export { Switch } from "./Switch.tsx";
 export { Checkbox } from "./Checkbox.tsx";
+export type { CheckboxProps } from "./Checkbox.tsx";
 export { SegmentedControl } from "./SegmentedControl.tsx";
 export type { SegmentedControlOption } from "./SegmentedControl.tsx";
 export { SegmentedTabs } from "./SegmentedTabs.tsx";
 export type { SegmentedTab } from "./SegmentedTabs.tsx";
+export { SlidingTabs } from "./SlidingTabs.tsx";
+export type {
+  SlidingTabOption,
+  SlidingTabsProps,
+  SlidingTabsSize,
+  SlidingTabsVariant,
+} from "./SlidingTabs.tsx";
+export { SlidingListHighlight } from "./SlidingListHighlight.tsx";
+export type { SlidingListHighlightProps } from "./SlidingListHighlight.tsx";
 
 /* ==================== Overlays, Menus & Feedback ==================== */
 
@@ -44,6 +54,33 @@ export { HoverCard } from "./HoverCard.tsx";
 export { Toast } from "./Toast.tsx";
 export { ImageLightbox } from "./ImageLightbox.tsx";
 export type { ImageLightboxLabels } from "./ImageLightbox.tsx";
+export { ImageAnnotatorOverlay } from "./ImageAnnotatorOverlay.tsx";
+export type { ImageAnnotatorProps } from "./ImageAnnotator.tsx";
+export {
+  ANNOTATED_IMAGE_INSERT_EVENT,
+  ANNOTATION_COLORS,
+  ANNOTATION_SIZE_PRESETS,
+  DEFAULT_IMAGE_ANNOTATOR_LABELS,
+  buildAnnotatedFilename,
+  constrainDragPoint,
+  interpolateMosaicPoints,
+  nextAnnotationNumber,
+  renderAnnotationItem,
+  resolveImageAnnotatorLabels,
+  routeAnnotatedFileToComposer,
+  scaleAnnotationItem,
+  scaleStrokeWidth,
+} from "./image-annotator-core.ts";
+export type {
+  AnnotatedImageInsertDetail,
+  AnnotationItem,
+  AnnotationPoint,
+  AnnotationSizeKey,
+  AnnotationSizePreset,
+  AnnotationTool,
+  ImageAnnotatorLabels,
+  ImageLightboxAnnotateProps,
+} from "./image-annotator-core.ts";
 export { PortalContainerProvider, usePortalContainer } from "./PortalContainer.tsx";
 export { PhoneSidebarProvider, usePhoneSidebar } from "./PhoneSidebarView.tsx";
 
@@ -276,6 +313,8 @@ export { useAnchoredMaxHeight } from "./useAnchoredMaxHeight.ts";
 export { useAnchoredPosition } from "./useAnchoredPosition.ts";
 export type { AnchoredPositionOptions } from "./useAnchoredPosition.ts";
 export { useDismissOnOutsidePointer } from "./useDismissOnOutsidePointer.ts";
+export { usePresenceExit } from "./usePresenceExit.ts";
+export type { PresenceExitState } from "./usePresenceExit.ts";
 export { observeComposition } from "./keyboard-composition.ts";
 export { focusWithoutRing, isMobileDevice, shouldAutoFocusTextInput } from "./focus.ts";
 export {
