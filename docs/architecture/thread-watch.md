@@ -9,13 +9,13 @@
 ## 模型
 
 - 只有两个 Thread：被观察的 Thread 和被通知的 Thread。与委派的父子关系无关，任意两个不同的 Thread 都可以。
-- 一次性。被观察 Thread 停下、出现待回答的问题，或 watch 到期，哪个先到就通知一次，随后 watch 消失。换了一个仍在运行的 Turn 不会通知。`thread unwatch` 在不停下被观察 Thread 的情况下删除 watch（见[摘除](#摘除thread-unwatch)）；主动 `thread cancel` 成功接受取消请求时，会删除被取消 Thread 上的全部 watch（含内存和存盘记录），不再投递其通知。取消失败或返回 `cancelled=false` 时保留 watch；想继续等就再注册一次。
-- 每次注册各自兑现。同一对 Thread 仍在观察中时重复注册，返回已有的 watch；该 watch 已停下、通知仍在待送达时再次注册（例如 Thread 又开始了新一轮），会新建一个 watch 观察下一次停下，旧通知照常送达，不会被替换或丢弃。
+- 一次性。被观察 Thread 停下、出现未跳过的待答题，或 watch 到期，哪个先到就通知一次，随后 watch 消失。换了一个仍在运行的 Turn 不会通知。`thread unwatch` 在不停下被观察 Thread 的情况下删除 watch（见[摘除](#摘除thread-unwatch)）；主动 `thread cancel` 成功接受取消请求时，会删除被取消 Thread 上的全部 watch（含内存和存盘记录），不再投递其通知。取消失败或返回 `cancelled=false` 时保留 watch；想继续等就再注册一次。
+- 每次注册各自兑现。同一对 Thread 重复注册时，若复用仍在观察中的 watch，则沿用原期限，将新传入的跳过列表与已有列表合并去重。该 watch 已停下、通知仍在待送达时再次注册（例如 Thread 又开始了新一轮），会新建一个 watch 观察下一次停下，旧通知照常送达。
 - 通知只报告执行状态：Thread 链接和结果，不注明 Turn；同一 Thread 不同轮次的结果以 `thread read` 读到的为准。通知不包含会话正文或摘要，也不代表工作被验收。接收方应自行 `thread read`。
 
 ## 通知格式
 
-格式由 `packages/shared-contracts/src/thread-watch-notice.ts` 定义，Host 生成、Web 解析都使用它。首行是固定的英文提示 `[codexhost thread watch] Read each Thread's result, then continue your task:`，随后每个 Thread 一行 Markdown 链接：
+格式由 `packages/shared-contracts/src/thread-watch-notice.ts` 定义，Host 生成、Web 解析都使用它。首行是固定的英文提示 `[boft thread watch] Read each Thread's result, then continue your task:`，随后每个 Thread 一行 Markdown 链接：
 
 通知的作用是唤醒被通知 Thread 的 Agent 继续完成原来的任务。结果已写在每行，首行不再复述状态，只要求先读取实际结果、再继续，以免 Agent 仅凭状态汇报完成，或收到通知后停在原地。
 
@@ -25,7 +25,7 @@
 ```
 
 - 链接标签使用观察期间读到的 Thread 标题；从未读到标题时使用 Thread ID。跨机监听配对 Peer（`remote-peer:<id>`）时链接自动带上 `?hostId=<encoded-host-id>`，Web 通知卡片按该 `hostId` 解析远端会话标题/图标并直达对应远端会话；本机监听保持无 query 的 `thread://<id>`。生成通知时，首个 `·` 后的整个后缀超过 20 个 Unicode 字符则保留前 20 个并加 `…`，短后缀及无分隔符的标题不变。该规则也适用于恢复后待投递的历史 watch，只改变通知字符串，不回写 Thread 标题或 watch 中持久化的完整标题。新委派的标题只有子任务名，见 [委派命名](delegation-titles.md)。Web 通知卡片仍优先显示目录中的当前标题，未载入目录时显示通知标签。
-- 说明只在需要时出现：`needsInput` 给出可直接执行的 `thread read` / `thread answer` 命令（跨机时携带 `thread://<id>?hostId=...` 引用），`timedOut` 提示重新注册，`unreadable` 附读取错误（本机 60 秒、远端 Peer 90 秒），`notFound` 说明 Thread 已不存在，重启导致的 `interrupted` 附重启说明。
+- `needsInput` 说明给出 `thread read`、`thread answer` 和重新注册单路 watch 的命令。跨机命令使用 `thread://<id>?hostId=...` 引用或 `--host`。`timedOut` 提示重新注册，`unreadable` 附读取错误（本机 60 秒、远端 Peer 90 秒），`notFound` 说明 Thread 已不存在，重启导致的 `interrupted` 附重启说明。
 - 链接使用 Desktop 原生的会话引用形式 `[标题](thread://<id>)`，Desktop 将其显示为会话引用标签。链接不能带 title 属性（`[标题](thread://<id> "…")`），也不能用普通的 `codex://threads/<id>`，否则 Desktop 用户消息按原文显示。`boft thread read` 同样接受该形式。
 - 同一份原文给模型阅读，Web 解析后显示为通知卡片（见 [独立 Web](../product/standalone-web.md)）。不符合格式的文字（包括旧格式的历史通知）按普通用户消息显示。
 
@@ -33,13 +33,15 @@
 
 | 命令 | 用途 |
 | --- | --- |
-| `thread watch <thread> [--host <hostId>] [--notify <thread>] [--timeout-ms <n>]` | 观察一个本机或配对 `remote-peer:<id>` 上的已有 Thread |
+| `thread watch <thread> [--host <hostId>] [--notify <thread>] [--timeout-ms <n>] [--skip-question <interactionId>]...` | 观察一个本机或配对 `remote-peer:<id>` 上的已有 Thread，可重复指定要跳过的待答题 |
 | `delegate start ... [--host <hostId>] [--watch true\|false]` | 创建委派（本机或配对 Peer）；受管会话内默认自动观察并通知本机解析出的发起方（可传 `--watch false` 关闭），非受管外部 CLI/脚本默认不观察，传 `--watch true` 后观察 |
 | `thread send <thread> ... [--host <hostId>] --watch true` | 成功发送新消息（本机或配对 Peer）后观察，通知本机解析出的调用方或外部客户端 |
 | `thread watches` | 列出尚未送达的 watch（远端条目带 `hostId` 与 `thread://<id>?hostId=...` 链接） |
 | `thread unwatch --notify <thread> [<thread>]` | 删除通知某个 Thread 的 watch，被观察 Thread 继续运行 |
 
 `thread watches`、HTTP `/v1/thread/watches` 和 MCP `thread_watches` 共用 Host 查询方法，不做字段裁剪。JSON / compact 条目在原有字段外提供 `taskName`（当前标题；无法读取时使用登记或观察时保存的标题）、`threadStatus`（查询时读取的 Thread 当前状态，读取失败时省略）、`watchedForMs`（自登记以来的毫秒数，包含 Host 停机时间，不因重复登记重置）。Thread 当前状态与 watch 的 `state` / 已观察到的 `outcome` 不同：通知待送达时 Thread 可能已启动新 Turn。查询只读取信息，不推进观察或投递；同一被观察 Thread 在一次查询中只读一次。无法读取某个 Thread 不会让其 watch 从列表消失。`--format text` 每个 watch 一行，保留 compact 信息。
+
+外部 HTTP `/v1/thread/watch` 和 MCP `thread_watch` 使用字符串数组 `skipQuestions` 指定要跳过的 `interactionId`。
 
 watch 首次持久化失败时不保留内存注册，`thread watch` 返回错误，调用方可稍后重试。`delegate start`（开启监听时）与 `thread send --watch true` 都先提交消息；watch 注册失败不会让已经成功的提交变成失败，而是在返回的 `watch` 字段里报告 `notRegistered` 和原因（此外当 Runtime 未启用 watch 能力时，`delegate start` 也会正常完成委派并报告 `notRegistered`，而显式 `thread send --watch true` 仍直接返回错误）。两者沿用相同的 JSON / compact watch 字段形态；未开启 watch 时不增加字段。`--watch-timeout-ms` 需要 watch 处于开启状态（`delegate start` 在受管会话默认开启或显式 `--watch true`；`thread send` 需显式 `--watch true`），默认 29 分钟。
 
@@ -66,14 +68,16 @@ EOF
 | 结果                                   | 含义                                                         |
 | -------------------------------------- | ------------------------------------------------------------ |
 | `completed` / `failed` / `interrupted` | Thread 停下时的终态                                          |
-| `needsInput`                           | Thread 尚非终态且有待回答的问题；通知给出问题请求 ID 与 Turn |
+| `needsInput`                           | Thread 尚非终态且有未跳过的待答题，通知给出问题请求 ID 与 Turn |
 | `timedOut`                             | 到期时 Thread 仍未停下；也覆盖 Harness 停止但没有报告的情况  |
 | `unreadable`                           | 连续 60 秒（远端 Peer 为 90 秒）读取失败，状态未知           |
 | `notFound`                             | Thread 已不存在                                              |
 
 默认观察 29 分钟，`--timeout-ms` 可调整；到期报告 `timedOut`，需要继续等待时再注册一次。
 
-注册和轮询都优先判断终态：已是终态时返回 `alreadyTerminal` 或报告终态结果；只有非终态且有待答题时，才返回 `alreadyNeedsInput` 或报告 `needsInput`。`alreadyNeedsInput` 响应带上 `pendingQuestions`；两种即时返回都不注册、不通知。回答问题后可再次注册，等待下一个问题或终态。
+注册和轮询都优先判断终态。已是终态时返回 `alreadyTerminal` 或报告终态结果。非终态 Thread 若有任何未跳过的待答题，注册时返回 `alreadyNeedsInput` 和 `pendingQuestions`，观察时报告 `needsInput`。这两种即时返回都不新建 watch。返回 `alreadyNeedsInput` 时，Host 只移除同一对 Thread 中会重复报告当前待答题的 watch，已跳过全部当前待答题的 watch 继续观察。
+
+单路 `thread watch` 可重复传入 `--skip-question <interactionId>`。当前待答题都在列表中时，可在用户回答前注册，等待终态、列表外的问题或到期。注册成功时，若实际生效的跳过列表非空，响应会带上 `skipQuestions`，新建和复用的 watch 都适用。跳过列表随 watch 保存在本机，重启恢复或改绑接收方时继续使用。配对 Peer 的题目由本机按同一规则判断。`thread watch-all` 结算为待答时，也可以对该成员重新注册单路 watch。
 
 问题请求本身来自结构化原生请求，读取与回答方式见[委派问题交互](delegation-questions.md)；题目不改变 Thread 的实际执行状态。异步题可以在 Thread 空闲时仍待答；此时终态优先，调用方应在收到终态通知或 `alreadyTerminal` 后 read，查看并处理仍未答的题目。
 
@@ -119,7 +123,7 @@ Host 在当前进程内最多保留 512 条订阅与轮次通知的对应记录�
 - 收件 Thread 空闲、信箱里没有等它的内容、也没有待投递的 watch 通知、也不在 `--interrupt` 停止再发的过程中时，直接发送，与普通 `thread send` 相同，返回 `delivery: "started"`。
 - 否则消息进入信箱，返回 `delivery: "mailbox"` 和收件 Thread 当时的状态。信箱里已有内容时新消息排在后面，即使收件 Thread 此刻空闲，保证先后顺序。
 - 收件 Thread 空闲（外部 Thread 还要求 Desktop/Web 跟进队列为空）后，信箱里的消息按发出先后，连同同时到期的 watch 通知合成一轮送达，只启动一个 Turn。被 `--interrupt` 停止再发期间不投递。
-- 送达的文字以 `[codexhost mailbox] Messages sent to you while you were busy, oldest first:` 开头，每条前写明发件方和发出多久：发件方是 Thread 时为它的会话引用（标题读不到时用 ID），外部客户端为 `client <名称>`，无法识别时为 `an unidentified sender`。发件方取 Host 验证过的调用身份，其次是 CLI 的 `CODEXHOST_THREAD_ID` / `CODEX_THREAD_ID`，只用于显示，不参与授权。watch 通知部分保持原格式，接在最后；含信箱消息的一轮在 Web 中按普通用户消息显示，不折叠成通知卡片。
+- 送达的文字以 `[boft mailbox] Messages sent to you while you were busy, oldest first:` 开头，每条前写明发件方和发出多久：发件方是 Thread 时为它的会话引用（标题读不到时用 ID），外部客户端为 `client <名称>`，无法识别时为 `an unidentified sender`。发件方取 Host 验证过的调用身份，其次是 CLI 的 `CODEXHOST_THREAD_ID` / `CODEX_THREAD_ID`，只用于显示，不参与授权。watch 通知部分保持原格式，接在最后；含信箱消息的一轮在 Web 中按普通用户消息显示，不折叠成通知卡片。
 - `--watch true` 搭配信箱时，观察的是处理这条消息的那一轮，而不是收件 Thread 当时正在跑的那一轮。直接发送时返回 `watch: { state: "watching" }`；消息进入信箱时返回 `watch: { state: "afterDelivery" }`，观察请求随消息存盘。两种情况都在发送成功后立即登记，不先读取状态，所以那一轮即使在第一次观察前就已结束，也会按它的结果通知；若那时收件 Thread 已开始另一轮，则在那一轮停下时通知。通知目标在发送前按 `thread watch` 的规则检查，不合格时消息照常发送，`watch` 为 `notRegistered` 并给出原因。
 - 在发送失败的情况中，只有 `THREAD_BUSY` 会把消息留进信箱；其他发送失败（Thread 不存在、只读等）照常返回给发件方。
 - 投递规则与 watch 通知相同：最长等 6 小时（发送前若已超过 6 小时投递窗口，直接标记 `undeliverable` 而不继续发送），送达结果未知时不重发并标记 `undeliverable`，Host 重启后继续投递（可能重复一次）。等待中和无法送达的消息出现在 `thread watches` 中，带 `message` 和 `from`；此时 `threadId` 与 `notifyThreadId` 都是收件 Thread。
@@ -181,7 +185,7 @@ Host 在当前进程内最多保留 512 条订阅与轮次通知的对应记录�
 
 ## 固定名单集合监听
 
-`codexhost thread watch-all A B --notify LEAD --request-id review` 登记 1 至 64 个成员。受管会话并发派发多路子任务并希望全员完成后只汇总唤醒一次时，可在每次 `delegate start` 传 `--watch false` 关闭单路自动监听，随后执行一次 `thread watch-all <T1> <T2>...`。成员可以是本机 Thread 或配对 Peer 的会话链接，`--host` 可指定共同 Host。同 Host 同 ID 只计一票。重复的 `--turn <thread>=<turnId>` 可为不同成员绑定指定 Turn；未绑定时观察 Thread 当前状态。绑定 Turn 尚不可见时状态为 `pending`。默认期限 29 分钟，可用 `--timeout-ms` 调整。
+`boft thread watch-all A B --notify LEAD --request-id review` 登记 1 至 64 个成员。受管会话并发派发多路子任务并希望全员完成后只汇总唤醒一次时，可在每次 `delegate start` 传 `--watch false` 关闭单路自动监听，随后执行一次 `thread watch-all <T1> <T2>...`。成员可以是本机 Thread 或配对 Peer 的会话链接，`--host` 可指定共同 Host。同 Host 同 ID 只计一票。重复的 `--turn <thread>=<turnId>` 可为不同成员绑定指定 Turn；未绑定时观察 Thread 当前状态。绑定 Turn 尚不可见时状态为 `pending`。默认期限 29 分钟，可用 `--timeout-ms` 调整。
 
 Host 先检查接收者，再预读成员。接收者读取失败、名单无效、成员鉴权失败或其他预检错误都会拒绝登记。成员预读返回 `THREAD_NOT_FOUND` 或 `RUNTIME_UNREACHABLE` 时仍保存名单。预检与首次原子写入共用登记期限。保存后再读取成员，只有这次读取在期限内返回的状态才计入首次结算。
 

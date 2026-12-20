@@ -11,7 +11,7 @@
  * header only asks it to judge the actual work and carry on with its task.
  */
 export const THREAD_WATCH_NOTICE_HEADER =
-  "[codexhost thread watch] Read each Thread's result, then continue your task:";
+  "[boft thread watch] Read each Thread's result, then continue your task:";
 
 export const THREAD_WATCH_NOTICE_OUTCOMES = [
   "completed",

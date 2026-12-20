@@ -59,6 +59,7 @@ import {
   RESUME_INTERRUPTED_TASK_TRIGGER,
   externalTurnInputText,
   isInputlessInterruptedTaskResume,
+  resolveExternalTurnInput,
 } from "./external-turn-input.js";
 import { materializeExternalImages } from "./external-inline-attachments.js";
 import {
@@ -12691,7 +12692,7 @@ export class AppServerHost {
     let text: string;
     try {
       params.input = await materializeExternalImages(
-        requestInput(params),
+        resolveExternalTurnInput(params),
         this.#options.environment ?? process.env,
       );
       text = requestText(params);
@@ -13215,7 +13216,7 @@ export class AppServerHost {
       return {
         ...params,
         input: await materializeExternalImages(
-          requestInput(params),
+          resolveExternalTurnInput(params),
           this.#options.environment ?? process.env,
         ),
       };
