@@ -50,7 +50,6 @@ import {
   type HostQuestionInteraction,
   type HostReasoningItem,
   type HostSubagentStatus,
-  type HostTextInput,
   type HostToolOutput,
   type InteractionRespondAccepted,
   type InteractionRespondCommand,

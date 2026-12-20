@@ -103,7 +103,7 @@ it(
 
     // 3. index.html references hashed /assets/* tags with matching integrity attributes.
     const indexHtml = readFileSync(join(distRoot, "index.html"), "utf8");
-    assert.match(indexHtml, /<title>CodexHost<\/title>/u);
+    assert.match(indexHtml, /<title>BOFT CLI<\/title>/u);
     const taggedAssets = [
       ...indexHtml.matchAll(
         /<(?:script|link)\b[^>]*\b(?:src|href)=["'](?:\.\/)?(assets\/[^"']+\.(?:m?js|css))["'][^>]*>/gu,
