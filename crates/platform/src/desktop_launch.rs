@@ -2171,7 +2171,7 @@ mod tests {
         )
         .to_string();
         assert!(unrelated.wait().unwrap().success());
-        assert!(result.contains("outside codexhost"), "{result}");
+        assert!(result.contains("outside BOFT CLI"), "{result}");
         assert!(result.contains("was reused before cleanup"), "{result}");
         let status = waitpid(
             Pid::from_raw(launcher.id().try_into().unwrap()),
