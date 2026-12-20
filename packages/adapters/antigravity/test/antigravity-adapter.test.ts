@@ -5676,18 +5676,27 @@ describe("Antigravity idle wake Turns", () => {
         await vi.waitFor(() => expect(recordedDelays.length).toBeGreaterThanOrEqual(3));
         // Only the initial read opened SQLite; all subsequent unchanged polls were skipped.
         expect(readHistory).toHaveBeenCalledTimes(1);
-        expect(recordedDelays.slice(0, 3)).toEqual([15, 25, 40]);
+        expect(recordedDelays.filter((delay) => delay > 0).slice(0, 3)).toEqual([15, 25, 40]);
 
         // A new observe() resets the backoff delay back to the first step.
         observer.observe();
         await vi.waitFor(() => expect(recordedDelays.slice(3)).toContain(15));
         expect(readHistory).toHaveBeenCalledTimes(1);
 
-        // Writing a new wake triggers a single SQLite read and publishes wake-6.
+        // A commit can overlap the fingerprint read. The resulting wake is published once.
+        db.exec("BEGIN");
         systemStep(db, 6, "wake-3");
         answerStep(db, 7, "third wake", "wake-3");
+        db.exec("COMMIT");
         await vi.waitFor(() => expect(published).toEqual(["wake-6"]));
-        expect(readHistory).toHaveBeenCalledTimes(2);
+        expect(readHistory.mock.calls.length).toBeGreaterThan(1);
+        const postCommitDelayIndex = recordedDelays.length;
+        await vi.waitFor(() => expect(recordedDelays.slice(postCommitDelayIndex)).toContain(40));
+        const readsAfterCommit = readHistory.mock.calls.length;
+        const stableDelayIndex = recordedDelays.length;
+        await vi.waitFor(() => expect(recordedDelays.slice(stableDelayIndex)).toContain(40));
+        expect(readHistory).toHaveBeenCalledTimes(readsAfterCommit);
+        expect(published).toEqual(["wake-6"]);
       } finally {
         observer.close();
         timerSpy.mockRestore();

@@ -44,7 +44,7 @@ describe("update runtime contracts", () => {
         updateAvailable: true,
         installationAvailable: true,
         releaseNotes: null,
-        releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.3",
+        releaseNotesUrl: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.2.3",
         status: null,
         error: null,
         stagedVersion: "1.2.3",

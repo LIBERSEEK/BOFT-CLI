@@ -31,7 +31,7 @@ import {
   createDefaultRendererSettingsRegistry,
   rendererSettingsNavSectionLabel,
 } from "./pages.js";
-import { attachRendererSettingsRailPage, type RendererSettingsRailPage } from "./rail-page.js";
+import { attachRendererSettingsRailPage } from "./rail-page.js";
 import { RELEASE_ANNOUNCEMENT_DIALOG_ATTRIBUTE } from "./release-announcement-dialog.js";
 
 export const SETTINGS_SHELL_ATTRIBUTE = "data-codexhost-settings-shell";
@@ -149,6 +149,7 @@ export function mountRendererSettingsShell(
   brandMark.append(createRendererColoredBrandMark(ownerDocument, 32));
   const brandCopy = ownerDocument.createElement("span");
   brandCopy.className = "settings-brand__copy";
+  brandCopy.id = "codexhost-settings-page-title";
   const brandName = ownerDocument.createElement("span");
   brandName.className = "settings-brand__name";
   brandName.textContent = "BOFT CLI";
@@ -158,7 +159,6 @@ export function mountRendererSettingsShell(
   brandSeparator.textContent = "·";
   const brandTitle = ownerDocument.createElement("span");
   brandTitle.className = "settings-brand__title";
-  brandTitle.id = "codexhost-settings-page-title";
   brandTitle.textContent = messages.title;
   brandCopy.append(brandName, brandSeparator, brandTitle);
   brand.append(brandMark, brandCopy);
@@ -210,7 +210,6 @@ export function mountRendererSettingsShell(
   let suppressBackdropClick = false;
   let lifecycleGeneration = 0;
   let disposed = false;
-  let railPage: RendererSettingsRailPage | null = null;
 
   const resolvePage = (pageId: string): RendererSettingsPageDefinition | undefined =>
     resolvedRegistry.getPage(pageId) ?? dynamicPagesById.get(pageId)?.definition;
@@ -540,7 +539,7 @@ export function mountRendererSettingsShell(
         sawPointerDown = false;
         suppressBackdropClick = false;
         activatePage(pageId);
-        railPage = attachRendererSettingsRailPage({
+        attachRendererSettingsRailPage({
           ownerDocument,
           surface,
           onNavigateAway: () => hide(false),

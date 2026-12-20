@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { en, zh } from "../src/client/locales.ts";
 import {
   classifyDefaultSessionImportError,
   createWebSessionImportHostAdapter,
@@ -31,4 +32,21 @@ describe("session-import-host-adapter", () => {
     expect(adapter.showProjectRecoveryOnOpenFailure).toBe(false);
     expect(adapter.openSession).toBe(openSession);
   });
+});
+
+it("provides localized Desktop session import labels and concurrent-write guidance", () => {
+  expect(zh["import.desktopTitle"]).toBe("会话导入");
+  expect(en["import.desktopTitle"]).toBe("Session Import");
+  expect(zh["import.desktopRange"]).toContain("{start}-{end}");
+  expect(en["import.desktopRange"]).toContain("{start}-{end}");
+  expect(zh["import.availabilityNote"]).toContain("可选 Harness 来自当前 Host");
+  expect(zh["import.availabilityNote"]).toContain("先在原生客户端关闭该会话再导入");
+  expect(zh["import.availabilityNote"]).toContain("避免同时写入");
+  expect(en["import.availabilityNote"]).toContain(
+    "Available Harnesses come from the selected Host",
+  );
+  expect(en["import.availabilityNote"]).toContain(
+    "close the session in its native client before importing",
+  );
+  expect(en["import.availabilityNote"]).toContain("avoid concurrent writes");
 });

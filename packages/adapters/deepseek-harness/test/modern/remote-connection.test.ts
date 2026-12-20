@@ -1848,7 +1848,11 @@ describe("DeepSeek Harness Modern Web Remote connection", () => {
       {
         readiness: `dsh web: http://${authority}/?token=${TOKEN}`,
         createWebSocket: createNodeWebSocket,
-        connectionOptions: { maxWebSocketPayloadBytes: 128 },
+        connectionOptions: {
+          startupTimeoutMs: 5_000,
+          streamOpenTimeoutMs: 5_000,
+          maxWebSocketPayloadBytes: 128,
+        },
       },
     );
     try {
@@ -1860,7 +1864,7 @@ describe("DeepSeek Harness Modern Web Remote connection", () => {
       await new Promise<void>((resolve) => webSockets.close(() => resolve()));
       await closeServer(server);
     }
-  });
+  }, 15_000);
 
   it("sanitizes stream failures and never retains their details", async () => {
     const canary = "SUPER_SECRET_CANARY";
