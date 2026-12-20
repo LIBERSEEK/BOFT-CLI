@@ -59,10 +59,12 @@ describe("Renderer settings centered modal shell", () => {
       expect(dialog?.getAttribute("aria-modal")).toBe("true");
       const titleId = dialog?.getAttribute("aria-labelledby");
       expect(titleId).toBeTruthy();
-      expect(shadow.getElementById(titleId!)?.textContent).toBe("BOFT CLI·设置");
+      expect(shadow.getElementById(titleId!)?.textContent).toBe("CodexHost·设置");
 
-      // Opening the modal does not mutate Codex sidebar attributes.
+      // Opening the modal does not mutate Codex sidebar attributes or bind rail geometry CSS vars.
       expect(sidebar.hasAttribute("data-codexhost-settings-open")).toBe(false);
+      expect(shell.surface.style.getPropertyValue("--codexhost-settings-rail-right")).toBe("");
+      expect(shell.surface.style.getPropertyValue("--codexhost-settings-rail-top")).toBe("");
 
       // Clicking inside the dialog frame does not dismiss the modal.
       dialog!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));

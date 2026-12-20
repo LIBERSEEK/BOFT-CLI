@@ -38,6 +38,7 @@ import {
   type HostItemOutcome,
   type HostQuestionInteraction,
   type HostReasoningItem,
+  type HostTextInput,
   type HostThreadSnapshot,
   type HostToolExecutionItem,
   type HostToolOutput,

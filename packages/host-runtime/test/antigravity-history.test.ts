@@ -198,7 +198,6 @@ it.each([
       rmSync(home, { recursive: true, force: true });
     }
   },
-  60_000,
 );
 
 it("removes an obsolete Plan wake mapping on resume without rekeying neighboring Turns", async () => {

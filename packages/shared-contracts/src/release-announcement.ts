@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { githubReleaseNotesUrlSchema, updateSemanticVersionSchema } from "./updates.js";
+import { updateSemanticVersionSchema } from "./updates.js";
 
 export const RELEASE_ANNOUNCEMENT_GET_METHOD = "codexhost/announcement/get";
 export const RELEASE_ANNOUNCEMENT_ACKNOWLEDGE_METHOD = "codexhost/announcement/acknowledge";
@@ -24,7 +24,12 @@ export const releaseAnnouncementSchema = z
   .strictObject({
     version: updateSemanticVersionSchema,
     publishedAt: z.iso.datetime(),
-    url: githubReleaseNotesUrlSchema,
+    url: z
+      .string()
+      .max(300)
+      .regex(
+        /^https:\/\/github\.com\/BytePioneer-AI\/codex-host\/releases\/tag\/v[0-9A-Za-z.+-]+$/u,
+      ),
     zh: releaseAnnouncementContentSchema.nullable(),
     en: releaseAnnouncementContentSchema.nullable(),
   })
