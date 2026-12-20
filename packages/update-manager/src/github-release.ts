@@ -117,6 +117,7 @@ function releaseAsset(
   downloadUrlPrefixes: readonly string[],
 ): CodexhostReleaseAsset {
   const asset = record(value, "GitHub Release asset");
+  const browserDownloadUrl = asset.browser_download_url;
   if (
     typeof asset.name !== "string" ||
     asset.name.length === 0 ||
@@ -125,12 +126,12 @@ function releaseAsset(
     (asset.size as number) <= 0 ||
     (asset.size as number) > 2 * 1024 * 1024 * 1024 ||
     (asset.digest != null && typeof asset.digest !== "string") ||
-    typeof asset.browser_download_url !== "string" ||
-    !downloadUrlPrefixes.some((prefix) => asset.browser_download_url.startsWith(prefix))
+    typeof browserDownloadUrl !== "string" ||
+    !downloadUrlPrefixes.some((prefix) => browserDownloadUrl.startsWith(prefix))
   ) {
     throw new Error("GitHub Release asset is invalid");
   }
-  const url = new URL(asset.browser_download_url);
+  const url = new URL(browserDownloadUrl);
   if (url.username || url.password || url.search || url.hash) {
     throw new Error("GitHub Release asset URL is invalid");
   }
@@ -138,7 +139,7 @@ function releaseAsset(
     name: asset.name,
     size: asset.size as number,
     digest: typeof asset.digest === "string" ? asset.digest : null,
-    downloadUrl: asset.browser_download_url,
+    downloadUrl: browserDownloadUrl,
   };
 }
 
