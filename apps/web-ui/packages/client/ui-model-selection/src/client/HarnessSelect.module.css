@@ -145,6 +145,14 @@
   overscroll-behavior: contain;
 }
 
+.columnHighlight {
+  min-width: 0;
+}
+
+.slideIndicator {
+  border-radius: var(--dsw-radius-sm);
+}
+
 /* A bound Role shows its portrait and name; the plain Harness trigger stays icon-only. */
 .trigger.roleTrigger {
   width: auto;
@@ -214,6 +222,7 @@
 
 .row {
   position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
 }
@@ -241,10 +250,17 @@
   transition: background-color 120ms ease;
 }
 
-.rowButton:hover:not(:disabled),
 .rowButton:focus-visible:not(:disabled) {
+  outline: var(--dsw-focus-ring-width) solid
+    var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.menu:not(.menuTwoCol) [data-highlight-disabled] .rowButton:hover:not(:disabled),
+.menu:not(.menuTwoCol) [data-highlight-disabled] .rowButton:focus-visible:not(:disabled),
+.columnHighlight[data-highlight-disabled] .rowButton:hover:not(:disabled),
+.columnHighlight[data-highlight-disabled] .rowButton:focus-visible:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover);
-  outline: none;
 }
 
 .rowButton[data-current],
@@ -378,28 +394,22 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.moreRow {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-top: 2px;
-  padding-right: 4px;
-}
-
 .moreToggle {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  min-height: 32px;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  margin-top: 2px;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font:
-    500 13px/20px system-ui,
+    500 12px/1 system-ui,
     sans-serif;
   cursor: pointer;
   text-align: left;
@@ -413,29 +423,51 @@
   outline: none;
 }
 
-.moreToggle .rowIcon,
-.moreSettings {
-  color: var(--dsw-alias-label-secondary);
-}
-
-.moreSettings {
+.moreArrow {
+  width: 12px;
   flex: none;
-  width: 32px;
-  height: 32px;
+  text-align: center;
+  opacity: 0.75;
 }
 
-@media (pointer: coarse) {
-  .moreToggle {
-    min-height: 44px;
-  }
+.morePanel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 6px;
+  margin-top: 2px;
+}
 
-  .moreSettings {
-    width: 44px;
-    height: 44px;
-  }
+.manageLink {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 28px;
+  margin-top: 2px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-link, #6d9fff);
+  font:
+    500 11px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+  text-align: left;
+  touch-action: manipulation;
+}
+
+.manageLink:hover,
+.manageLink:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+  outline: none;
 }
 
 .hideUnusedCta {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -495,6 +527,12 @@
     max-height: none;
     padding-bottom: 6px;
     overflow-y: visible;
+  }
+}
+
+@media (pointer: coarse) {
+  .rowButton:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
   }
 }
 
