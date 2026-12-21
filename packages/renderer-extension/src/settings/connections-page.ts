@@ -1128,6 +1128,11 @@ export function createConnectionsSettingsPage(
           return;
         }
         const key = JSON.stringify([hostId, item.key]);
+        const previousStderr =
+          inspectorSwitchKey === key
+            ? inspector.querySelector<HTMLElement>(".settings-connection-stderr")
+            : null;
+        const savedStderrScrollTop = previousStderr ? previousStderr.scrollTop : null;
         const root = inspector.getRootNode?.() as Document | ShadowRoot | undefined;
         const restoreSwitchFocus =
           inspectorSwitchKey === key && root?.activeElement === inspectorSwitch?.input;
@@ -1212,6 +1217,10 @@ export function createConnectionsSettingsPage(
           inspectorSwitch?.element,
         );
         launchControls = { hostId, itemKey: item.key, controls };
+        if (savedStderrScrollTop !== null && savedStderrScrollTop > 0) {
+          const nextStderr = inspector.querySelector<HTMLElement>(".settings-connection-stderr");
+          if (nextStderr) nextStderr.scrollTop = savedStderrScrollTop;
+        }
         if (restoreSwitchFocus) inspectorSwitch?.input.focus();
         if (versionElement) inspector.append(versionElement);
         renderedInspector = { signature, versionElement };

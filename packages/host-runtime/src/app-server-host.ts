@@ -151,6 +151,8 @@ import {
   isArchivedOfficialThread,
   relatedThreadHostReadParamsSchema,
   relatedThreadHostReadResultSchema,
+  THREAD_TREE_DETACH_METHOD,
+  clientThreadTreeDetachParamsSchema,
   SESSIONS_RECYCLE_METHOD,
   groupMemberThreadKey,
   peerWatchNudgeParamsSchema,
@@ -170,6 +172,7 @@ import {
 } from "./delegation-mention-rewrite.js";
 import { RoleCatalogService } from "./role-catalog.js";
 import { RoleStore } from "./role-store.js";
+import { isPeerOrigin, isSyntheticOrigin } from "./external-client-origin.js";
 import { isRoleMethod } from "./roles-host.js";
 import { githubStarPrompt } from "./github-star-prompt.js";
 import {
@@ -1136,6 +1139,7 @@ export function officialEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEn
     "CODEXHOST_STOCK_CODEX_PATH",
     "CODEXHOST_LAUNCHER_PID",
     "CODEXHOST_LAUNCHER_EXECUTABLE",
+    "CODEXHOST_LAUNCHER_EXEC_DISCLAIMED",
     "CODEXHOST_RUNTIME_DESCRIPTOR_PATH",
     "CODEXHOST_UPDATE_SERVICE",
     "CODEXHOST_CONTROL_PORT",
@@ -3337,9 +3341,11 @@ export class AppServerHost {
   async #forgetDeletedThread(threadId: string): Promise<void> {
     this.#announcedOfficialThreadIds.delete(threadId);
     this.#groups.forgetThread(threadId);
-    for (const delegation of await this.#repository.listDelegations()) {
-      if (delegation.childHostThreadId === threadId || delegation.parentHostThreadId === threadId)
-        await this.#repository.removeDelegation(delegation.delegationId);
+    const id = hostThreadIdSchema.parse(threadId);
+    const own = await this.#repository.getDelegationByChild(id, { includeDetached: true });
+    if (own) await this.#repository.removeDelegation(own.delegationId);
+    for (const child of await this.#repository.listDelegations(id)) {
+      await this.#repository.removeDelegation(child.delegationId);
     }
     try {
       await Promise.all([
@@ -4356,6 +4362,13 @@ export class AppServerHost {
       this.#dispatchDesktopReply(request, async () => {
         await this.#waitForPlugins();
         await this.#writer.json(await this.#handleThreadTreeRead(request));
+      });
+      return;
+    }
+    if (request.method === THREAD_TREE_DETACH_METHOD) {
+      this.#dispatchDesktopReply(request, async () => {
+        await this.#waitForPlugins();
+        await this.#writer.json(await this.#handleThreadTreeDetach(request));
       });
       return;
     }
@@ -5557,6 +5570,7 @@ export class AppServerHost {
       );
       const delegation = await this.#repository.getDelegationByChild(
         hostThreadIdSchema.parse(params.threadId),
+        { includeDetached: true },
       );
       const status =
         turn?.status === "failed"
@@ -5632,7 +5646,7 @@ export class AppServerHost {
     if (!parsed.success) return false;
     const [thread, childDelegation, delegation] = await Promise.all([
       this.#repository.find(parsed.data),
-      this.#repository.getDelegationByChild(parsed.data),
+      this.#repository.getDelegationByChild(parsed.data, { includeDetached: true }),
       this.#repository.getDelegation(parsed.data),
     ]);
     return thread !== null || childDelegation !== null || delegation !== null;
@@ -6486,6 +6500,30 @@ export class AppServerHost {
       );
     }
     const result = isRecord(response.result) ? response.result : null;
+    // Ask the official runtime whether an account is present instead of
+    // reading auth.json: credentials may live in a keyring, the
+    // environment, or a provider that needs no OpenAI auth. Only a
+    // server that requires OpenAI auth and reports no account counts as
+    // not logged in; an unimplemented or failing account/read leaves
+    // the previous ready behaviour in place.
+    const accountResponse = await this.#requestOfficial("account/read", {
+      refreshToken: false,
+    }).catch(() => undefined);
+    const account =
+      isRecord(accountResponse) && isRecord(accountResponse.result) ? accountResponse.result : null;
+    if (account?.requiresOpenaiAuth === true && account.account === null) {
+      return {
+        harnessId: input.harnessId,
+        inspection: {
+          status: "unavailable",
+          error: {
+            code: "authenticationRequired",
+            message: "Official Codex is not logged in. Run `codex login`, then try again.",
+            retryable: false,
+          },
+        },
+      };
+    }
     const data = result && Array.isArray(result.data) ? result.data : [];
     const thinkingById = new Map<ReturnType<typeof harnessThinkingOptionIdSchema.parse>, string>();
     const models = data.flatMap((candidate) => {
@@ -6752,29 +6790,68 @@ export class AppServerHost {
               : undefined;
           })
         : undefined;
-    const digest = createHash("sha256")
-      .update(
-        JSON.stringify({
-          task: input.task,
-          ...(input.roleSlug ? { roleSlug: input.roleSlug } : {}),
-          cwd: input.cwd,
-          model: explicitModel ? [explicitModel.id, explicitModel.serviceTier ?? null] : null,
-          thinkingOptionId: input.thinkingOptionId ?? null,
-        }),
-      )
-      .digest("hex");
-    const existing = input.requestId
+    const digestFor = (model: HarnessModelRef | undefined) =>
+      createHash("sha256")
+        .update(
+          JSON.stringify({
+            task: input.task,
+            ...(input.roleSlug ? { roleSlug: input.roleSlug } : {}),
+            cwd: input.cwd,
+            model: model ? [model.id, model.serviceTier ?? null] : null,
+            thinkingOptionId: input.thinkingOptionId ?? null,
+          }),
+        )
+        .digest("hex");
+    const digest = digestFor(explicitModel);
+    // A ~fast/~ultrafast string only splits into model + tier while the
+    // catalog advertises that tier, and a legacy-encoded ID only stays
+    // literal while the catalog lists it. After logout the catalog is
+    // withheld and the same input parses the other way, so an explicit
+    // request-ID replay must also match the digest stored under the other
+    // reading. While the catalog is ready the current reading is
+    // authoritative: a literal "gpt~fast" entry must not let a priority
+    // replay return its child. Implicit dedup stays exact-digest only, so
+    // it never merges two different model configurations.
+    const replayDigests = new Set([digest]);
+    if (
+      input.requestId &&
+      requestedModel !== undefined &&
+      inspected?.inspection.status !== "ready"
+    ) {
+      const suffix =
+        typeof requestedModel === "string" ? /~(fast|ultrafast)$/u.exec(requestedModel) : null;
+      for (const candidate of [
+        typeof requestedModel === "string" ? { id: requestedModel } : requestedModel,
+        ...(suffix && typeof requestedModel === "string"
+          ? [
+              {
+                id: requestedModel.slice(0, suffix.index),
+                serviceTier: suffix[1] === "fast" ? "priority" : "ultrafast",
+              },
+            ]
+          : []),
+      ]) {
+        const parsed = harnessModelRefSchema.safeParse(candidate);
+        if (parsed.success) replayDigests.add(digestFor(parsed.data));
+      }
+    }
+    let existing = input.requestId
       ? await this.#repository.findDelegationByRequest(input.requestId)
-      : await this.#repository.findRecentDelegation({
-          parentHostThreadId: hostThreadIdSchema.parse(input.parentThreadId),
-          targetHarnessId: harnessIdSchema.parse("codex"),
-          taskDigest: digest,
-          since: new Date(Date.now() - 30_000),
-        });
+      : null;
+    if (!existing && !input.requestId) {
+      existing = await this.#repository.findRecentDelegation({
+        parentHostThreadId: hostThreadIdSchema.parse(input.parentThreadId),
+        targetHarnessId: harnessIdSchema.parse("codex"),
+        taskDigest: digest,
+        since: new Date(Date.now() - 30_000),
+      });
+    }
     if (
       existing &&
       input.requestId &&
-      (existing.targetHarnessId !== "codex" || existing.taskDigest !== digest)
+      (existing.targetHarnessId !== "codex" ||
+        existing.parentHostThreadId !== input.parentThreadId ||
+        !replayDigests.has(existing.taskDigest))
     ) {
       throw new DelegationControlError(
         "INVALID_ARGUMENT",
@@ -6798,6 +6875,7 @@ export class AppServerHost {
       }
       return {
         delegationId: existing.delegationId,
+        ...(existing.detached ? {} : { parentThreadId: existing.parentHostThreadId }),
         threadId: existing.childHostThreadId,
         turnId: turnId ?? "pending",
         harnessId: "codex",
@@ -6906,6 +6984,7 @@ export class AppServerHost {
       }
       return {
         delegationId,
+        parentThreadId: input.parentThreadId,
         threadId,
         turnId,
         harnessId: "codex",
@@ -7204,6 +7283,7 @@ export class AppServerHost {
     });
     const delegation = await this.#repository.getDelegationByChild(
       hostThreadIdSchema.parse(input.threadId),
+      { includeDetached: true },
     );
     if (delegation && delegation.status !== snapshot.status) {
       await this.#repository.setDelegationStatus(delegation.delegationId, snapshot.status);
@@ -9438,6 +9518,69 @@ export class AppServerHost {
       });
     } catch (error) {
       return rpcError(request, -32090, errorMessage(error));
+    }
+  }
+
+  async #delegationLineage(threadId: HostThreadId): Promise<"local" | "peer" | "unverified"> {
+    const visited = new Set<string>();
+    let current: HostThreadId | undefined = threadId;
+    for (let depth = 0; depth < 64 && current; depth += 1) {
+      if (visited.has(current)) return "unverified";
+      visited.add(current);
+      if (isPeerOrigin(current)) return "peer";
+      const delegation = await this.#repository.getDelegationByChild(current);
+      current = delegation?.parentHostThreadId;
+    }
+    return current === undefined ? "local" : "unverified";
+  }
+
+  async #handleThreadTreeDetach(request: JsonRpcRequest): Promise<JsonObject> {
+    const parsed = clientThreadTreeDetachParamsSchema.safeParse(request.params ?? {});
+    if (!parsed.success || isSyntheticOrigin(parsed.data.threadId)) {
+      return rpcError(request, -32602, "Invalid Thread detach parameters.");
+    }
+    const { threadId } = parsed.data;
+    try {
+      const record = await this.#repository.find(threadId);
+      if (record?.subagent) {
+        return rpcError(request, -32078, "Native subagent Threads cannot be detached.");
+      }
+      const delegation = await this.#repository.getDelegationByChild(threadId);
+      if (!delegation) {
+        return rpcEnvelope(request, {
+          result: { detached: false, previousParentThreadId: null },
+        });
+      }
+      const lineage = await this.#delegationLineage(delegation.parentHostThreadId);
+      if (lineage === "unverified") {
+        return rpcError(request, -32078, "Cannot verify delegation lineage.");
+      }
+      if (lineage === "peer") {
+        return rpcError(request, -32078, "Remote peer-originated Threads cannot be detached.");
+      }
+      if (isSyntheticOrigin(delegation.parentHostThreadId)) {
+        return rpcEnvelope(request, {
+          result: { detached: false, previousParentThreadId: null },
+        });
+      }
+      if (delegation.status === "creating") {
+        return rpcError(request, -32078, "Delegated Thread is still starting; retry once ready.");
+      }
+      if (!(await this.#repository.detachDelegation(delegation.delegationId))) {
+        return rpcEnvelope(request, {
+          result: { detached: false, previousParentThreadId: null },
+        });
+      }
+      this.clientEvents.changed(threadId, "codexhost/thread/tree/changed");
+      return rpcEnvelope(request, {
+        result: {
+          detached: true,
+          previousParentThreadId: delegation.parentHostThreadId,
+        },
+      });
+    } catch (error) {
+      this.#diagnose(error);
+      return rpcError(request, -32603, errorMessage(error));
     }
   }
 
