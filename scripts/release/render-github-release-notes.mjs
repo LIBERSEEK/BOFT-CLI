@@ -9,7 +9,6 @@ export const GITHUB_RELEASE_NAV_END_MARKER = "<!-- codexhost:github-release-nav:
 export const GITHUB_RELEASE_DOWNLOAD_START_MARKER =
   "<!-- codexhost:github-release-download:start -->";
 export const GITHUB_RELEASE_DOWNLOAD_END_MARKER = "<!-- codexhost:github-release-download:end -->";
-export const OFFICIAL_DOWNLOAD_PAGE_URL = "https://chost.dev/download";
 
 const semverPattern =
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
@@ -27,9 +26,8 @@ export function normalizeReleaseVersion(rawVersion) {
 
 export function renderDownloadSection(rawVersion) {
   const version = normalizeReleaseVersion(rawVersion);
-  const windowsInstaller = `codexhost-${version}-windows-x64.exe`;
-  const macosArmInstaller = `codexhost-${version}-macos-arm64.dmg`;
-  const officialUrl = `${OFFICIAL_DOWNLOAD_PAGE_URL}?src=gh_release&v=${encodeURIComponent(version)}`;
+  const windowsInstaller = `boft-cli-${version}-windows-x64.exe`;
+  const macosArmInstaller = `boft-cli-${version}-macos-arm64.dmg`;
 
   return [
     GITHUB_RELEASE_DOWNLOAD_START_MARKER,
@@ -40,7 +38,6 @@ export function renderDownloadSection(rawVersion) {
     "- **常用版本**（在下方 Assets 直接点击下载）：",
     `  - Windows 64位：\`${windowsInstaller}\``,
     `  - macOS M芯片：\`${macosArmInstaller}\``,
-    `- **国内高速下载**：[前往官网下载 →](${officialUrl})`,
     GITHUB_RELEASE_DOWNLOAD_END_MARKER,
   ].join("\n");
 }
