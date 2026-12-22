@@ -1645,7 +1645,7 @@ describe("AppServerHost HarnessAdapter projection", () => {
         await fixture.ready;
         if (!api) throw new Error("Missing delegation API");
         if (otherProjectRoot) {
-          const codexHome = path.join(fixture.mappingStoreDirectory, ".codex");
+          const codexHome = path.join(fixture.mappingStoreDirectory, "codex-home");
           mkdirSync(codexHome, { recursive: true });
           writeFileSync(
             path.join(codexHome, ".codex-global-state.json"),

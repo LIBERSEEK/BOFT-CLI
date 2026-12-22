@@ -37,7 +37,7 @@ function ensureTestWebBuildRoot(): string {
   cpSync(join(webAppRoot, "public"), dist, { recursive: true });
   const indexHtml = readFileSync(join(webAppRoot, "index.html"), "utf8").replace(
     "<title>DSH Local Build</title>",
-    "<title>CodexHost</title>",
+    "<title>BOFT CLI</title>",
   );
   writeFileSync(join(dist, "index.html"), indexHtml);
   writeFileSync(join(dist, "asset-integrity.json"), "{}\n");
