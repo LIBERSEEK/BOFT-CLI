@@ -28,6 +28,7 @@ import { ReferenceIconRegular } from "./ReferenceIcon.tsx";
 import { parseFencedCodeBlocks, trimCodeAdjacentNewlines } from "./fenced-code.ts";
 import { planUserTextRanges } from "./user-text-ranges.ts";
 import { MarkdownAnchor } from "./markdown/MarkdownAnchor.tsx";
+import type { MarkdownLinkResolver } from "./markdown/MarkdownDelegate.tsx";
 import css from "./user-text.module.css";
 import markdownCss from "./markdown/MarkdownText.module.css";
 
@@ -50,7 +51,7 @@ export interface UserTextReferences {
  * @param references - optional file and skill preview actions; session and command tokens stay labels.
  * @param webLinks - enable HTTP(S) anchors in message bubbles; queue previews stay noninteractive.
  * @param unresolvedLabels - delegation labels from a footer removed before this projection.
- * @param applicationLinks - consumer-owned bare application URL pattern; targets still require resolution.
+ * @param resolveLink - consumer-owned application link resolver, including bare URL boundaries.
  * @returns inline nodes covering the whole text.
  */
 function projectInlineUserText(
@@ -62,16 +63,10 @@ function projectInlineUserText(
   webLinks: boolean,
   unresolvedLabels: readonly string[] = [],
   keyPrefix = "",
-  applicationLinks?: RegExp,
+  resolveLink?: MarkdownLinkResolver,
 ): ReactNode {
   const sourceText = restoreDelegationMentionCarriers(text);
-  const ranges = planUserTextRanges(
-    sourceText,
-    sessionLabels,
-    slashNames,
-    webLinks,
-    applicationLinks,
-  );
+  const ranges = planUserTextRanges(sourceText, sessionLabels, slashNames, webLinks, resolveLink);
   const targets =
     sourceText === text
       ? unresolvedLabels.map((label) => ({ label }))
@@ -206,7 +201,9 @@ function projectInlineUserText(
  * @param slashKind - the chip kind those tokens render as.
  * @param references - optional file and skill preview actions; session and command tokens stay labels.
  * @param webLinks - enable HTTP(S) anchors in message bubbles; queue previews stay noninteractive.
- * @param fencedCode - render closed triple-backtick blocks as compact recessed code cards; keep false for single-line previews.
+ * @param unresolvedLabelsOrFencedCode - unresolved delegation labels, fenced-code toggle, or application link resolver.
+ * @param fencedCodeOrResolveLink - render closed triple-backtick blocks as compact recessed code cards (keep false for single-line previews), or application link resolver.
+ * @param resolveLink - consumer-owned application link resolver, including bare URL boundaries.
  * @returns rendered nodes covering the whole text.
  */
 export function projectUserText(
@@ -216,9 +213,9 @@ export function projectUserText(
   slashKind: "skill" | "command" = "skill",
   references?: UserTextReferences,
   webLinks = false,
-  unresolvedLabelsOrFencedCode: readonly string[] | boolean | RegExp = [],
-  fencedCodeOrApplicationLinks: boolean | RegExp = false,
-  applicationLinks?: RegExp,
+  unresolvedLabelsOrFencedCode: readonly string[] | boolean | MarkdownLinkResolver = [],
+  fencedCodeOrResolveLink: boolean | MarkdownLinkResolver = false,
+  resolveLink?: MarkdownLinkResolver,
 ): ReactNode {
   const unresolvedLabels = Array.isArray(unresolvedLabelsOrFencedCode)
     ? unresolvedLabelsOrFencedCode
@@ -226,15 +223,15 @@ export function projectUserText(
   const renderFencedCode =
     typeof unresolvedLabelsOrFencedCode === "boolean"
       ? unresolvedLabelsOrFencedCode
-      : typeof fencedCodeOrApplicationLinks === "boolean"
-        ? fencedCodeOrApplicationLinks
+      : typeof fencedCodeOrResolveLink === "boolean"
+        ? fencedCodeOrResolveLink
         : false;
-  const resolvedApplicationLinks =
-    unresolvedLabelsOrFencedCode instanceof RegExp
+  const resolvedLink =
+    typeof unresolvedLabelsOrFencedCode === "function"
       ? unresolvedLabelsOrFencedCode
-      : fencedCodeOrApplicationLinks instanceof RegExp
-        ? fencedCodeOrApplicationLinks
-        : applicationLinks;
+      : typeof fencedCodeOrResolveLink === "function"
+        ? fencedCodeOrResolveLink
+        : resolveLink;
   if (!renderFencedCode) {
     return projectInlineUserText(
       text,
@@ -245,7 +242,7 @@ export function projectUserText(
       webLinks,
       unresolvedLabels,
       "",
-      resolvedApplicationLinks,
+      resolvedLink,
     );
   }
   const segments = parseFencedCodeBlocks(text);
@@ -259,7 +256,7 @@ export function projectUserText(
       webLinks,
       unresolvedLabels,
       "",
-      resolvedApplicationLinks,
+      resolvedLink,
     );
   }
   const nodes: ReactNode[] = [];
@@ -296,7 +293,7 @@ export function projectUserText(
           webLinks,
           unresolvedLabels,
           `p${segment.start}:`,
-          resolvedApplicationLinks,
+          resolvedLink,
         )}
       </div>,
     );
