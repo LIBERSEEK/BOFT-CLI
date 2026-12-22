@@ -35,6 +35,7 @@ import {
 } from "../../thread-reference.ts";
 import { registerReferenceActivation } from "./reference-activation.ts";
 import { registerCapsLockComposition } from "./ime-caps-lock.ts";
+import { registerLineBreakCompositionCaret } from "./ime-linebreak-caret.ts";
 import { registerMultilineComposition } from "./ime-multiline.ts";
 import { ReferenceChipNode, $createReferenceChipNode } from "./chip-node.tsx";
 import {
@@ -142,6 +143,7 @@ export class DraftEditorRuntime {
     const unregister = mergeRegister(
       registerPlainText(this.editor),
       registerMultilineComposition(this.editor),
+      registerLineBreakCompositionCaret(this.editor),
       registerCapsLockComposition(this.editor),
       // Lexical only applies `event.getTargetRanges()` when its selection is collapsed, so an
       // IME/autocorrect `insertReplacementText` arriving while selection is non-collapsed would

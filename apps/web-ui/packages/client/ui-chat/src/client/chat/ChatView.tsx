@@ -54,11 +54,16 @@ import {
   WEB_THREAD_PROGRESS_PROJECTION,
 } from "@codexhost/shared-contracts/constants";
 import type { NativeThreadProgress, ThreadHandoffMetadata } from "@codexhost/shared-contracts";
-import { fileMediaUrl, resolveWorkspacePath } from "@deepseek-ai/dsh-util-workspace-path";
+import {
+  fileMediaUrl,
+  resolveWorkspacePath,
+  workspaceFileMediaUrl,
+} from "@deepseek-ai/dsh-util-workspace-path";
 import { useSentMessageEditing } from "./SentMessageEditor.tsx";
 import { MessageRewindErrorBanner, useMessageRewind } from "./MessageRewindControl.tsx";
 import { SelectionActions } from "./SelectionActions.tsx";
 import { InlineFileHoverPreview } from "./InlineFileHoverPreview.tsx";
+import { useAssistantReplyHoverReveal } from "./assistant-reply-hover.ts";
 import { ChatMarkdown } from "./ChatMarkdown.tsx";
 import { HandoffDivider } from "./HandoffDivider.tsx";
 import { HandoffHistory } from "./HandoffHistory.tsx";
@@ -324,6 +329,21 @@ export function ChatView({
       },
     }),
     [cwd, isRemote, remoteFilePreview, sessionId, t],
+  );
+  const fileVideos = useMemo(
+    () => ({
+      resolve: (path: string) => {
+        if (
+          isRemote ||
+          sessionId.startsWith("web-remote:") ||
+          sessionId.startsWith("remote-control:")
+        ) {
+          return undefined;
+        }
+        return workspaceFileMediaUrl(document.baseURI, sessionId, resolveWorkspacePath(cwd, path));
+      },
+    }),
+    [cwd, isRemote, sessionId],
   );
   const attachSelection = useCallback(
     (annotation: DraftResponseAnnotationInput) => {
@@ -737,6 +757,8 @@ export function ChatView({
   const virtualItems = scroll.virtualizer.getVirtualItems();
   const totalSize = scroll.virtualizer.getTotalSize();
 
+  useAssistantReplyHoverReveal(scroll.columnRef, sessionId);
+
   const renderVirtualRowContent = (row: ChatVirtualRow): ReactNode => {
     switch (row.kind) {
       case "handoff":
@@ -975,6 +997,7 @@ export function ChatView({
                 resolveLink={resolveLink}
                 openFile={requestOpenFile}
                 fileImages={fileImages}
+                fileVideos={fileVideos}
                 registerWideTable={scroll.registerWideTable}
                 t={t}
               >
