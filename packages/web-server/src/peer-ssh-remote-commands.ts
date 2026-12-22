@@ -362,12 +362,14 @@ export function buildRemoteInstallCommand(version?: string): string {
 }
 
 /**
- * Upgrade `@codexhost/cli` globally on an SSH-managed remote host and restart its
- * background Web + Host services via the newly installed binary (`codexhost web --background`).
+ * Upgrade `@liberseek/boft-cli` globally on an SSH-managed remote host and restart its
+ * background Web + Host services via the newly installed binary (`boft web --background`).
  */
 export function buildRemoteUpgradeCommand(version?: string, remoteDataDir?: string): string {
   const pkgSpec =
-    version && version !== "latest" ? `@codexhost/cli@${version}` : "@codexhost/cli@latest";
+    version && version !== "latest"
+      ? `@liberseek/boft-cli@${version}`
+      : "@liberseek/boft-cli@latest";
   const script = [
     REMOTE_NODE_HELPERS,
     "if ! _ch_select_node 1; then",
@@ -382,12 +384,12 @@ export function buildRemoteUpgradeCommand(version?: string, remoteDataDir?: stri
     'PATH="$_ch_ndir:$PATH" "$_ch_npm" install -g --include=optional "$1" || exit $?',
     '_ch_bin=""',
     '_ch_prefix=$(PATH="$_ch_ndir:$PATH" "$_ch_npm" prefix -g 2>/dev/null || true)',
-    'if [ -n "$_ch_prefix" ] && [ -x "$_ch_prefix/bin/codexhost" ]; then',
-    '  _ch_bin="$_ch_prefix/bin/codexhost"',
-    'elif [ -x "$_ch_ndir/codexhost" ]; then',
-    '  _ch_bin="$_ch_ndir/codexhost"',
+    'if [ -n "$_ch_prefix" ] && [ -x "$_ch_prefix/bin/boft" ]; then',
+    '  _ch_bin="$_ch_prefix/bin/boft"',
+    'elif [ -x "$_ch_ndir/boft" ]; then',
+    '  _ch_bin="$_ch_ndir/boft"',
     "else",
-    "  _ch_bin=$(command -v codexhost 2>/dev/null || true)",
+    "  _ch_bin=$(command -v boft 2>/dev/null || true)",
     "fi",
     'if [ -z "$_ch_bin" ]; then',
     "  exit 1",

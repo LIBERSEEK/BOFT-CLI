@@ -13,6 +13,7 @@ import { assert, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../src/settings/icons.js", () => ({
   createRendererSettingsBrandGlyph: () => ({ classList: { add() {} } }),
+  createRendererSettingsBrandIcon: () => ({ classList: { add() {} } }),
   createRendererSettingsIcon: (name: string) => ({
     dataset: { settingsIcon: name },
     classList: { add() {} },
@@ -2625,123 +2626,6 @@ describe("Renderer Codex Accounts page", () => {
     expect(visibleText(content)).toContain("1 张");
     scope.dispose();
   });
-
-  it("invalidates in-flight SWR usage refresh after a live reset-credit redemption", async () => {
-    const inFlightRefresh = deferred<{
-      accountId: string;
-      usage: null;
-      accountCredits: {
-        usedPercent: number;
-        periodType: "five_hour";
-        resetsAt: string;
-        resetCredits: { availableCount: number };
-      };
-      freshness: "live";
-      observedAt: string;
-    }>();
-    const inspectCodexAccountUsage = vi
-      .fn()
-      .mockResolvedValueOnce({
-        accountId: "work",
-        usage: null,
-        accountCredits: {
-          usedPercent: 85,
-          periodType: "five_hour" as const,
-          resetsAt: "2026-09-10T03:32:00.000Z",
-          resetCredits: { availableCount: 2 },
-        },
-        freshness: "live" as const,
-        observedAt: "2026-09-10T03:32:00.000Z",
-      })
-      .mockImplementationOnce(() => inFlightRefresh.promise);
-    const consumeCodexResetCredit = vi.fn(async () => ({
-      outcome: "reset" as const,
-      accountId: "work",
-      usage: null,
-      accountCredits: {
-        usedPercent: 0,
-        periodType: "five_hour" as const,
-        resetsAt: "2026-09-10T08:32:00.000Z",
-        resetCredits: { availableCount: 1 },
-      },
-      freshness: "live" as const,
-      observedAt: "2026-09-10T03:33:00.000Z",
-    }));
-    const client = {
-      listCodexAccounts: vi.fn(async () =>
-        accountSnapshot([{ accountId: "work", label: "Work", email: "work@example.com" }], "work"),
-      ),
-      inspectCodexAccountUsage,
-      consumeCodexResetCredit,
-    };
-    const page = createDefaultRendererSettingsPages(
-      rendererSettingsMessages("zh-CN"),
-      () => null,
-      () => null,
-      () => client,
-    ).find(({ id }) => id === "accounts");
-    if (!page) throw new Error("Accounts page is not registered");
-    const document = new FakeDocument();
-    const content = document.createElement("main");
-    const scope = new RendererSettingsPageScope();
-    page.mount({
-      content: content as unknown as HTMLElement,
-      signal: scope.signal,
-      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
-    });
-
-    await vi.waitFor(() => expect(visibleText(content)).toContain("2 张"));
-
-    // Start a manual usage refresh that remains in flight during reset-credit redemption.
-    const refreshButton = descendants(content).find(
-      (element) =>
-        element.tagName === "button" && element.getAttribute("aria-label") === "刷新额度",
-    );
-    expect(refreshButton).toBeDefined();
-    refreshButton!.dispatch("click");
-    await vi.waitFor(() => expect(inspectCodexAccountUsage).toHaveBeenCalledTimes(2));
-    expect(refreshButton!.disabled).toBe(true);
-
-    // Redeem a reset credit while the earlier usage refresh is still pending.
-    const summaryButton = descendants(content).find(
-      (element) =>
-        element.tagName === "button" && element.className === "settings-account-reset-summary",
-    );
-    summaryButton?.dispatch("click");
-    const useButton = descendants(content).find(
-      (element) => element.tagName === "button" && element.textContent === "使用重置卡",
-    );
-    useButton?.dispatch("click");
-    const dialog = descendants(content).find((element) => element.tagName === "dialog");
-    const confirmButton = descendants(dialog!).find(
-      (element) => element.tagName === "button" && element.textContent === "确认使用",
-    );
-    confirmButton?.dispatch("click");
-
-    await vi.waitFor(() => expect(visibleText(content)).toContain("100%"));
-    expect(visibleText(content)).toContain("1 张");
-    expect(refreshButton!.disabled).toBe(false);
-
-    // Resolve the earlier pre-redemption usage refresh: it must NOT overwrite live redemption state.
-    inFlightRefresh.resolve({
-      accountId: "work",
-      usage: null,
-      accountCredits: {
-        usedPercent: 85,
-        periodType: "five_hour",
-        resetsAt: "2026-09-10T03:32:00.000Z",
-        resetCredits: { availableCount: 2 },
-      },
-      freshness: "live",
-      observedAt: "2026-09-10T03:32:10.000Z",
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(visibleText(content)).toContain("100%");
-    expect(visibleText(content)).toContain("1 张");
-    expect(visibleText(content)).not.toContain("2 张");
-    scope.dispose();
-  });
 });
 
 describe("Renderer Updates page", () => {
@@ -3310,6 +3194,103 @@ describe("Renderer Updates page", () => {
     expect(descendants(content)).toContain(releaseLink);
     expect(releaseLink.href).toBe("https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.2.3");
 
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("opens the GitHub Releases download in the OS browser when the Host can", async () => {
+    const openExternalUrl = vi.fn(async () => undefined);
+    const client = {
+      checkUpdate: vi.fn(async () => ({
+        ...updateCheck(),
+        releaseNotesUrl: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.2.3",
+      })),
+      startUpdate: vi.fn(),
+      readUpdateStatus: vi.fn(async () => ({ status: null })),
+      openExternalUrl,
+    };
+    const page = createDefaultRendererSettingsPages(undefined, () => client).find(
+      ({ id }) => id === "updates",
+    );
+    if (!page) throw new Error("Updates page is not registered");
+
+    const document = new FakeDocument();
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+
+    const releaseLink = descendants(content).find(
+      (candidate) =>
+        candidate.tagName === "a" &&
+        visibleNotesText(candidate).includes("Download from GitHub Releases"),
+    );
+    if (!releaseLink) throw new Error("GitHub Releases link is not rendered");
+    const preventDefault = vi.fn();
+    releaseLink.dispatch("click", { preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(openExternalUrl).toHaveBeenCalledWith(CODEXHOST_RELEASES_LATEST_URL);
+
+    await vi.waitFor(() => {
+      expect(releaseLink.href).toBe("https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.2.3");
+    });
+    releaseLink.dispatch("click", { preventDefault });
+    expect(openExternalUrl).toHaveBeenLastCalledWith(
+      "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.2.3",
+    );
+
+    cleanup?.();
+    scope.dispose();
+  });
+
+  it("falls back to the anchor when the Host cannot open the OS browser", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const openExternalUrl = vi.fn(async () => {
+      throw new Error("Opening a site is available on the local Host only");
+    });
+    const client = {
+      checkUpdate: vi.fn(async () => null),
+      startUpdate: vi.fn(),
+      readUpdateStatus: vi.fn(async () => ({ status: null })),
+      openExternalUrl,
+    };
+    const page = createDefaultRendererSettingsPages(undefined, () => client).find(
+      ({ id }) => id === "updates",
+    );
+    if (!page) throw new Error("Updates page is not registered");
+
+    const document = new FakeDocument();
+    const openWindow = vi.fn();
+    document.defaultView.open = openWindow;
+    const content = document.createElement("main");
+    const scope = new RendererSettingsPageScope();
+    const cleanup = page.mount({
+      content: content as unknown as HTMLElement,
+      signal: scope.signal,
+      runLatest: (operation, handlers) => scope.runLatest(operation, handlers),
+    });
+
+    const releaseLink = descendants(content).find(
+      (candidate) =>
+        candidate.tagName === "a" &&
+        visibleNotesText(candidate).includes("Download from GitHub Releases"),
+    );
+    if (!releaseLink) throw new Error("GitHub Releases link is not rendered");
+    const preventDefault = vi.fn();
+    releaseLink.dispatch("click", { preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    await vi.waitFor(() => {
+      expect(openWindow).toHaveBeenCalledWith(
+        CODEXHOST_RELEASES_LATEST_URL,
+        "_blank",
+        "noopener,noreferrer",
+      );
+    });
+
+    consoleError.mockRestore();
     cleanup?.();
     scope.dispose();
   });

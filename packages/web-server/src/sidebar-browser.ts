@@ -243,7 +243,7 @@ async function launch(
     }
   }
   throw new Error(
-    `No usable browser on the CodexHost machine: install Chrome, Chromium or Edge, or set CODEXHOST_BROWSER_EXECUTABLE. (${
+    `No usable browser on the BOFT CLI machine: install Chrome, Chromium or Edge, or set CODEXHOST_BROWSER_EXECUTABLE. (${
       failure instanceof Error ? (failure.message.split("\n")[0] ?? "") : String(failure)
     })`,
   );

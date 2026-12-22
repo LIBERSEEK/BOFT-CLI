@@ -54,8 +54,8 @@ export const REMOTE_FAILURE_CHINESE: Readonly<Record<string, string>> = Object.f
     "远程服务无法停止，请检查远程服务后重试",
   "Remote connection configuration could not be removed. Check file permissions":
     "无法移除远程连接配置，请检查文件权限",
-  "The remote codexhost platform package is missing or incomplete. Reinstall @codexhost/cli on the remote computer, then retry":
-    "远程电脑缺少或不完整的 codexhost 平台组件。请在远程电脑上重新安装 @codexhost/cli 后重试",
+  "The remote codexhost platform package is missing or incomplete. Reinstall @liberseek/boft-cli on the remote computer, then retry":
+    "远程电脑缺少或不完整的 BOFT 平台组件。请在远程电脑上重新安装 @liberseek/boft-cli 后重试",
   "Another remote installation is in progress. Wait and check again":
     "另一项远程安装正在进行，请稍后重新检测",
   "Remote service was installed but could not start. Check the remote service and retry connecting":

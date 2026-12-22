@@ -79,10 +79,12 @@ env_key = "FIXTURE_PROVIDER_KEY"
         method: "codexhost/account/usage/inspect",
         params: { accountId: "00000000-0000-4000-8000-000000000001" },
       });
-      await expect(
-        fixture.collector.waitFor((message) => requestId(message, 904)),
-      ).resolves.toMatchObject({
-        result: { accountCredits: { usedPercent: 0, remaining: 12.5, unit: "USD" } },
+      const usage = await fixture.collector.waitFor((message) => requestId(message, 904));
+      // A balance has no quota to measure against, so it must not claim "0% used".
+      expect((usage.result as JsonObject).accountCredits).toEqual({
+        remaining: 12.5,
+        unit: "USD",
+        periodType: "unknown",
       });
       expect(fetch).toHaveBeenCalledWith(
         "https://provider.example/v1/usage",

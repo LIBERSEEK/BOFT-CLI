@@ -15,12 +15,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import {
-  deleteSession as deleteClaudeSession,
-  forkSession as forkClaudeNativeSession,
-  getSessionInfo as getClaudeSessionInfo,
-  getSubagentMessages,
-} from "@anthropic-ai/claude-agent-sdk";
+import { loadClaudeSdk } from "./claude-sdk.js";
 import {
   HarnessOutputChannel,
   parseHostUsage,
@@ -3756,9 +3751,12 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           closeTimeoutMs: this.#closeBudgetMs,
           abortTimeoutMs: this.#cancelTimeoutMs,
         }),
-      deleteSession: ({ cwd, sessionId }) => deleteClaudeSession(sessionId, { dir: cwd }),
+      deleteSession: async ({ cwd, sessionId }) =>
+        (await loadClaudeSdk()).deleteSession(sessionId, { dir: cwd }),
       forkSession: async ({ checkpointId, cwd, sourceSessionId }) => {
-        const forked = await forkClaudeNativeSession(sourceSessionId, {
+        const forked = await (
+          await loadClaudeSdk()
+        ).forkSession(sourceSessionId, {
           dir: cwd,
           upToMessageId: checkpointId,
         });
@@ -3772,7 +3770,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         return forked;
       },
       getSessionInfo: async ({ sessionId }) => {
-        const info = await getClaudeSessionInfo(sessionId);
+        const info = await (await loadClaudeSdk()).getSessionInfo(sessionId);
         if (!info) return undefined;
         return info.cwd ? { cwd: info.cwd } : {};
       },
@@ -3794,7 +3792,9 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           nativeSubagentId,
         });
         if (transcript) return transcript;
-        return getSubagentMessages(sessionId, nativeSubagentId, { dir: cwd });
+        return (await loadClaudeSdk()).getSubagentMessages(sessionId, nativeSubagentId, {
+          dir: cwd,
+        });
       },
     };
   }

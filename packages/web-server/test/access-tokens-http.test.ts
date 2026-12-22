@@ -118,7 +118,7 @@ it("signs in with links, cookies, and bearer tokens, keeping the access token ou
   assert.match(anonymous.body, /#token=/u);
   assert.match(
     anonymous.body,
-    /<link rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon\.png">/u,
+    /<link rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon\.png(?:\?[^">]*)?">/u,
   );
   assert.match(anonymous.body, /<link rel="manifest" href="\/manifest\.webmanifest">/u);
   assert.equal(anonymous.headers["set-cookie"], undefined);

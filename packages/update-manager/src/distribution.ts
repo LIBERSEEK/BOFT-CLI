@@ -95,7 +95,7 @@ export function parseDistributionMetadata(value: unknown): DistributionMetadata 
   ) {
     throw new Error("distribution metadata is invalid");
   }
-  if (String(metadata.target) === "macos-universal" && metadata.distribution !== "installer") {
+  if (metadata.target === "macos-universal" && metadata.distribution !== "installer") {
     throw new Error("distribution metadata is invalid");
   }
   return {
@@ -432,7 +432,7 @@ export async function resolveInstalledUpdateContext(
   const target = expectedTarget(platform, architecture);
   if (
     metadata.target !== target &&
-    !(String(metadata.target) === "macos-universal" && platform === "darwin")
+    !(metadata.target === "macos-universal" && platform === "darwin")
   ) {
     throw new Error(`installed target ${metadata.target} does not match ${target}`);
   }

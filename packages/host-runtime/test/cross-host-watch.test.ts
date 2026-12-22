@@ -376,10 +376,10 @@ describe("cross-host thread watch", () => {
         threadId: "remote-t2",
         label: "Remote Review",
         outcome: "needsInput",
-        note: expect.stringContaining(`codexhost thread read ${remoteLink2}`),
+        note: expect.stringContaining(`boft thread read ${remoteLink2}`),
       },
     ]);
-    expect(parsedNeedsInput?.[0]?.note).toContain(`codexhost thread answer ${remoteLink2}`);
+    expect(parsedNeedsInput?.[0]?.note).toContain(`boft thread answer ${remoteLink2}`);
     expect(parsedNeedsInput?.[0]?.note).toContain("do not ask the user the same Question");
     const clientEvents = (await eventLog.read("ci-bot", 0)).events;
     expect(clientEvents[0]).toMatchObject({
@@ -399,7 +399,7 @@ describe("cross-host thread watch", () => {
     expect(rearmed.code).toBe(0);
     expect(JSON.parse(rearmed.stdout)).toMatchObject({ state: "watching", hostId: remoteHostId });
     expect(parsedNeedsInput?.[0]?.note).toContain(
-      `codexhost thread watch '${remoteLink2}' --skip-question q-42`,
+      `boft thread watch '${remoteLink2}' --skip-question q-42`,
     );
     remoteState.set("remote-t2", snapshot("remote-t2", "completed", { title: "Remote Review" }));
     registry.nudgeRemoteWatch(remoteHostId, "remote-t2");

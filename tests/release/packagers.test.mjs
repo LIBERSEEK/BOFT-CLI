@@ -146,7 +146,9 @@ describe("platform packagers", () => {
     expect(workflow).toContain('--tag "$NPM_TAG"');
     expect(workflow).toContain("id-token: write");
     expect(workflow).toContain("--provenance");
-    expect(workflow).not.toContain("NPM_TOKEN");
+    expect(workflow).toContain("NPM_TOKEN: ${{ secrets.NPM_TOKEN }}");
+    expect(workflow).toContain('npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"');
+    expect(workflow).toContain("npm config delete //registry.npmjs.org/:_authToken || true");
     expect(workflow).not.toContain("NODE_AUTH_TOKEN");
 
     expect(workflow).not.toContain("smoke-npm:");
@@ -159,10 +161,14 @@ describe("platform packagers", () => {
     expect(publishRelease).toContain('"boft-cli-${VERSION}-windows-arm64.exe"');
     expect(publishRelease).toContain('"boft-cli-${VERSION}-macos-x64.dmg"');
     expect(publishRelease).toContain('"boft-cli-${VERSION}-macos-arm64.dmg"');
+    expect(publishRelease).toContain('"boft-cli-${VERSION}-macos-universal.dmg"');
+    expect(publishRelease).toContain('--title "BOFT CLI ${VERSION}"');
+    expect(workflow).toContain("Build universal macOS installer");
+    expect(workflow).toContain("verify-macos-universal.mjs");
     expect(publishRelease).toContain('"boft-cli-${VERSION}-linux-x64.tar.gz"');
     expect(publishRelease).toContain('"boft-cli-${VERSION}-linux-arm64.tar.gz"');
-    expect(publishRelease).toContain('"boft-cli-relay-v2-linux-amd64"');
-    expect(publishRelease).toContain('"boft-cli-relay-v2-linux-arm64"');
+    expect(publishRelease).toContain('"codexhost-relay-v2-linux-amd64"');
+    expect(publishRelease).toContain('"codexhost-relay-v2-linux-arm64"');
     expect(publishRelease).not.toContain('"codexhost-${VERSION}');
     expect(workflow).not.toContain("softprops/action-gh-release");
     expect(workflow).not.toContain("codexhost-*.sha256");

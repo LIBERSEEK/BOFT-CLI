@@ -284,7 +284,7 @@ enum AppxFailureAction {
 #[cfg(any(target_os = "windows", test))]
 impl WindowsLaunchAttemptState {
     fn new(windows_direct: bool, installation: &DesktopInstallation) -> Self {
-        let auto_windows_direct = !windows_direct && installation.prefers_windows_direct();
+        let auto_windows_direct = !windows_direct && installation.is_windows_store_owl();
         let spawn_windows_direct = windows_direct || auto_windows_direct;
         Self {
             spawn_windows_direct,

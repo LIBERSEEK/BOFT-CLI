@@ -11,6 +11,7 @@ import {
   cnbAssetDownloadUrl,
   githubAssetDownloadUrl,
   githubReleaseNotesUrl,
+  isR2MirrorEnabled,
   r2AssetDownloadUrl,
   validateRepoSlug,
   type CodexhostLatestRelease,
@@ -195,7 +196,7 @@ export function parseReleaseManifest(
       : options.cnbRepo;
   const cnbRepo =
     resolvedCnbRepo === null ? null : validateRepoSlug(resolvedCnbRepo, "CNB repository");
-  const r2Enabled = githubRepo === OFFICIAL_GITHUB_REPO && options.r2Mirror !== false;
+  const r2Enabled = isR2MirrorEnabled(githubRepo, options.r2Mirror);
   const tagName = value.tagName;
 
   const assets: CodexhostReleaseAsset[] = value.assets.map((entry) => {
@@ -423,7 +424,7 @@ export async function fetchReleaseAnnouncementFromManifests(
         ? OFFICIAL_CNB_REPO
         : null
       : options.cnbRepo;
-  const r2Enabled = githubRepo === OFFICIAL_GITHUB_REPO && options.r2Mirror !== false;
+  const r2Enabled = isR2MirrorEnabled(githubRepo, options.r2Mirror);
   const tag = `v${version}`;
   const timeout = AbortSignal.timeout(ANNOUNCEMENT_TIMEOUT_MS);
   const baseSignal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;

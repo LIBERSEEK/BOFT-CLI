@@ -29,11 +29,7 @@ import {
   type RendererSettingsPageMountContext,
   type RendererSettingsPageRegistry,
 } from "./core.js";
-import {
-  createRendererSettingsBrandGlyph,
-  createRendererSettingsIcon,
-  type RendererSettingsIconName,
-} from "./icons.js";
+import { createRendererSettingsIcon, type RendererSettingsIconName } from "./icons.js";
 import { createRendererColoredBrandMark } from "../renderer-brand-mark.js";
 import {
   DEFAULT_RENDERER_SETTINGS_MESSAGES,
@@ -185,6 +181,7 @@ export interface RendererUpdateClient extends MacOsSigningClient, GitHubStarClie
   ): Promise<WebConnectDevicesRequestResult>;
   /** Opens or brings forward the CodexHost desktop window; local Host only. */
   openDesktopShell?(): Promise<unknown>;
+  openExternalUrl?(url: string): Promise<void>;
 }
 
 function panelIconName(view: string): RendererSettingsIconName {
@@ -411,7 +408,7 @@ function aboutPage(
       brand.className = "settings-about-brand";
       const mark = document.createElement("span");
       mark.className = "settings-about-brand__mark";
-      mark.append(createRendererSettingsBrandGlyph(24));
+      mark.append(createRendererColoredBrandMark(document, 28));
       const brandMeta = document.createElement("div");
       brandMeta.className = "settings-about-brand__meta";
       const titleRow = document.createElement("div");
@@ -726,6 +723,17 @@ function updatesPage(
       releaseLinkTrailing.className = "settings-update-row__trailing";
       releaseLinkTrailing.append(createRendererSettingsIcon("external-link", 14));
       releaseLink.append(releaseLinkText, releaseLinkTrailing);
+      releaseLink.addEventListener("click", (event) => {
+        const open = getClient()?.openExternalUrl;
+        if (!open) return;
+        // Codex keeps target=_blank inside the Desktop window. The Host opens the OS browser.
+        event.preventDefault();
+        const url = releaseLink.href;
+        void open(url).catch((error: unknown) => {
+          console.error("codexhost external URL open failed", error);
+          document.defaultView?.open(url, "_blank", "noopener,noreferrer");
+        });
+      });
 
       const manualWindowsInstallerLink = document.createElement("a");
       manualWindowsInstallerLink.className = "settings-update-row settings-update-row--interactive";
@@ -1453,7 +1461,10 @@ export function createDefaultRendererSettingsPages(
   accountsOptions?: AccountsSettingsPageOptions,
 ): readonly RendererSettingsPageDefinition[] {
   return Object.freeze([
-    createConnectionsSettingsPage(messages, getDiagnostics, undefined, getRemoteConnections),
+    createConnectionsSettingsPage(messages, getDiagnostics, undefined, getRemoteConnections, () => {
+      const client = getUpdateClient();
+      return client?.openExternalUrl?.bind(client);
+    }),
     createDesktopExtensionsSettingsPage(messages, getDesktopExtensionsClient, pluginPages),
     createMobileWebPage(messages, getMobileWebClient),
     createRemoteConnectionsPage(messages, getRemoteConnections),

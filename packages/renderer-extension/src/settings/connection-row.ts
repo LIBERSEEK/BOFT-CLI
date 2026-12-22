@@ -11,7 +11,7 @@ import type {
 } from "./connections-page.js";
 import { harnessVersionLabel } from "./harness-version-messages.js";
 import type { HarnessVersionPanel } from "./harness-version-panel.js";
-import { createRendererSettingsBrandGlyph, createRendererSettingsIcon } from "./icons.js";
+import { createRendererSettingsBrandIcon, createRendererSettingsIcon } from "./icons.js";
 import type { RendererSettingsMessages } from "./localization.js";
 
 export type ConnectionAvailability =
@@ -110,7 +110,7 @@ export function createConnectionIdentityIcon(
   } else if (item.codexSnapshot) {
     container.append(createRendererAgentIcon("codex", size, document));
   } else {
-    container.append(createRendererSettingsBrandGlyph(size));
+    container.append(createRendererSettingsBrandIcon(size, document));
   }
   return container;
 }

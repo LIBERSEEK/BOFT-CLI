@@ -1977,7 +1977,11 @@ export function WebExtensionsSection({
     >
       {/* Clean editorial header: title + 1-line subtitle on left; direct Create & Import actions on right */}
       <header className={css.heroHeader}>
-        {!hasPageTabs && <h1 className={css.title}>{t("extensions.center")}</h1>}
+        {!hasPageTabs && (
+          <h1 className={css.title}>
+            {t(hostKind === "desktop" ? "extensions.desktopMarketplace" : "extensions.center")}
+          </h1>
+        )}
         <p className={css.subtitle}>{t("extensions.subtitle")}</p>
         {listView.kind !== "disabled" && (
           <div className={css.heroActions}>

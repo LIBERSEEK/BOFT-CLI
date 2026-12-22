@@ -45,6 +45,7 @@ const NPM_CACHE_FILE_PATTERN =
 const RELEASE_TARGETS = new Set<ReleaseTarget>([
   "macos-arm64",
   "macos-x64",
+  "macos-universal",
   "windows-x64",
   "windows-arm64",
   "linux-x64",
@@ -654,7 +655,7 @@ export async function stageArtifact(options: StageArtifactOptions): Promise<Stag
         source,
         finalUrl: result.finalUrl,
         assetName,
-        platform: options.target,
+        platform: options.target === "macos-universal" ? "macos" : options.target,
         distribution: "installer",
         ...(options.dataDirectory ? { dataDirectory: options.dataDirectory } : {}),
         ...(options.environment ? { environment: options.environment } : {}),

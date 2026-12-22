@@ -107,13 +107,13 @@ describe("github release notes template rendering", () => {
           `## <a id="${GITHUB_RELEASE_DOWNLOAD_ANCHOR}"></a>⬇️ 下载 / Download`,
           "",
           "- **常用版本**（在下方 Assets 直接点击下载）：",
-          `  - Windows 64位：\`codexhost-${expectedVersion}-windows-x64.exe\``,
-          `  - macOS M芯片：\`codexhost-${expectedVersion}-macos-arm64.dmg\``,
-          `- **国内高速下载**：[前往官网下载 →](https://chost.dev/download?src=gh_release&v=${expectedVersion})`,
+          `  - Windows 64位：\`boft-cli-${expectedVersion}-windows-x64.exe\``,
+          `  - macOS M芯片：\`boft-cli-${expectedVersion}-macos-arm64.dmg\``,
           GITHUB_RELEASE_DOWNLOAD_END_MARKER,
         ].join("\n"),
       );
 
+      expect(rendered).not.toContain("chost.dev");
       expect(stripGitHubReleaseSections(rendered)).toBe(sampleReleaseNotes.trim());
 
       for (const forbidden of [
@@ -156,7 +156,7 @@ describe("github release notes template rendering", () => {
     try {
       const notesPath = path.join(dir, "release-notes.md");
       const outputPath = path.join(dir, "github-release-notes.md");
-      const installerPath = path.join(dir, "codexhost-0.49.0-windows-x64.exe");
+      const installerPath = path.join(dir, "boft-cli-0.49.0-windows-x64.exe");
       await writeFile(notesPath, sampleReleaseNotes, "utf8");
       await writeFile(installerPath, "binary-placeholder", "utf8");
 
@@ -177,7 +177,7 @@ describe("github release notes template rendering", () => {
           `${GITHUB_RELEASE_NAV_START_MARKER}\n${GITHUB_RELEASE_TOP_LINK}\n${GITHUB_RELEASE_NAV_END_MARKER}\n\n`,
         ),
       ).toBe(true);
-      expect(githubNotes).toContain("`codexhost-0.49.0-windows-x64.exe`");
+      expect(githubNotes).toContain("`boft-cli-0.49.0-windows-x64.exe`");
 
       const manifest = await buildReleaseManifest({
         tagName: "v0.49.0",
@@ -223,7 +223,7 @@ describe("github release notes template rendering", () => {
     const validation = releaseAnnouncementSchema.safeParse({
       version: "0.49.0",
       publishedAt: "2026-12-17T00:00:00Z",
-      url: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v0.49.0",
+      url: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v0.49.0",
       ...parsed,
     });
     expect(validation.success).toBe(true);

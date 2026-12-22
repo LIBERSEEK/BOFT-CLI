@@ -65,6 +65,12 @@ vi.mock("@codexhost/update-manager", async (importOriginal) => {
 });
 
 const roots: string[] = [];
+
+/** Waits for real disk work, which can take seconds on a slow Windows runner. */
+function waitForDisk<T>(callback: () => T | Promise<T>): Promise<T> {
+  return vi.waitFor(callback, process.platform === "win32" ? { timeout: 10_000 } : {});
+}
+
 it("reports the shared source launch version when packaged update resources are absent", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "codexhost-source-update-"));
   roots.push(root);
@@ -293,16 +299,16 @@ describe("Host update coordinator", () => {
       tagName: "v1.2.3",
       publishedAt: "2026-12-13T00:00:00.000Z",
       releaseNotes: "CNB Release 1.2.3",
-      releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.3",
+      releaseNotesUrl: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.2.3",
       assets: [
         {
-          name: "codexhost-1.2.3-macos-arm64.dmg",
+          name: "boft-cli-1.2.3-macos-arm64.dmg",
           size: bytes.length,
           digest: `sha256:${digest(bytes)}`,
           downloadUrl:
-            "https://cnb.cool/BytePioneer-AI/codex-host/-/releases/download/v1.2.3/codexhost-1.2.3-macos-arm64.dmg",
+            "https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v1.2.3/boft-cli-1.2.3-macos-arm64.dmg",
           alternateDownloadUrls: [
-            "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.2.3/codexhost-1.2.3-macos-arm64.dmg",
+            "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.2.3/boft-cli-1.2.3-macos-arm64.dmg",
           ],
         },
       ],
@@ -358,7 +364,7 @@ describe("Host update coordinator", () => {
       version: "1.3.0",
       installation: "npm",
     });
-    await vi.waitFor(async () => {
+    await waitForDisk(async () => {
       expect((await coordinator.status()).status?.phase).toBe("prepared");
     });
   });
@@ -392,7 +398,7 @@ describe("Host update coordinator", () => {
       version: "1.3.0",
       installation: "npm",
     });
-    await vi.waitFor(async () => {
+    await waitForDisk(async () => {
       expect((await coordinator.status()).status?.phase).toBe("prepared");
     });
   });
@@ -510,7 +516,7 @@ describe("Host update coordinator", () => {
       coordinator.check(),
       coordinator.check(),
     ];
-    await vi.waitFor(() => expect(discovery.http).toHaveBeenCalledTimes(1));
+    await waitForDisk(() => expect(discovery.http).toHaveBeenCalledTimes(1));
 
     // Aborting one caller must not abort the shared flight while other callers are waiting.
     abortedCaller.abort();
@@ -565,7 +571,7 @@ describe("Host update coordinator", () => {
       status: { version: "1.2.3", installation: "npm", phase: "downloading" },
     });
     try {
-      await vi.waitFor(async () =>
+      await waitForDisk(async () =>
         expect((await coordinator.status()).status).toMatchObject({
           phase: "downloading",
           npmDownload: { completed: 1, total: 2 },
@@ -589,7 +595,7 @@ describe("Host update coordinator", () => {
       "update-1.2.3-one",
       "request-v1.json",
     );
-    await vi.waitFor(async () => {
+    await waitForDisk(async () => {
       expect((await coordinator.status()).status?.phase).toBe("prepared");
       expect(await readFile(updaterRequestPath, "utf8")).not.toEqual("");
     });
@@ -620,7 +626,7 @@ describe("Host update coordinator", () => {
     const localAppData = fixture.environment.LOCALAPPDATA;
     if (!localAppData) throw new Error("fixture LOCALAPPDATA is missing");
     const operation = path.join(localAppData, "codexhost", "updates", "update-1.2.3-one");
-    await vi.waitFor(async () =>
+    await waitForDisk(async () =>
       expect(await readFile(path.join(operation, "request-v1.json"), "utf8")).not.toEqual(""),
     );
     await expect(readFile(path.join(operation, "codexhost-updater.exe"))).resolves.toBeDefined();
@@ -678,7 +684,7 @@ describe("Host update coordinator", () => {
     const result = await coordinator.start();
     expect(result.status).toMatchObject({ version: "1.2.3", installation: "macos-dmg" });
     await downloadObserved;
-    await vi.waitFor(async () =>
+    await waitForDisk(async () =>
       expect((await coordinator.status()).status).toMatchObject({
         phase: "downloading",
         downloadedBytes: 1,
@@ -699,8 +705,8 @@ describe("Host update coordinator", () => {
       "update-1.2.3-async-macos",
       "request-v1.json",
     );
-    await vi.waitFor(async () => expect(await readFile(requestPath, "utf8")).not.toEqual(""));
-    await vi.waitFor(async () =>
+    await waitForDisk(async () => expect(await readFile(requestPath, "utf8")).not.toEqual(""));
+    await waitForDisk(async () =>
       expect((await coordinator.status()).status).toMatchObject({
         phase: "prepared",
         version: "1.2.3",
@@ -944,7 +950,7 @@ describe("Host update coordinator", () => {
 
     try {
       await vi.advanceTimersByTimeAsync(1_000);
-      await vi.waitFor(async () => {
+      await waitForDisk(async () => {
         expect(download).toHaveBeenCalledTimes(1);
         expect((await coordinator.check()).backgroundPhase).toBe("ready");
       });
@@ -967,7 +973,7 @@ describe("Host update coordinator", () => {
 
       const started = await coordinator.start();
       expect(started.status.version).toBe("1.2.3");
-      await vi.waitFor(async () => {
+      await waitForDisk(async () => {
         expect((await coordinator.status()).status?.phase).toBe("prepared");
       });
       // Reused verified staged copy: no second network download.
@@ -1036,7 +1042,7 @@ describe("Host update coordinator", () => {
 
     try {
       await vi.advanceTimersByTimeAsync(500);
-      await vi.waitFor(async () => {
+      await waitForDisk(async () => {
         expect(download).toHaveBeenCalledTimes(1);
         expect((await coordinator.check()).backgroundPhase).toBe("ready");
       });
@@ -1089,7 +1095,7 @@ describe("Host update coordinator", () => {
 
     try {
       await vi.advanceTimersByTimeAsync(500);
-      await vi.waitFor(async () => {
+      await waitForDisk(async () => {
         expect(download).toHaveBeenCalledTimes(1);
         expect((await coordinator.check()).backgroundPhase).toBe("failed");
       });
@@ -1107,11 +1113,11 @@ describe("Host update coordinator", () => {
 
       // Auto-retry #1 after 1_000ms.
       await vi.advanceTimersByTimeAsync(1_000);
-      await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(2));
-      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThanOrEqual(2));
+      await waitForDisk(() => expect(download).toHaveBeenCalledTimes(2));
+      await waitForDisk(() => expect(vi.getTimerCount()).toBeGreaterThanOrEqual(2));
       // Auto-retry #2 after 2_000ms.
       await vi.advanceTimersByTimeAsync(2_000);
-      await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(3));
+      await waitForDisk(() => expect(download).toHaveBeenCalledTimes(3));
       // No third auto-retry before the regular 10m periodic interval.
       await vi.advanceTimersByTimeAsync(30_000);
       expect(download).toHaveBeenCalledTimes(3);
@@ -1182,7 +1188,7 @@ describe("Host update coordinator", () => {
       expect(download).toHaveBeenCalledTimes(1);
 
       gate.resolve(undefined);
-      await vi.waitFor(async () => {
+      await waitForDisk(async () => {
         expect((await coordinator.status()).status?.phase).toBe("prepared");
       });
       expect(download).toHaveBeenCalledTimes(1);

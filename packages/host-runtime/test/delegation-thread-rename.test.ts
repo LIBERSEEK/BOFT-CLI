@@ -94,10 +94,10 @@ describe("codexhost thread rename", () => {
 
   it("documents thread rename in help output", () => {
     expect(delegationCliHelp(["thread", "rename", "--help"])).toContain(
-      "codexhost thread rename [<thread>] --title <text>",
+      "boft thread rename [<thread>] --title <text>",
     );
     expect(delegationCliHelp(["delegate", "--help"])).toContain(
-      "codexhost thread rename [<thread>] --title <text>",
+      "boft thread rename [<thread>] --title <text>",
     );
   });
 

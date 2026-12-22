@@ -478,7 +478,7 @@ export async function uploadGroupAttachment(
     } catch (error: unknown) {
       if (isUnsupportedRpcMethodError(error)) {
         throw new GroupRequestError(
-          "This Host version does not support Desktop Group Chat attachment uploads yet. Update CodexHost and try again.",
+          "This Host version does not support Desktop Group Chat attachment uploads yet. Update BOFT CLI and try again.",
           "method_unavailable",
         );
       }
@@ -689,7 +689,7 @@ export const groupsApi = {
     } catch (error: unknown) {
       if (isUnsupportedRpcMethodError(error)) {
         throw new GroupRequestError(
-          "This Host version does not support opening local files from Desktop Group Chat yet. Update CodexHost and try again.",
+          "This Host version does not support opening local files from Desktop Group Chat yet. Update BOFT CLI and try again.",
           "method_unavailable",
         );
       }

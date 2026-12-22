@@ -1,4 +1,4 @@
-import { createRendererSettingsBrandGlyph } from "./icons.js";
+import { createRendererSettingsBrandIcon } from "./icons.js";
 import {
   DEFAULT_RENDERER_SETTINGS_MESSAGES,
   type RendererSettingsMessages,
@@ -316,7 +316,7 @@ export function createUpdateFallbackBanner(options: {
     const markWrap = doc.createElement("span");
     markWrap.className = "mark-wrap";
     markWrap.setAttribute("aria-hidden", "true");
-    markWrap.append(createRendererSettingsBrandGlyph(16, doc));
+    markWrap.append(createRendererSettingsBrandIcon(16, doc));
     const dot = doc.createElement("span");
     dot.className = "dot";
     markWrap.append(dot);
