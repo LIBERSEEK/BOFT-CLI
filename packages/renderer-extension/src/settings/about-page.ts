@@ -242,7 +242,7 @@ export function createAboutSettingsPage(
       titleRow.className = "about-brand-title-row";
       const product = doc.createElement("strong");
       product.className = "about-product";
-      product.textContent = "CodexHost";
+      product.textContent = "BOFT CLI";
       const versionBadge = doc.createElement("span");
       versionBadge.className = "settings-version-pill";
       versionBadge.hidden = true;
@@ -389,7 +389,7 @@ export function createAboutSettingsPage(
           title: messages.aboutRepository,
           description: messages.aboutRepositoryDescription,
           href: config.repositoryUrl,
-          meta: "BytePioneer-AI/codex-host",
+          meta: "LIBERSEEK/BOFT-CLI",
         }),
         createAboutLinkRow(doc, {
           title: messages.aboutReleases,

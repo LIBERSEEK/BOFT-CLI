@@ -26,6 +26,7 @@ import type {
 import { rendererAgentLabel } from "../renderer-agent-icon.js";
 import type { RemoteConnectionsControl } from "../remote-connections-control.js";
 import type { RendererAdapterStatus } from "../versioned-renderer-adapter.js";
+import { createClaudeLongContextControl } from "./claude-long-context-control.js";
 import { createConnectionEnablementSwitch } from "./connection-enablement.js";
 import {
   connectionStatusLabel,
@@ -58,6 +59,7 @@ import {
 import { mountHarnessAuthPanel, type HarnessAuthPanelHandle } from "./harness-auth.js";
 import { createRendererSettingsIcon } from "./icons.js";
 import type { RendererSettingsMessages } from "./localization.js";
+import { createRendererAdapterStatusSection } from "./renderer-adapter-status.js";
 
 export const CODEXHOST_GITHUB_ISSUES_NEW_URL = "https://github.com/LIBERSEEK/BOFT-CLI/issues/new";
 
@@ -410,8 +412,9 @@ function renderConnectionInspector(
   existingLaunchControls: HarnessLaunchControls | null,
   authPanelElement: HTMLElement | null,
   refresh: () => void,
+  getOpenExternalUrl?: () => ((url: string) => Promise<void>) | undefined,
   codexVersionPanel?: CodexEngineVersionPanel,
-  refreshCodex?: () => void,
+  refreshCodex?: () => Promise<void> | void,
   enablementElement?: HTMLElement,
 ): HarnessLaunchControls | null {
   const header = createInspectorHeader(document, item, messages);
@@ -547,6 +550,18 @@ function renderConnectionInspector(
     issue.href = CODEXHOST_GITHUB_ISSUES_NEW_URL;
     issue.target = "_blank";
     issue.rel = "noopener noreferrer";
+    issue.addEventListener("click", (event) => {
+      const openExternalUrl = getOpenExternalUrl?.();
+      if (!openExternalUrl) return;
+      event.preventDefault();
+      void openExternalUrl(CODEXHOST_GITHUB_ISSUES_NEW_URL).catch(() => {
+        document.defaultView?.open(
+          CODEXHOST_GITHUB_ISSUES_NEW_URL,
+          "_blank",
+          "noopener,noreferrer",
+        );
+      });
+    });
     issue.append(messages.connectionOpenIssue, createRendererSettingsIcon("external-link", 14));
     actions.append(issue);
     const issueNote = document.createElement("p");
@@ -624,9 +639,7 @@ function renderConnectionInspector(
 }
 
 function connectionItems(
-  snapshot: RendererConnectionSnapshot,
   host: RendererConnectionHostSnapshot,
-  messages: RendererSettingsMessages,
   diagnostics: RendererConnectionDiagnostics | null,
 ): ConnectionListItem[] {
   const inventory = new Map(
@@ -655,12 +668,6 @@ function connectionItems(
           },
         ]
       : []),
-    {
-      key: "renderer-adapter",
-      name: messages.connectionAdapter,
-      availability: snapshot.adapter.state,
-      error: null,
-    },
     ...(host.directoryError
       ? [
           {
@@ -796,6 +803,7 @@ export function createConnectionsSettingsPage(
   getDiagnostics: () => RendererConnectionDiagnostics | null,
   groupPreferenceFor: (hostId: string) => AgentGroupPreferenceStore = getAgentGroupPreferenceStore,
   getRemoteConnections: () => RemoteConnectionsControl | null = () => null,
+  getOpenExternalUrl?: () => ((url: string) => Promise<void>) | undefined,
 ): RendererSettingsPageDefinition {
   return Object.freeze({
     id: "connections",
@@ -824,12 +832,14 @@ export function createConnectionsSettingsPage(
       const syncMessage = document.createElement("p");
       syncMessage.className = "settings-page-description";
       syncMessage.setAttribute("role", "status");
-      context.content.append(header, syncMessage, content);
+      const adapterStatus = createRendererAdapterStatusSection(document, messages);
+      context.content.append(header, syncMessage, content, adapterStatus.element);
 
       let pending = false;
       let selectedHostId: string | null = null;
       let renderedHostId: string | null = null;
       let selectedItemKey: string | null = null;
+      const longContextControls = new Map<string, HTMLElement>();
       // Background availability updates must not discard a path draft, an in-flight save,
       // or an active OAuth / device-code sign-in panel.
       let launchControls: {
@@ -885,6 +895,33 @@ export function createConnectionsSettingsPage(
       };
 
       const diagnostics = getDiagnostics();
+      const longContextControlFor = (
+        hostId: string,
+        item: ConnectionListItem,
+      ): HTMLElement | undefined => {
+        const agent = item.agentSnapshot?.agent;
+        const availability = item.agentSnapshot?.availability;
+        const getLongContext = diagnostics?.getLongContext;
+        const setLongContext = diagnostics?.setLongContext;
+        if (
+          agent !== "claude-code" ||
+          availability === "notInstalled" ||
+          availability === "checking" ||
+          !getLongContext ||
+          !setLongContext
+        ) {
+          return undefined;
+        }
+        const key = JSON.stringify([hostId, agent]);
+        const cached = longContextControls.get(key);
+        if (cached) return cached;
+        const element = createClaudeLongContextControl(document, messages, {
+          get: () => getLongContext(hostId, agent),
+          set: (enabled) => setLongContext(hostId, agent, enabled),
+        });
+        longContextControls.set(key, element);
+        return element;
+      };
       const versions = createConnectionVersions(
         context.content,
         messages,
@@ -1054,7 +1091,7 @@ export function createConnectionsSettingsPage(
       bindMoreDropTarget(groupDisclosure.element);
       bindMoreDropTarget(moreZone);
 
-      const runRefresh = (): void => {
+      const runRefresh = (): Promise<void> | undefined => {
         if (pending || !diagnostics) return;
         pending = true;
         refresh.disabled = true;
@@ -1062,7 +1099,7 @@ export function createConnectionsSettingsPage(
           createRendererSettingsIcon("diagnose", 16),
           messages.connectionRefreshing,
         );
-        void context.runLatest(() => diagnostics.refresh(undefined, "retry"), {
+        return context.runLatest(() => diagnostics.refresh(undefined, "retry"), {
           success() {
             installs?.clearErrors();
             pending = false;
@@ -1197,17 +1234,15 @@ export function createConnectionsSettingsPage(
           existing,
           authPanelElement,
           runRefresh,
+          getOpenExternalUrl,
           codexVersionPanel,
           () => {
-            if (currentDiagnostics?.refreshCodex) {
-              codexVersionPanel?.invalidate();
-              void currentDiagnostics
-                .refreshCodex(hostId)
-                .then(() => codexVersionPanel?.check({ force: true }))
-                .catch(() => undefined);
-            } else {
-              runRefresh();
-            }
+            if (!currentDiagnostics?.refreshCodex) return runRefresh();
+            codexVersionPanel?.invalidate();
+            return currentDiagnostics
+              .refreshCodex(hostId)
+              .then(() => codexVersionPanel?.check({ force: true }))
+              .catch(() => undefined);
           },
           inspectorSwitch?.element,
         );
@@ -1218,6 +1253,7 @@ export function createConnectionsSettingsPage(
       };
 
       const render = (snapshot: RendererConnectionSnapshot | null): void => {
+        adapterStatus.update(snapshot?.adapter);
         latestSnapshot = snapshot;
         if (!snapshot) {
           renderedHostId = null;
@@ -1327,61 +1363,61 @@ export function createConnectionsSettingsPage(
         }
 
         resetDisabledVersions(snapshot);
-        const items = connectionItems(snapshot, selectedHost, messages, diagnostics).map(
-          (item): ConnectionListItem => {
-            if (item.codexSnapshot) {
-              const codexPanel = codexVersions.get(selectedHost.hostId, item.codexSnapshot);
-              const codexInstalling = codexPanel?.installing === true;
-              const codexUpdating = codexPanel?.updating === true;
-              const canInstallCodex =
-                Boolean(codexPanel) &&
-                !item.codexSnapshot.legacyFallback &&
-                (codexPanel?.codexState ? codexPanel.codexState.canInstall : true);
-              return {
-                ...item,
-                ...(codexPanel ? { version: codexPanel } : {}),
-                ...(codexInstalling
-                  ? { availability: "installing" as const }
-                  : codexUpdating
-                    ? { availability: "updating" as const }
-                    : {}),
-                ...(canInstallCodex && codexPanel
-                  ? {
-                      install: () => {
-                        void codexPanel.install();
-                      },
-                    }
-                  : {}),
-              };
-            }
-            const agent = item.agentSnapshot?.agent;
-            if (!agent || item.availability === "disabled") return item;
-            const state = installs?.get(selectedHost.hostId, agent);
-            const availability = state?.status ?? item.availability;
-            const updating = versions.isUpdating(selectedHost.hostId, agent);
-            const version =
-              updating ||
-              (item.agentSnapshot?.availability !== "notInstalled" &&
-                availability !== "installing" &&
-                availability !== "checking")
-                ? versions.get(selectedHost.hostId, agent, item.name)
-                : undefined;
+        const items = connectionItems(selectedHost, diagnostics).map((item): ConnectionListItem => {
+          if (item.codexSnapshot) {
+            const codexPanel = codexVersions.get(selectedHost.hostId, item.codexSnapshot);
+            const codexInstalling = codexPanel?.installing === true;
+            const codexUpdating = codexPanel?.updating === true;
+            const canInstallCodex =
+              Boolean(codexPanel) &&
+              !item.codexSnapshot.legacyFallback &&
+              (codexPanel?.codexState ? codexPanel.codexState.canInstall : true);
             return {
               ...item,
-              ...(state ? { availability: state.status } : {}),
-              ...(version ? { version } : {}),
-              ...(version?.updating ? { availability: "updating" as const } : {}),
-              ...(state?.error ? { installError: state.error } : {}),
-              ...(diagnostics?.installation && harnessHasInstallCommands(item.agentSnapshot?.plugin)
+              ...(codexPanel ? { version: codexPanel } : {}),
+              ...(codexInstalling
+                ? { availability: "installing" as const }
+                : codexUpdating
+                  ? { availability: "updating" as const }
+                  : {}),
+              ...(canInstallCodex && codexPanel
                 ? {
                     install: () => {
-                      void installs?.install(selectedHost.hostId, agent);
+                      void codexPanel.install();
                     },
                   }
                 : {}),
             };
-          },
-        );
+          }
+          const agent = item.agentSnapshot?.agent;
+          if (!agent || item.availability === "disabled") return item;
+          const state = installs?.get(selectedHost.hostId, agent);
+          const availability = state?.status ?? item.availability;
+          const updating = versions.isUpdating(selectedHost.hostId, agent);
+          const version =
+            updating ||
+            (item.agentSnapshot?.availability !== "notInstalled" &&
+              availability !== "installing" &&
+              availability !== "checking")
+              ? versions.get(selectedHost.hostId, agent, item.name)
+              : undefined;
+          const accessory = longContextControlFor(selectedHost.hostId, item);
+          return {
+            ...item,
+            ...(state ? { availability: state.status } : {}),
+            ...(version ? { version } : {}),
+            ...(version?.updating ? { availability: "updating" as const } : {}),
+            ...(state?.error ? { installError: state.error } : {}),
+            ...(accessory ? { accessory } : {}),
+            ...(diagnostics?.installation && harnessHasInstallCommands(item.agentSnapshot?.plugin)
+              ? {
+                  install: () => {
+                    void installs?.install(selectedHost.hostId, agent);
+                  },
+                }
+              : {}),
+          };
+        });
         const isGroupableItem = (item: ConnectionListItem): boolean =>
           item.agentSnapshot !== undefined || item.codexSnapshot !== undefined;
         const rawItemAvailability = (
@@ -1389,7 +1425,7 @@ export function createConnectionsSettingsPage(
         ): RendererAgentAvailability | undefined =>
           item.agentSnapshot?.availability ?? item.codexSnapshot?.availability;
 
-        // Non-Harness host components (e.g. Renderer adapter) stay pinned above
+        // Non-Harness entries (e.g. a plugin directory error) stay pinned above
         // the Main / More grouping; Codex and external Harnesses share the same
         // user-controlled order and sections.
         const pinnedItems = items.filter((item) => !isGroupableItem(item));

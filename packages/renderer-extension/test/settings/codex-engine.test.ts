@@ -123,6 +123,50 @@ function makeDiagnostics(options: {
   return diagnostics;
 }
 
+it("offers the 1M context switch on an installed Claude Code row and saves the choice", async () => {
+  const getLongContext = vi.fn(async () => ({ enabled: false }));
+  const setLongContext = vi.fn(async (_hostId: string, _agent: string, enabled: boolean) => ({
+    enabled,
+  }));
+  const diagnostics: RendererConnectionDiagnostics = {
+    snapshot: () => ({
+      adapter: { state: "ready", reason: "ready", modelUpdates: 0, hook: "request-bridge" },
+      hosts: [
+        {
+          hostId: "local",
+          active: true,
+          agents: (["claude-code", "pi"] as const).map((agent) => ({
+            agent,
+            plugin: { id: agent, name: agent, version: "1.0.0" },
+            availability: "ready",
+            error: null,
+          })),
+        },
+      ],
+    }),
+    refresh: async () => {},
+    getLongContext,
+    setLongContext,
+    subscribe: () => () => {},
+  };
+  const mounted = mountConnectionsPage(diagnostics, "zh-CN");
+  try {
+    const switchOf = (agent: string) =>
+      mounted.root.querySelector<HTMLInputElement>(
+        `[data-connection-item="${agent}"] [data-connection-action="long-context"]`,
+      );
+    expect(switchOf("pi")).toBeNull();
+    switchOf("claude-code")?.click();
+    await vi.waitFor(() =>
+      expect(setLongContext).toHaveBeenCalledWith("local", "claude-code", true),
+    );
+    await vi.waitFor(() => expect(switchOf("claude-code")?.disabled).toBe(false));
+    expect(switchOf("claude-code")?.checked).toBe(true);
+  } finally {
+    mounted.dispose();
+  }
+});
+
 describe("Settings → Agents Codex engine row and inspector", () => {
   it("groups Codex with other Harnesses for drag sorting and Main/More toggling while keeping Renderer adapter pinned and npm CLI updates in Update all", async () => {
     const cliStatus: CodexStatusResult = {
