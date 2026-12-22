@@ -293,16 +293,16 @@ describe("Host update coordinator", () => {
       tagName: "v1.2.3",
       publishedAt: "2026-12-13T00:00:00.000Z",
       releaseNotes: "CNB Release 1.2.3",
-      releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.3",
+      releaseNotesUrl: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.2.3",
       assets: [
         {
-          name: "codexhost-1.2.3-macos-arm64.dmg",
+          name: "boft-cli-1.2.3-macos-arm64.dmg",
           size: bytes.length,
           digest: `sha256:${digest(bytes)}`,
           downloadUrl:
-            "https://cnb.cool/BytePioneer-AI/codex-host/-/releases/download/v1.2.3/codexhost-1.2.3-macos-arm64.dmg",
+            "https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v1.2.3/boft-cli-1.2.3-macos-arm64.dmg",
           alternateDownloadUrls: [
-            "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.2.3/codexhost-1.2.3-macos-arm64.dmg",
+            "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.2.3/boft-cli-1.2.3-macos-arm64.dmg",
           ],
         },
       ],

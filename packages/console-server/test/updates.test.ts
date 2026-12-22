@@ -175,7 +175,7 @@ describe("console updates", () => {
     const stateDirectory = path.join(root, "state");
     const artifactDirectory = path.join(stateDirectory, "staged", "update-1.1.0");
     await mkdir(artifactDirectory, { recursive: true });
-    const artifactPath = path.join(artifactDirectory, "codexhost-1.1.0-linux-x64.tar.gz");
+    const artifactPath = path.join(artifactDirectory, "boft-cli-1.1.0-linux-x64.tar.gz");
     await writeFile(artifactPath, "installer-bytes");
     await writeFile(
       path.join(stateDirectory, "staged", "staged-v1.json"),
@@ -185,7 +185,7 @@ describe("console updates", () => {
         distribution: "installer",
         target: "linux-x64",
         stagedAt: 1_700_000_000,
-        assetName: "codexhost-1.1.0-linux-x64.tar.gz",
+        assetName: "boft-cli-1.1.0-linux-x64.tar.gz",
         artifactPath,
         sha256: "a".repeat(64),
         size: 15,
@@ -239,7 +239,7 @@ describe("console updates", () => {
       tagName: "v1.1.0",
       publishedAt: "2026-12-13T00:00:00.000Z",
       releaseNotes: "CNB Fixes",
-      releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.1.0",
+      releaseNotesUrl: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.1.0",
       assets: [],
     });
     const updates = createConsoleUpdates({
@@ -279,7 +279,7 @@ describe("console updates", () => {
     discovery.http.mockResolvedValueOnce({
       version: "1.2.0",
       releaseNotes: "Release 1.2.0",
-      releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.0",
+      releaseNotesUrl: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.2.0",
       assets: [],
     });
     discovery.cnb.mockRejectedValueOnce(new Error("CNB temporarily unavailable"));
@@ -301,7 +301,7 @@ describe("console updates", () => {
     discovery.cnb.mockResolvedValueOnce({
       version: "1.1.0",
       releaseNotes: "Lagging CNB 1.1.0",
-      releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.1.0",
+      releaseNotesUrl: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.1.0",
       assets: [],
     });
     discovery.http.mockImplementationOnce(async () => {
@@ -309,7 +309,7 @@ describe("console updates", () => {
       return {
         version: "1.2.0",
         releaseNotes: "Release 1.2.0",
-        releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.0",
+        releaseNotesUrl: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.2.0",
         assets: [],
       };
     });
@@ -330,7 +330,7 @@ describe("console updates", () => {
       tagName: "v1.0.0",
       publishedAt: "2026-12-13T00:00:00.000Z",
       releaseNotes: "Formal CNB 1.0.0",
-      releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.0.0",
+      releaseNotesUrl: "https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v1.0.0",
       assets: [],
     });
     npmRegistry.latest.mockImplementationOnce((nodePath, npmCliPath) =>

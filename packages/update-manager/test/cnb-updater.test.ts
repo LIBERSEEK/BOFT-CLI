@@ -254,7 +254,6 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     expect(selected.source).toEqual({
       url: "https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v1.3.0/boft-cli-1.3.0-macos-arm64.dmg",
       alternateUrls: [
-        "https://dl.chost.dev/releases/v1.3.0/boft-cli-1.3.0-macos-arm64.dmg",
         "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.3.0/boft-cli-1.3.0-macos-arm64.dmg",
       ],
       sha256: manifest.assets[0]!.sha256,
@@ -798,11 +797,11 @@ describe("concurrent speed-racing download and automatic fallback", () => {
           return new Response(null, {
             status: 302,
             headers: {
-              location: "https://release-assets.githubusercontent.com/codexhost-1.3.0.dmg",
+              location: "https://release-assets.githubusercontent.com/boft-cli-1.3.0.dmg",
             },
           });
         }
-        if (url === "https://release-assets.githubusercontent.com/codexhost-1.3.0.dmg") {
+        if (url === "https://release-assets.githubusercontent.com/boft-cli-1.3.0.dmg") {
           return new Response(goodPayload, { status: 200 });
         }
         throw new Error(`unexpected URL: ${url}`);
@@ -829,7 +828,7 @@ describe("concurrent speed-racing download and automatic fallback", () => {
         "release-assets.githubusercontent.com",
       ]);
       expect(result.finalUrl).toBe(
-        "https://release-assets.githubusercontent.com/codexhost-1.3.0.dmg",
+        "https://release-assets.githubusercontent.com/boft-cli-1.3.0.dmg",
       );
       expect(await readFile(destination)).toEqual(goodPayload);
       expect(progressEvents).toContain(0);

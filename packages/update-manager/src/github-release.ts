@@ -35,6 +35,17 @@ export function cnbAssetDownloadUrl(cnbRepo: string, tagName: string, assetName:
   return `https://cnb.cool/${repo}/-/releases/download/${tagName}/${assetName}`;
 }
 
+/**
+ * `dl.chost.dev` only mirrors upstream CodexHost builds, whose versions outrank every BOFT release.
+ * R2 therefore joins discovery and downloads only when a caller opts in explicitly.
+ */
+export function isR2MirrorEnabled(
+  githubRepo: string,
+  r2Mirror: object | boolean | undefined,
+): boolean {
+  return githubRepo === OFFICIAL_GITHUB_REPO && Boolean(r2Mirror);
+}
+
 export function r2LatestManifestUrl(): string {
   return CODEXHOST_R2_LATEST_MANIFEST_URL;
 }
@@ -62,7 +73,13 @@ export function githubReleaseNotesUrl(githubRepo: string, tagName: string): stri
 }
 
 export type ReleaseTarget =
-  "macos-arm64" | "macos-x64" | "windows-x64" | "windows-arm64" | "linux-x64" | "linux-arm64";
+  | "macos-arm64"
+  | "macos-x64"
+  | "macos-universal"
+  | "windows-x64"
+  | "windows-arm64"
+  | "linux-x64"
+  | "linux-arm64";
 
 export interface CodexhostLatestRelease {
   version: string;
@@ -327,7 +344,7 @@ export function selectInstallerReleaseArtifact(
         : githubRepo === OFFICIAL_GITHUB_REPO
           ? OFFICIAL_CNB_REPO
           : null;
-  const r2Enabled = githubRepo === OFFICIAL_GITHUB_REPO && options.r2Mirror !== false;
+  const r2Enabled = isR2MirrorEnabled(githubRepo, options.r2Mirror);
   const name = expectedInstallerAssetName(release.version, target);
   const matches = release.assets.filter((asset) => asset.name === name);
   if (matches.length !== 1) throw new Error(`GitHub Release must contain exactly one ${name}`);

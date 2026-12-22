@@ -30,7 +30,7 @@ Desktop and Web share one set of plugins, and Widgets and Pages work on both; in
 const markdown = `${zh}\n\n---\n\n${en}`;
 const version = "0.24.0";
 const publishedAt = "2026-11-22T00:00:00Z";
-const url = `https://github.com/BytePioneer-AI/codex-host/releases/tag/v${version}`;
+const url = `https://github.com/LIBERSEEK/BOFT-CLI/releases/tag/v${version}`;
 
 test.each([
   {
@@ -140,7 +140,7 @@ test.each([
     });
     const announcement = await fetchGitHubReleaseAnnouncement(version, { fetch });
     expect(fetch).toHaveBeenCalledWith(
-      `https://github.com/BytePioneer-AI/codex-host/releases/download/v${version}/release-manifest.json`,
+      `https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v${version}/release-manifest.json`,
       expect.objectContaining({ redirect: "manual", signal: expect.any(AbortSignal) }),
     );
     if (available) expect(announcement).toMatchObject({ version, publishedAt, url });
@@ -158,7 +158,7 @@ test("falls back to CNB tag manifest and preserves untruncated body beyond 20,00
     }
     if (
       requestUrl ===
-      `https://cnb.cool/BytePioneer-AI/codex-host/-/releases/download/v${version}/release-manifest.json`
+      `https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v${version}/release-manifest.json`
     ) {
       return Response.json(
         {
@@ -196,8 +196,8 @@ test.each([
       '## <a id="download"></a>⬇️ 下载 / Download',
       "",
       "- **常用版本**（在下方 Assets 直接点击下载）：",
-      "  - Windows 64位：`codexhost-0.49.0-windows-x64.exe`",
-      "  - macOS M芯片：`codexhost-0.49.0-macos-arm64.dmg`",
+      "  - Windows 64位：`boft-cli-0.49.0-windows-x64.exe`",
+      "  - macOS M芯片：`boft-cli-0.49.0-macos-arm64.dmg`",
       "- **国内高速下载**：[前往官网下载 →](https://chost.dev/download?src=gh_release&v=0.49.0)",
       "<!-- codexhost:github-release-download:end -->",
     ].join("\n"),
@@ -214,8 +214,8 @@ test.each([
       "## ⬇️ 下载 / Download",
       "",
       "- **常用版本**（在下方 Assets 直接点击下载）：",
-      "  - Windows 64位：`codexhost-0.49.0-windows-x64.exe`",
-      "  - macOS M芯片：`codexhost-0.49.0-macos-arm64.dmg`",
+      "  - Windows 64位：`boft-cli-0.49.0-windows-x64.exe`",
+      "  - macOS M芯片：`boft-cli-0.49.0-macos-arm64.dmg`",
       "- **国内高速下载**：[前往官网下载 →](https://chost.dev/download?src=gh_release&v=0.49.0)",
     ].join("\n"),
   },

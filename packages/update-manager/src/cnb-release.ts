@@ -10,6 +10,7 @@ import {
   fetchLatestGitHubRelease,
   githubAssetDownloadUrl,
   githubReleaseNotesUrl,
+  isR2MirrorEnabled,
   r2AssetDownloadUrl,
   r2LatestManifestUrl,
   validateRepoSlug,
@@ -43,7 +44,7 @@ const DEFAULT_FRESHNESS_WAIT_MS = 1_500;
 export type ReleaseDiscoverySource = "github" | "cnb" | "r2";
 
 export interface CnbMirrorOptions {
-  /** CNB repository slug (`owner/repo`). Defaults to `BytePioneer-AI/codex-host`. */
+  /** CNB repository slug (`owner/repo`). Defaults to `LIBERSEEK/BOFT-CLI`. */
   repo?: string;
   /** Override manifest URL (must still satisfy the CNB HTTPS host allowlist). */
   manifestUrl?: string;
@@ -106,7 +107,7 @@ export interface LatestReleaseFetchOptions {
   githubRepo?: string;
   /** Explicit CNB mirror configuration, or `false` to disable CNB completely. */
   cnbMirror?: CnbMirrorOptions | false;
-  /** Explicit R2 mirror configuration (official repo only), or `false` to disable R2 completely. */
+  /** Opts in to the R2 mirror (official repo only). Omitted or `false` keeps R2 out of discovery. */
   r2Mirror?: R2MirrorOptions | false;
   /** Custom GitHub branch fetcher (e.g. gh CLI + HTTP fallback) for the GitHub side of the race. */
   fetchGitHub?: (signal: AbortSignal) => Promise<CodexhostLatestRelease>;
@@ -192,7 +193,7 @@ export function attachMirrorDownloadCandidates(
   },
 ): CodexhostLatestRelease {
   const tagName = release.tagName ?? `v${release.version}`;
-  const r2Enabled = options.githubRepo === OFFICIAL_GITHUB_REPO && options.r2Mirror !== false;
+  const r2Enabled = isR2MirrorEnabled(options.githubRepo, options.r2Mirror);
   const assets = release.assets.map((asset) => {
     if (options.excludeAssetNames?.has(asset.name)) {
       if (!asset.alternateDownloadUrls?.length) return asset;
@@ -544,7 +545,7 @@ export async function fetchLatestRelease(
       )
     : null;
 
-  const r2Enabled = githubRepo === OFFICIAL_GITHUB_REPO && options.r2Mirror !== false;
+  const r2Enabled = isR2MirrorEnabled(githubRepo, options.r2Mirror);
 
   let githubCandidate: CodexhostLatestRelease | null = null;
   let cnbCandidate: CodexhostLatestRelease | null = null;

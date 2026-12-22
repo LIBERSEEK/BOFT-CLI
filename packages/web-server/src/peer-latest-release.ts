@@ -9,7 +9,6 @@ import {
   compareSemanticVersions,
   fetchLatestCnbRelease,
   fetchLatestGitHubManifestRelease,
-  fetchLatestR2Release,
   raceReleaseDiscovery,
 } from "@codexhost/update-manager";
 
@@ -165,7 +164,7 @@ export class PeerLatestReleaseCache {
       }
     }
 
-    // 2. Fallback: three-way GitHub + CNB + R2 manifest race (covers source checkouts / legacy local host).
+    // 2. Fallback: GitHub + CNB manifest race (covers source checkouts / legacy local host).
     if (resolved === null && !this.options.disableGitHubFallback) {
       try {
         const fetched = await this.fetchRemoteLatestVersion();
@@ -220,7 +219,6 @@ export class PeerLatestReleaseCache {
         getVersion: (version) => version,
         fetchGitHub: resolveFrom("GitHub", fetchLatestGitHubManifestRelease),
         fetchCnb: resolveFrom("CNB", fetchLatestCnbRelease),
-        fetchR2: resolveFrom("R2", fetchLatestR2Release),
       });
     } catch {
       return null;

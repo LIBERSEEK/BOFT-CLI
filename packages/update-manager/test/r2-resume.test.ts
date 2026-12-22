@@ -13,6 +13,7 @@ import {
   downloadArtifact,
   fetchLatestR2Release,
   fetchLatestRelease,
+  fetchReleaseAnnouncementFromManifests,
   fetchWithAllowedRedirects,
   isAllowedR2Host,
   r2AssetDownloadUrl,
@@ -49,7 +50,7 @@ function makeManifest(version: string, payload: Buffer, overrides: Record<string
     prerelease: false,
     assets: [
       {
-        name: `codexhost-${version}-macos-arm64.dmg`,
+        name: `boft-cli-${version}-macos-arm64.dmg`,
         size: payload.length,
         sha256: sha256(payload),
       },
@@ -59,11 +60,11 @@ function makeManifest(version: string, payload: Buffer, overrides: Record<string
 }
 
 describe(".part cross-mirror Range resume and low-speed watchdog", () => {
-  const r2Url = r2AssetDownloadUrl("v1.5.0", "codexhost-1.5.0-macos-arm64.dmg");
+  const r2Url = r2AssetDownloadUrl("v1.5.0", "boft-cli-1.5.0-macos-arm64.dmg");
   const cnbUrl =
-    "https://cnb.cool/BytePioneer-AI/codex-host/-/releases/download/v1.5.0/codexhost-1.5.0-macos-arm64.dmg";
+    "https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v1.5.0/boft-cli-1.5.0-macos-arm64.dmg";
   const ghUrl =
-    "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.5.0/codexhost-1.5.0-macos-arm64.dmg";
+    "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.5.0/boft-cli-1.5.0-macos-arm64.dmg";
 
   it("resumes via HTTP 206 Range across mirrors when mirror 1 drops at 50% and verifies full-file SHA-256", async () => {
     const root = await temporaryDirectory();
@@ -482,7 +483,7 @@ describe(".part cross-mirror Range resume and low-speed watchdog", () => {
         stateDirectory,
         version: "1.5.0",
         target: "macos-arm64",
-        assetName: "codexhost-1.5.0-macos-arm64.dmg",
+        assetName: "boft-cli-1.5.0-macos-arm64.dmg",
         source,
         download: downloader,
         reportDownload: async () => false,
@@ -493,7 +494,7 @@ describe(".part cross-mirror Range resume and low-speed watchdog", () => {
       stateDirectory,
       version: "1.5.0",
       target: "macos-arm64",
-      assetName: "codexhost-1.5.0-macos-arm64.dmg",
+      assetName: "boft-cli-1.5.0-macos-arm64.dmg",
       source,
       download: downloader,
       reportDownload: async () => false,
@@ -645,7 +646,7 @@ describe(".part cross-mirror Range resume and low-speed watchdog", () => {
     const root = await temporaryDirectory();
     const stateDirectory = path.join(root, "state");
     const payload = Buffer.from("crash-leftover-download-payload");
-    const assetName = "codexhost-1.5.0-macos-arm64.dmg";
+    const assetName = "boft-cli-1.5.0-macos-arm64.dmg";
     const versionDirectory = path.join(stateDirectory, "staged", "update-1.5.0");
     await mkdir(versionDirectory, { recursive: true });
     // Simulate a crash after downloadArtifact committed `.download` before replaceFile ran.
@@ -672,7 +673,7 @@ describe(".part cross-mirror Range resume and low-speed watchdog", () => {
     const stateDirectory = path.join(root, "state");
     const payload = Buffer.from("corrupt-download-with-resumable-part-0123456789");
     const midpoint = 18;
-    const assetName = "codexhost-1.5.0-macos-arm64.dmg";
+    const assetName = "boft-cli-1.5.0-macos-arm64.dmg";
     const versionDirectory = path.join(stateDirectory, "staged", "update-1.5.0");
     const temporaryPath = path.join(versionDirectory, `.${assetName}.download`);
     await mkdir(versionDirectory, { recursive: true });
@@ -740,7 +741,7 @@ describe("Cloudflare R2 (dl.chost.dev) 3rd official mirror", () => {
     for (const target of [
       "http://dl.chost.dev/releases/latest/release-manifest.json",
       "https://evil.dl.chost.dev/releases/latest/release-manifest.json",
-      "https://github.com/BytePioneer-AI/codex-host/releases/latest/download/release-manifest.json",
+      "https://github.com/LIBERSEEK/BOFT-CLI/releases/latest/download/release-manifest.json",
       "https://asset.cnb.cool/blobs/file.dmg",
     ]) {
       const fetchImpl = vi.fn(
@@ -771,20 +772,49 @@ describe("Cloudflare R2 (dl.chost.dev) 3rd official mirror", () => {
       throw new Error(`unexpected URL: ${url}`);
     }) as unknown as typeof fetch;
 
-    const release = await fetchLatestRelease({ fetch: fetchImpl, freshnessWaitMs: 300 });
+    const release = await fetchLatestRelease({
+      fetch: fetchImpl,
+      freshnessWaitMs: 300,
+      r2Mirror: {},
+    });
     expect(release.version).toBe("1.6.0");
     expect(release.discoverySource).toBe("r2");
 
-    const selected = selectInstallerReleaseArtifact(release, "macos-arm64");
+    const selected = selectInstallerReleaseArtifact(release, "macos-arm64", { r2Mirror: true });
     expect(selected.source).toEqual({
-      url: "https://dl.chost.dev/releases/v1.6.0/codexhost-1.6.0-macos-arm64.dmg",
+      url: "https://dl.chost.dev/releases/v1.6.0/boft-cli-1.6.0-macos-arm64.dmg",
       alternateUrls: [
-        "https://cnb.cool/BytePioneer-AI/codex-host/-/releases/download/v1.6.0/codexhost-1.6.0-macos-arm64.dmg",
-        "https://github.com/BytePioneer-AI/codex-host/releases/download/v1.6.0/codexhost-1.6.0-macos-arm64.dmg",
+        "https://cnb.cool/LIBERSEEK/BOFT-CLI/-/releases/download/v1.6.0/boft-cli-1.6.0-macos-arm64.dmg",
+        "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v1.6.0/boft-cli-1.6.0-macos-arm64.dmg",
       ],
       sha256: sha256(payload),
       size: payload.length,
     });
+  });
+
+  it("never lets the upstream R2 mirror outrank a BOFT release unless a caller opts in", async () => {
+    const boft = makeManifest("0.9.5", Buffer.from("boft-0.9.5"));
+    const upstream = makeManifest("0.53.0", Buffer.from("upstream-0.53.0"));
+    const requested: string[] = [];
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.startsWith("https://dl.chost.dev/")) {
+        return new Response(JSON.stringify(upstream), { status: 200 });
+      }
+      if (url.startsWith("https://github.com/LIBERSEEK/BOFT-CLI/")) {
+        return new Response(JSON.stringify(boft), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const release = await fetchLatestRelease({ fetch: fetchImpl, freshnessWaitMs: 50 });
+    expect(release.version).toBe("0.9.5");
+    expect(selectInstallerReleaseArtifact(release, "macos-arm64").source.url).toBe(
+      "https://github.com/LIBERSEEK/BOFT-CLI/releases/download/v0.9.5/boft-cli-0.9.5-macos-arm64.dmg",
+    );
+    await fetchReleaseAnnouncementFromManifests("0.9.5", { fetch: fetchImpl });
+    expect(requested.filter((url) => url.includes("chost.dev"))).toEqual([]);
   });
 
   it("refuses cross-mirror alternate URLs when R2 disagrees with GitHub/CNB on same-version SHA-256", async () => {
@@ -794,7 +824,7 @@ describe("Cloudflare R2 (dl.chost.dev) 3rd official mirror", () => {
     const tamperedR2 = makeManifest("1.6.0", goodPayload, {
       assets: [
         {
-          name: "codexhost-1.6.0-macos-arm64.dmg",
+          name: "boft-cli-1.6.0-macos-arm64.dmg",
           size: goodPayload.length,
           sha256: "f".repeat(64),
         },
@@ -815,7 +845,11 @@ describe("Cloudflare R2 (dl.chost.dev) 3rd official mirror", () => {
       throw new Error(`unexpected URL: ${url}`);
     }) as unknown as typeof fetch;
 
-    const release = await fetchLatestRelease({ fetch: fetchImpl, freshnessWaitMs: 300 });
+    const release = await fetchLatestRelease({
+      fetch: fetchImpl,
+      freshnessWaitMs: 300,
+      r2Mirror: {},
+    });
     expect(release.version).toBe("1.6.0");
     expect(release.discoverySource).toBe("github");
     expect(release.assets[0]?.digest).toBe(`sha256:${sha256(goodPayload)}`);
@@ -839,11 +873,11 @@ describe("Cloudflare R2 (dl.chost.dev) 3rd official mirror", () => {
             body: "## Custom fork",
             assets: [
               {
-                name: "codexhost-1.6.0-macos-arm64.dmg",
+                name: "boft-cli-1.6.0-macos-arm64.dmg",
                 size: bytes.length,
                 digest: `sha256:${sha256(bytes)}`,
                 browser_download_url:
-                  "https://github.com/custom-org/custom-repo/releases/download/v1.6.0/codexhost-1.6.0-macos-arm64.dmg",
+                  "https://github.com/custom-org/custom-repo/releases/download/v1.6.0/boft-cli-1.6.0-macos-arm64.dmg",
               },
             ],
           }),
@@ -877,7 +911,7 @@ describe("Cloudflare R2 (dl.chost.dev) 3rd official mirror", () => {
             {
               ...release.assets[0]!,
               alternateDownloadUrls: [
-                "https://dl.chost.dev/releases/v1.6.0/codexhost-1.6.0-macos-arm64.dmg",
+                "https://dl.chost.dev/releases/v1.6.0/boft-cli-1.6.0-macos-arm64.dmg",
               ],
             },
           ],
@@ -906,7 +940,11 @@ describe("Cloudflare R2 (dl.chost.dev) 3rd official mirror", () => {
       throw new Error(`unexpected URL: ${url}`);
     }) as unknown as typeof fetch;
 
-    const release = await fetchLatestRelease({ fetch: fetchImpl, freshnessWaitMs: 200 });
+    const release = await fetchLatestRelease({
+      fetch: fetchImpl,
+      freshnessWaitMs: 200,
+      r2Mirror: {},
+    });
     expect(release.version).toBe("1.6.0");
     expect(release.discoverySource).toBe("cnb");
 
@@ -915,9 +953,9 @@ describe("Cloudflare R2 (dl.chost.dev) 3rd official mirror", () => {
     const sent: Array<Record<string, unknown>> = [];
     const ok = await reportReleaseDownload({
       version: "1.6.0",
-      source: selectInstallerReleaseArtifact(release, "macos-arm64").source,
-      finalUrl: "https://dl.chost.dev/releases/v1.6.0/codexhost-1.6.0-macos-arm64.dmg",
-      assetName: "codexhost-1.6.0-macos-arm64.dmg",
+      source: selectInstallerReleaseArtifact(release, "macos-arm64", { r2Mirror: true }).source,
+      finalUrl: "https://dl.chost.dev/releases/v1.6.0/boft-cli-1.6.0-macos-arm64.dmg",
+      assetName: "boft-cli-1.6.0-macos-arm64.dmg",
       platform: "macos-arm64",
       distribution: "installer",
       dataDirectory: root,
@@ -932,7 +970,7 @@ describe("Cloudflare R2 (dl.chost.dev) 3rd official mirror", () => {
       {
         version: "1.6.0",
         source: "r2",
-        asset: "codexhost-1.6.0-macos-arm64.dmg",
+        asset: "boft-cli-1.6.0-macos-arm64.dmg",
         platform: "macos-arm64",
         channel: "app",
       },
