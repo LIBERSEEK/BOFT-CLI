@@ -29,11 +29,7 @@ import {
   type RendererSettingsPageMountContext,
   type RendererSettingsPageRegistry,
 } from "./core.js";
-import {
-  createRendererSettingsBrandGlyph,
-  createRendererSettingsIcon,
-  type RendererSettingsIconName,
-} from "./icons.js";
+import { createRendererSettingsIcon, type RendererSettingsIconName } from "./icons.js";
 import { createRendererColoredBrandMark } from "../renderer-brand-mark.js";
 import {
   DEFAULT_RENDERER_SETTINGS_MESSAGES,
@@ -412,7 +408,7 @@ function aboutPage(
       brand.className = "settings-about-brand";
       const mark = document.createElement("span");
       mark.className = "settings-about-brand__mark";
-      mark.append(createRendererSettingsBrandGlyph(24));
+      mark.append(createRendererColoredBrandMark(document, 28));
       const brandMeta = document.createElement("div");
       brandMeta.className = "settings-about-brand__meta";
       const titleRow = document.createElement("div");

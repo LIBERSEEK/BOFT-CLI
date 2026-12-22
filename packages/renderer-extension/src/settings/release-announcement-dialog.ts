@@ -1,6 +1,6 @@
 import type { ReleaseAnnouncement, ReleaseAnnouncementContent } from "@codexhost/shared-contracts";
 
-import { createRendererSettingsBrandGlyph, createRendererSettingsIcon } from "./icons.js";
+import { createRendererSettingsBrandIcon, createRendererSettingsIcon } from "./icons.js";
 import { rendererSettingsMessages, type RendererSettingsLocale } from "./localization.js";
 import dialogCss from "./release-announcement-dialog.css";
 
@@ -138,7 +138,7 @@ export function openReleaseAnnouncementDialog(
     badge.className = extraClassName
       ? `release-announcement__version-badge ${extraClassName}`
       : "release-announcement__version-badge";
-    const glyph = createRendererSettingsBrandGlyph(14);
+    const glyph = createRendererSettingsBrandIcon(14, ownerDocument);
     const label = ownerDocument.createElement("span");
     label.textContent = versionLabel;
     badge.append(glyph, label);

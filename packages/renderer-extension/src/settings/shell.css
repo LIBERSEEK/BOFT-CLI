@@ -25,6 +25,12 @@
   --settings-danger-border: light-dark(#f3c7c3, rgb(239 68 68 / 22%));
   --settings-success: light-dark(#16784a, #4ade80);
   --settings-elevated: light-dark(#ffffff, #2c2c2e);
+  --settings-surface-strong: light-dark(rgb(15 23 42 / 6%), rgb(255 255 255 / 6%));
+  --settings-segmented-selected: light-dark(#ffffff, #48484a);
+  --settings-segmented-shadow:
+    0 0 0 0.5px light-dark(rgb(15 23 42 / 6%), rgb(0 0 0 / 4%)),
+    0 3px 1px 0 light-dark(rgb(15 23 42 / 4%), rgb(0 0 0 / 4%)),
+    0 3px 8px 0 light-dark(rgb(15 23 42 / 10%), rgb(0 0 0 / 12%));
   --settings-dialog-shadow: light-dark(
     0 24px 64px rgb(15 23 42 / 16%),
     0 24px 64px rgb(0 0 0 / 38%)
@@ -3267,6 +3273,7 @@
     --settings-active: Highlight;
     --settings-focus: Highlight;
     --settings-elevated: Canvas;
+    --settings-surface-strong: Canvas;
     --settings-primary: ButtonFace;
     --settings-primary-hover: Highlight;
     --settings-primary-text: ButtonText;
