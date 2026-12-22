@@ -197,7 +197,7 @@ describe("real ACP background owner lifecycle", () => {
     const child = {
       nativeSubagentId: "00000000-0000-4000-8000-000000000002",
       description: "Researcher",
-      role: "Researcher",
+      role: "research",
     };
     expect(projected).toContainEqual(
       expect.objectContaining({

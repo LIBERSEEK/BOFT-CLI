@@ -22,6 +22,7 @@ import { projectClaudeAccountUsage } from "./account-usage.js";
 
 import { resolveClaudeCodeExecutable, withNodeRuntimeOnPath } from "./command.js";
 import { withCloseFailureDetail } from "./close-diagnostics.js";
+import { applyGatewayModelCatalog } from "./gateway-models.js";
 import {
   mergeClaudeModelPickerOptions,
   readClaudeUserModelPicker,
@@ -1769,8 +1770,9 @@ export class ClaudeSdkModelInspector implements ClaudeModelInspector {
 
   async inspect(): Promise<ClaudeModelInspectionSnapshot> {
     const timeout = rejectAfter(this.#inspectTimeoutMs, "Claude SDK Model inspection timed out");
+    let snapshot: ClaudeModelInspectionSnapshot;
     try {
-      return await Promise.race([
+      snapshot = await Promise.race([
         (async () => {
           const activeQuery = await this.#createQuery();
           const initialized = await activeQuery.initializationResult();
@@ -1791,6 +1793,7 @@ export class ClaudeSdkModelInspector implements ClaudeModelInspector {
       timeout.cancel();
       await this.close();
     }
+    return applyGatewayModelCatalog(snapshot, this.#environment);
   }
 
   close(): Promise<void> {
