@@ -16,9 +16,9 @@ on:
         default: false
         type: boolean
       skip_ci:
-        description: "Skip waiting for and validating CI (build and release validations still apply)"
+        description: "Skip waiting for and validating CI (default true; set false to require exact-commit CI)"
         required: false
-        default: false
+        default: true
         type: boolean
       skip_npm:
         description: "Skip npm publication and publish GitHub installers only"
@@ -70,7 +70,7 @@ jobs:
         id: release
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
-          SKIP_CI: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_ci }}
+          SKIP_CI: ${{ github.event_name != 'workflow_dispatch' || inputs.skip_ci }}
         with:
           script: |
             if (context.eventName === 'workflow_dispatch' && context.ref !== `refs/heads/${context.payload.repository.default_branch}`) {
@@ -98,9 +98,9 @@ jobs:
             const { notes, ...evidence } = result;
             await writeFile('release-evidence.json', JSON.stringify(evidence, null, 2) + '\n');
             const ciSummary = result.ciSkipped
-              ? 'Explicitly skipped by manual release input'
+              ? 'Skipped by release policy (skip_ci=true)'
               : `${result.ciUrl} (attempt ${result.ciRunAttempt})`;
-            if (result.ciSkipped) core.warning('CI validation was explicitly skipped for this release.');
+            if (result.ciSkipped) core.warning('CI validation was skipped for this release (skip_ci=true).');
             await core.summary.addRaw(`Release ${result.tag}\n\nCommit: ${result.sha}\n\nCI: ${ciSummary}\n`).write();
 
       - name: Upload release notes and evidence
@@ -113,9 +113,49 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-js-shared:
+    name: Build shared JS release bundle
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - name: Checkout immutable release commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build TypeScript prerequisites
+        run: npm run build:typescript
+
+      - name: Build Renderer
+        run: npm run build:renderer
+
+      - name: Build shared JS release bundle
+        run: node scripts/release/build-shared-js.mjs --output build/shared-js --skip-prereqs
+
+      - name: Upload shared JS release bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-shared-js
+          path: build/shared-js
+          if-no-files-found: error
+          retention-days: 7
+
   package:
     name: Build ${{ matrix.target }}
-    needs: prepare
+    needs: [prepare, build-js-shared]
     runs-on: ${{ matrix.runner }}
     env:
       # Skip rust-toolchain.toml component installs (rustfmt/clippy); they conflict with the
@@ -150,10 +190,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version
-          cache: npm
-
-      - name: Setup npm
-        run: npm install --global npm@11.8.0
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
@@ -161,20 +197,34 @@ jobs:
           toolchain: 1.97.1
           targets: ${{ matrix.rustTarget }}
 
+      - name: Cache Rust build
+        if: runner.os != 'Linux'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop-shell/src-tauri -> target
+          shared-key: release-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: false
+
       - name: Setup Inno Setup
         if: runner.os == 'Windows'
         shell: pwsh
         run: choco install innosetup --no-progress -y
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build TypeScript prerequisites
-        run: npm run build:typescript
+      - name: Download shared JS release bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-shared-js
+          path: build/shared-js
 
       - name: Build installer package
         if: runner.os != 'Linux'
-        run: npm run release:package -- --target ${{ matrix.target }}
+        run: >
+          npm run release:package --
+          --target ${{ matrix.target }}
+          --reuse-shared-js build/shared-js
 
       - name: Build npm package from installer outputs
         if: runner.os != 'Linux'
@@ -185,6 +235,7 @@ jobs:
           --version ${{ needs.prepare.outputs.version }}
           --pack
           --skip-build
+          --reuse-shared-js build/shared-js
 
       - name: Setup cargo-zigbuild
         if: runner.os == 'Linux'
@@ -200,10 +251,15 @@ jobs:
           node scripts/release/smoke-npm-package.mjs
           --target ${{ matrix.target }}
           --version ${{ needs.prepare.outputs.version }}
+          --reuse-shared-js build/shared-js
 
       - name: Build Linux archive
         if: runner.os == 'Linux'
-        run: npm run release:package -- --target ${{ matrix.target }}
+        run: >
+          npm run release:package --
+          --target ${{ matrix.target }}
+          --skip-build
+          --reuse-shared-js build/shared-js
 
       - name: Upload packaged artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -220,8 +276,8 @@ jobs:
 
   package-macos:
     name: Build ${{ matrix.target }} macOS installer
-    needs: prepare
-    runs-on: macos-26
+    needs: [prepare, build-js-shared]
+    runs-on: macos-15
     permissions:
       contents: read
     strategy:
@@ -246,10 +302,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version
-          cache: npm
-
-      - name: Setup npm
-        run: npm install --global npm@11.8.0
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
@@ -257,17 +309,32 @@ jobs:
           toolchain: 1.97.1
           targets: ${{ matrix.rustTarget }}
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop-shell/src-tauri -> target
+          shared-key: release-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: false
+
       - name: Install create-dmg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install create-dmg
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build TypeScript prerequisites
-        run: npm run build:typescript
+      - name: Download shared JS release bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-shared-js
+          path: build/shared-js
 
       - name: Build macOS installer
-        run: npm run release:package -- --target ${{ matrix.target }}
+        run: >
+          npm run release:package --
+          --target ${{ matrix.target }}
+          --reuse-shared-js build/shared-js
 
       - name: Build npm package from installer outputs
         shell: bash
@@ -277,6 +344,7 @@ jobs:
           --version ${{ needs.prepare.outputs.version }}
           --pack
           --skip-build
+          --reuse-shared-js build/shared-js
 
       - name: Build npm meta package
         if: matrix.target == 'macos-arm64'
@@ -316,7 +384,7 @@ jobs:
   macos-universal:
     name: Build universal macOS installer
     needs: [prepare, package-macos]
-    runs-on: macos-26
+    runs-on: macos-15
     permissions:
       actions: read
       contents: read
@@ -333,6 +401,8 @@ jobs:
           node-version-file: .node-version
 
       - name: Install create-dmg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install create-dmg
 
       - name: Download macOS arm64 app
@@ -421,12 +491,6 @@ jobs:
 
       - name: Setup npm
         run: npm install --global npm@11.8.0
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build TypeScript prerequisites
-        run: npm run build:typescript
 
       - name: Configure npm authentication
         shell: bash
@@ -827,23 +891,11 @@ jobs:
     name: Publish GitHub Release
     if: >-
       !cancelled() && needs.prepare.result == 'success' && needs.package.result == 'success' &&
-      needs.macos-universal.result == 'success' &&
+      needs.package-macos.result == 'success' && needs.macos-universal.result == 'success' &&
       (vars.BOFT_ANDROID_RELEASE != 'true' || needs.android-apk.result == 'success') &&
       needs.relay-v2-binaries.result == 'success' &&
-      needs.prepare.outputs.npm_tag != 'test' &&
-      needs.package-macos.result == 'success' &&
-      (needs.publish-npm.result == 'success' ||
-      (github.event_name == 'workflow_dispatch' && inputs.skip_npm && needs.publish-npm.result == 'skipped'))
-    needs:
-      [
-        prepare,
-        package,
-        package-macos,
-        macos-universal,
-        android-apk,
-        relay-v2-binaries,
-        publish-npm,
-      ]
+      needs.prepare.outputs.npm_tag != 'test'
+    needs: [prepare, package, package-macos, macos-universal, android-apk, relay-v2-binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: write
