@@ -183,7 +183,7 @@ export const storageWorktreesEnglish: StorageWorktreesMessages =
     dirtyDeleteCancel: "Cancel",
     deleteSuccess: "Worktree removed. Local Git branch kept.",
     deleteMultipleSuccess: (count) => `Removed ${count} worktrees. Local Git branches kept.`,
-    dataTitle: "CodexHost data & cache",
+    dataTitle: "BOFT CLI data & cache",
     dataLoading: "Checking storage…",
     dataSummary: (dataSize, cacheSize) =>
       cacheSize
@@ -295,7 +295,7 @@ export const storageWorktreesChinese: StorageWorktreesMessages =
     dirtyDeleteCancel: "取消",
     deleteSuccess: "已删除 Worktree，本地 Git 分支已保留。",
     deleteMultipleSuccess: (count) => `已删除 ${count} 个 Worktree，本地 Git 分支已保留。`,
-    dataTitle: "CodexHost 数据与缓存",
+    dataTitle: "BOFT CLI 数据与缓存",
     dataLoading: "正在统计数据目录…",
     dataSummary: (dataSize, cacheSize) =>
       cacheSize
