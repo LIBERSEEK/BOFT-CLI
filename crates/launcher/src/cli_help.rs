@@ -64,10 +64,6 @@ pub(crate) fn subcommand_usage(arguments: &[String]) -> Option<&'static str> {
         "status" => ("boft status", None),
         "autostart" => ("boft autostart on|off|status", None),
         "shortcut" => (crate::shortcut::USAGE, None),
-        "macos-signing" => (
-            "boft macos-signing status|setup|remove [--app <path>] [--json]",
-            None,
-        ),
         "console" => ("boft console", None),
         "update" => ("boft update", None),
         "launch-prefs" => (
