@@ -3205,7 +3205,7 @@
 
 @media (max-width: 767px), (pointer: coarse) {
   .composerDock {
-    padding-bottom: max(6px, env(safe-area-inset-bottom));
+    padding-bottom: max(4px, calc(env(safe-area-inset-bottom) - 23px));
   }
 
   .textarea {
@@ -4367,12 +4367,16 @@
   }
 
   .composerDock {
-    padding: 6px 10px max(6px, env(safe-area-inset-bottom));
+    padding: 6px 10px max(4px, calc(env(safe-area-inset-bottom) - 23px));
   }
 }
 
 :global([data-phone]) .headerIdentity {
   padding-left: 44px;
+}
+
+:global([data-phone]) .composerDock {
+  padding-bottom: max(4px, calc(env(safe-area-inset-bottom) - 23px));
 }
 
 /* Native wallpaper frosted glass alignment (matches MessageItem & InputBar) */
