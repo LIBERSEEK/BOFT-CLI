@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { en, zh } from "../src/client/locales.ts";
+import { en, zh } from "./locale-test-dicts.ts";
 import {
   classifyDefaultSessionImportError,
   createWebSessionImportHostAdapter,

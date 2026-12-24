@@ -671,6 +671,7 @@ if (userArguments.length === 0) {
   userArguments[0] === "project" ||
   userArguments[0] === "delegate" ||
   userArguments[0] === "thread" ||
+  userArguments[0] === "group" ||
   userArguments[0] === "role" ||
   userArguments[0] === "client" ||
   userArguments[0] === "events"
@@ -703,6 +704,7 @@ if (userArguments.length === 0) {
       "  boft harness inspect ...",
       "  boft delegate start ...",
       "  boft thread send|cancel|read|wait|watch|watches|list|file ...",
+      "  boft group list|read|post|member|reset|memory ...",
       "  boft role list|check ...",
       "  boft client add|list|remove ...",
       "  boft events [--after <id>] [--limit <n>] [--follow true|false]",

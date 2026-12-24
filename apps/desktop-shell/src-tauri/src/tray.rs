@@ -134,11 +134,14 @@ pub(crate) fn install(app: &AppHandle, locale: &str) -> tauri::Result<()> {
             &quit_item,
         ],
     )?;
-    TrayIconBuilder::with_id("codexhost")
+    let builder = TrayIconBuilder::with_id("codexhost")
         .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
         .tooltip("BOFT CLI")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(false);
+    #[cfg(target_os = "macos")]
+    let builder = builder.icon_as_template(true);
+    builder
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,

@@ -23,3 +23,9 @@
 :global(body[data-ds-dark-theme]) .hostBadgeText {
   fill: #151517;
 }
+
+.mark {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}

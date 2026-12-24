@@ -9,8 +9,9 @@ export function BoftMark({ size, className }: SidebarBrandMarkOwnerProps & { cla
       src="/assets/boft-icon.png"
       width={size}
       height={size}
-      className={className}
+      className={className ? `${css.mark} ${className}` : css.mark}
       alt="BOFT CLI"
+      draggable={false}
     />
   );
 }

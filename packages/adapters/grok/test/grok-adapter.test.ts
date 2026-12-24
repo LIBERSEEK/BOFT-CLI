@@ -4,7 +4,7 @@ import type {
   RequestPermissionResponse,
 } from "@agentclientprotocol/sdk";
 import type { HarnessOutput, HostEvent } from "@codexhost/harness-adapter";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path, { resolve } from "node:path";
 import {
@@ -34,6 +34,8 @@ import {
 } from "../src/index.js";
 
 import { parseGrokQuestionRequest } from "../src/grok-questions.js";
+import * as quota from "../src/grok-credits.js";
+import { unifiedFixture } from "./unified-quota-fixture.js";
 import { writeUnifiedGrokSession } from "./unified-storage-fixture.js";
 
 function gatewayModelRef(modelId: string) {
@@ -2681,12 +2683,10 @@ describe("Grok Adapter ACP projection", () => {
     await adapter.close();
   });
 
-  it("emits turn.completed without waiting for the credits refresh", async () => {
+  it("refreshes Grok account credits without delaying Turn completion", async () => {
+    const pending = Promise.withResolvers<void>();
+    let fetches = 0;
     let uuid = 0;
-    let releaseCredits: (() => void) | undefined;
-    const creditsGate = new Promise<void>((resolve) => {
-      releaseCredits = resolve;
-    });
     const transport = new FakeGrokTransport();
     const adapter = new GrokAdapter(
       {},
@@ -2694,9 +2694,10 @@ describe("Grok Adapter ACP projection", () => {
         randomUUID: () => `grok-id-${++uuid}`,
         createTransport: () => transport,
         fetchCredits: async () => {
-          await creditsGate;
+          fetches += 1;
+          if (fetches > 1) await pending.promise;
           return {
-            usedPercent: 42,
+            usedPercent: Math.min(fetches * 10, 100),
             periodType: "weekly",
             fetchedAt: "2026-08-15T00:00:00.000Z",
           };
@@ -2705,54 +2706,38 @@ describe("Grok Adapter ACP projection", () => {
     );
     const opened = await adapter.open({ kind: "create", cwd: "/synthetic" });
     if (!opened.ok) throw new Error(opened.error.message);
+    await adapter.refreshCredits();
+    const fetchesAfterOpen = fetches;
+    expect(fetchesAfterOpen).toBeGreaterThan(0);
+
     const session = opened.value;
     const iterator = session.outputs[Symbol.asyncIterator]();
-    const turnId = hostTurnIdSchema.parse("turn-credits-deferred");
+    const turnId = hostTurnIdSchema.parse("turn-credits-refresh");
     await expect(
       session.execute({ type: "turn.start", turnId, input: [{ type: "text", text: "hello" }] }),
     ).resolves.toEqual({ ok: true, value: { turnId } });
     expect((await nextEvent(iterator)).type).toBe("turn.started");
     transport.finish(
       { stopReason: "end_turn" },
-      { inputTokens: 10, outputTokens: 2, totalTokens: 12, costUsdTicks: 1000 },
-    );
-    // turn.completed must arrive even though the billing fetch is still blocked on the gate.
-    for (;;) {
-      const event = await nextEvent(iterator);
-      if (event.type === "turn.completed") {
-        expect(event).toMatchObject({ turnId, outcome: { status: "succeeded" } });
-        break;
-      }
-    }
-    expect(adapter.credits()).toBeNull();
-    releaseCredits?.();
-    await expect(adapter.refreshCredits()).resolves.toMatchObject({ usedPercent: 42 });
-    await adapter.close();
-  });
-
-  it("throttles repeated credits refreshes within the TTL", async () => {
-    let fetches = 0;
-    const adapter = new GrokAdapter(
-      {},
       {
-        randomUUID: vi.fn(() => "id"),
-        createTransport: () => new FakeGrokTransport(),
-        fetchCredits: async () => {
-          fetches += 1;
-          return {
-            usedPercent: 10,
-            periodType: "weekly",
-            fetchedAt: "2026-08-15T00:00:00.000Z",
-          };
-        },
+        inputTokens: 10,
+        outputTokens: 2,
+        totalTokens: 12,
+        costUsdTicks: 1000,
       },
     );
-    await expect(adapter.refreshCredits()).resolves.toMatchObject({ usedPercent: 10 });
-    expect(fetches).toBe(1);
-    // A second refresh inside the TTL window reuses the cached snapshot without a billing call.
-    await expect(adapter.refreshCredits()).resolves.toMatchObject({ usedPercent: 10 });
-    expect(fetches).toBe(1);
-    await adapter.close();
+    try {
+      for (;;) {
+        if ((await nextEvent(iterator)).type === "turn.completed") break;
+      }
+      await vi.waitFor(() => expect(fetches).toBeGreaterThan(fetchesAfterOpen));
+      pending.resolve();
+      expect((await nextEvent(iterator)).type).toBe("session.accountCredits.changed");
+      expect(adapter.credits()?.usedPercent).toBe(fetches * 10);
+    } finally {
+      pending.resolve();
+      await adapter.close();
+    }
   });
 
   it("closes pending approvals immediately when the Turn is cancelled", async () => {
@@ -2793,6 +2778,116 @@ describe("Grok Adapter ACP projection", () => {
     }
     await adapter.close();
   });
+
+  it("clears Composer quota when the native Grok login changes between turns", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "grok-login-"));
+    const fixture = await unifiedFixture(
+      root,
+      `console.log(JSON.stringify({
+      status: "ok", period: "weekly", usedPercent: 21, resetsAt: "2099-09-08T00:00:00Z"
+    }));`,
+    );
+    const adapter = new GrokAdapter(fixture, {
+      createTransport: () => new FakeGrokTransport(),
+      randomUUID: () => "login-test",
+    });
+    try {
+      const opened = await adapter.open({ kind: "create", cwd: root });
+      if (!opened.ok) throw new Error(opened.error.message);
+      expect((await adapter.refreshCredits())?.usedPercent).toBe(21);
+      const iterator = opened.value.outputs[Symbol.asyncIterator]();
+      const changed = nextEvent(iterator);
+      await writeFile(path.join(root, "auth.json"), "{}");
+      expect((await changed).type).toBe("session.accountCredits.changed");
+      expect(adapter.credits()).toBeNull();
+    } finally {
+      await adapter.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["expiry", "overlap", "overlap failure"])(
+    "notifies after post-Turn quota %s",
+    async (mode) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), "grok-notify-"));
+      const fixture = await unifiedFixture(root, "console.log(process.env.USAGE);");
+      const usage = (usedPercent: number) =>
+        JSON.stringify({
+          status: "ok",
+          period: "weekly",
+          usedPercent,
+          resetsAt: "2099-09-08T00:00:00Z",
+        });
+      const environment = { ...fixture.environment, USAGE: usage(21) };
+      const transport = new FakeGrokTransport();
+      const adapter = new GrokAdapter(
+        { command: fixture.command, environment },
+        {
+          createTransport: () => transport,
+          randomUUID: () => "quota-test",
+        },
+      );
+      const started = Promise.withResolvers<void>();
+      const releaseTurn = Promise.withResolvers<void>();
+      const releaseAccount = Promise.withResolvers<void>();
+      const fetch = quota.fetchGrokAccount;
+      const spy = vi.spyOn(quota, "fetchGrokAccount");
+      try {
+        const opened = await adapter.open({ kind: "create", cwd: root });
+        if (!opened.ok) throw new Error(opened.error.message);
+        expect((await adapter.refreshCredits())?.usedPercent).toBe(21);
+        const session = opened.value;
+        const iterator = session.outputs[Symbol.asyncIterator]();
+        const turnId = hostTurnIdSchema.parse("turn-notify");
+        await session.execute({
+          type: "turn.start",
+          turnId,
+          input: [{ type: "text", text: "hello" }],
+        });
+        if (mode === "expiry") vi.setSystemTime(Date.now() + 13 * 60_000);
+        spy.mockImplementation((input) =>
+          fetch({
+            ...input,
+            environment: { ...environment, USAGE: mode === "overlap" ? usage(42) : "invalid" },
+            readAuthFile: async (file) => {
+              if (input?.includePlan === false) await releaseTurn.promise;
+              else {
+                started.resolve();
+                await releaseAccount.promise;
+              }
+              return readFile(file, "utf8");
+            },
+          }),
+        );
+        transport.finish({ stopReason: "end_turn" });
+        while ((await nextEvent(iterator)).type !== "turn.completed") {
+          // Drain the Turn before allowing the background quota request to finish.
+        }
+        const refresh = adapter.refreshCredits();
+        const changed = nextEvent(iterator).then((event) => ({
+          type: event.type,
+          used: adapter.credits()?.usedPercent,
+        }));
+        const account = mode === "expiry" ? null : adapter.inspectAccount();
+        if (account) await started.promise;
+        releaseTurn.resolve();
+        await refresh;
+        releaseAccount.resolve();
+        await account;
+        expect(await changed).toEqual({
+          type: "session.accountCredits.changed",
+          used: mode === "overlap" ? 42 : undefined,
+        });
+      } finally {
+        releaseTurn.resolve();
+        releaseAccount.resolve();
+        spy.mockRestore();
+        vi.useRealTimers();
+        await adapter.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("forks an exact Native prefix at the requested Prompt Index", async () => {
     const transport = new FakeGrokTransport();

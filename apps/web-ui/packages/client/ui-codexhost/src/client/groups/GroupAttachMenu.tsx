@@ -1,12 +1,13 @@
 /** Group Chat composer `+` menu for image and file attachment picking. */
 import { useMemo } from "react";
-import { Image } from "lucide-react";
+import { Image01Icon } from "@hugeicons/core-free-icons";
 import type { TranslateNS } from "@deepseek-ai/dsh-client-ui-slots";
 import {
   IconPaperclipOutlineRegular,
   IconPlusOutlineMedium,
   Menu,
   Tooltip,
+  UiIcon,
   type MenuEntry,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import css from "./GroupChatPage.module.css";
@@ -35,7 +36,7 @@ export function GroupAttachMenu({
       {
         id: "image",
         label: t("composer.attachImage"),
-        icon: <Image size={14} strokeWidth={1.7} aria-hidden="true" />,
+        icon: <UiIcon icon={Image01Icon} size={14} aria-hidden="true" />,
       },
       {
         id: "file",

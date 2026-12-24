@@ -17,6 +17,8 @@ import coloredBrandCss from "./renderer-brand-mark.css";
 import accountsCss from "./settings/accounts.css";
 import delegationCss from "./settings/delegation.css";
 import aboutPageCss from "./settings/about-page.css";
+import updatesPageCss from "./settings/updates-page.css";
+import { createRendererUpdatePageCache } from "./settings/update-cache.js";
 import { RendererSettingsPageScope, type RendererSettingsPageDefinition } from "./settings/core.js";
 import { mountIdleReleaseControls } from "./settings/idle-release-controls.js";
 import { preferenceId } from "./settings/preference-ui.js";
@@ -56,6 +58,7 @@ interface WebSettingsMountOptions {
 
 let sharedConnectionDiagnostics: RendererConnectionDiagnostics | null = null;
 let sharedInstallationCache: CliInstallationCache | undefined;
+const sharedUpdatePageCache = createRendererUpdatePageCache();
 
 function getWebConnectionDiagnostics(
   client: RendererModelClient,
@@ -115,7 +118,7 @@ function getWebSettingsStyleSheet(): CSSStyleSheet {
   if (!cachedSettingsSheet) {
     cachedSettingsSheet = new CSSStyleSheet();
     cachedSettingsSheet.replaceSync(
-      `${tailwindCss}\n${settingsCss}\n${accountsCss}\n${delegationCss}\n${aboutPageCss}\n${consoleComponentsCss}\n${usageCss}\n${receiptCss}\n${coloredBrandCss}\n${WEB_LAYOUT_CSS}`,
+      `${tailwindCss}\n${settingsCss}\n${accountsCss}\n${delegationCss}\n${aboutPageCss}\n${updatesPageCss}\n${consoleComponentsCss}\n${usageCss}\n${receiptCss}\n${coloredBrandCss}\n${WEB_LAYOUT_CSS}`,
     );
   }
   return cachedSettingsSheet;
@@ -148,7 +151,10 @@ function mount(pageId: string, host: HTMLElement, options: WebSettingsMountOptio
     ...(modelClient.starGitHubRepository && {
       starGitHubRepository: modelClient.starGitHubRepository,
     }),
-    checkUpdate: () => modelClient.checkUpdate(),
+    checkUpdate: (params?: { force?: boolean }) => modelClient.checkUpdate(params),
+    listReleaseHistory: (params?: { force?: boolean; limit?: number }) =>
+      modelClient.listReleaseHistory?.(params) ??
+      Promise.resolve({ releases: [], fetchedAt: null, degraded: true }),
     startUpdate: () => modelClient.startUpdate(),
     readUpdateStatus: () => modelClient.readUpdateStatus(),
     getReleaseAnnouncement: (params?: { manual?: boolean }) =>
@@ -174,6 +180,9 @@ function mount(pageId: string, host: HTMLElement, options: WebSettingsMountOptio
       () => modelClient,
       undefined,
       () => modelClient,
+      undefined,
+      undefined,
+      sharedUpdatePageCache,
     ),
     resourcesPage(messages, modelClient),
   ].find((candidate) => candidate.id === pageId);
