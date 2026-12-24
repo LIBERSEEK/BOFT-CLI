@@ -39,6 +39,33 @@ export interface GroupLiveObserverTarget {
   readonly pendingKind?: GroupPendingInteractionKind | undefined;
 }
 
+export function isSameGroupLiveTargetList(
+  prev: readonly GroupLiveObserverTarget[],
+  next: readonly GroupLiveObserverTarget[],
+): boolean {
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i]!;
+    const b = next[i]!;
+    if (
+      a.status !== b.status ||
+      a.pendingKind !== b.pendingKind ||
+      a.member.memberId !== b.member.memberId ||
+      a.member.threadId !== b.member.threadId ||
+      a.member.displayName !== b.member.displayName ||
+      a.member.harnessId !== b.member.harnessId ||
+      a.member.roleSlug !== b.member.roleSlug ||
+      a.member.roleSnapshot?.name !== b.member.roleSnapshot?.name ||
+      a.member.roleSnapshot?.accentColor !== b.member.roleSnapshot?.accentColor ||
+      JSON.stringify(a.member.roleSnapshot?.avatar) !==
+        JSON.stringify(b.member.roleSnapshot?.avatar)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export interface GroupLiveObserverSyncInput {
   readonly active: boolean;
   readonly roomId: string | null;

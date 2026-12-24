@@ -13,9 +13,9 @@ import {
 import clsx from "clsx";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { resolveRemotePeerColor } from "@codexhost/shared-contracts/remote-peers";
-import type { GroupMember, GroupMemberUsageSnapshot, GroupRoom } from "@codexhost/shared-contracts";
+import type { GroupMember, GroupRoom } from "@codexhost/shared-contracts";
 import type { ModelCatalog } from "@deepseek-ai/dsh-api-remotes/client";
-import type { SessionId, SessionListState } from "@deepseek-ai/dsh-api-session-controller/client";
+import type { SessionListState } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { WorkspaceSnapshot } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session/client";
 import type { TranslateNS } from "@deepseek-ai/dsh-client-ui-slots";
@@ -44,23 +44,22 @@ import {
   deriveMemberRuntimeStatus,
   deriveRoomDelegatedThreads,
   isRemoteGroupPeerOffline,
+  isUnindexedRemoteMemberThread,
   resolveMemberHost,
   roomRemoteHostSummaries,
-  visibleRoomMembers,
   type RemotePeerSummaryLike,
 } from "./derive.ts";
 import { GroupAvatarPopover } from "./GroupAvatarPopover.tsx";
 import { GroupAvatarStack, MemberAvatar, resolveMemberAccent } from "./GroupAvatarStack.tsx";
 import type { MemberPreviewControl } from "./GroupMemberPreview.tsx";
 import { GroupSubsessionsMenu } from "./GroupSubsessionsMenu.tsx";
-import { CompactContextIcon, GroupUsagePopover } from "./GroupUsagePopover.tsx";
-import { groupsApi } from "./api.ts";
+import { CompactContextIcon } from "./GroupUsagePopover.tsx";
+import type { GroupUsageController } from "./use-group-usage.ts";
 import {
   formatGroupPercent,
   formatGroupUsd,
   resolveContextTone,
   resolveMemberContextPercent,
-  summarizeGroupUsage,
 } from "./usage-summary.ts";
 import {
   GroupMemberHandoffModal,
@@ -83,6 +82,7 @@ import css from "./GroupChatPage.module.css";
 export interface GroupChatHeaderProps {
   readonly preview?: MemberPreviewControl | undefined;
   readonly room: GroupRoom;
+  readonly usage: GroupUsageController;
   readonly sessionList: SessionListState;
   readonly sessionStatuses: SessionStatusSnapshot;
   readonly groupStore: GroupStore;
@@ -231,6 +231,7 @@ const defaultHarnessLabelOf = (harnessId: string): string => harnessId;
 export const GroupChatHeader = memo(function GroupChatHeader({
   preview,
   room,
+  usage,
   sessionList,
   sessionStatuses,
   groupStore,
@@ -295,20 +296,18 @@ export const GroupChatHeader = memo(function GroupChatHeader({
     readonly memberId: string;
   } | null>(null);
   const [jumpHint, setJumpHint] = useState<string | null>(null);
-  const [usageSnapshotsByMemberId, setUsageSnapshotsByMemberId] = useState<
-    ReadonlyMap<string, GroupMemberUsageSnapshot>
-  >(() => new Map());
-  const [usageLoading, setUsageLoading] = useState(false);
-  const [usageError, setUsageError] = useState<string | null>(null);
-  const [compactingMemberIds, setCompactingMemberIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [memberCompactErrors, setMemberCompactErrors] = useState<ReadonlyMap<string, string>>(
-    () => new Map(),
-  );
-  const usageReqSeqRef = useRef(0);
-  const compactingRef = useRef<Set<string>>(new Set());
-  const prevRunningSignatureRef = useRef<string>("");
+  const {
+    members,
+    snapshotsByMemberId: usageSnapshotsByMemberId,
+    summary: usageSummary,
+    loading: usageLoading,
+    error: usageError,
+    compactingMemberIds,
+    memberCompactErrors,
+    busyMemberIds: runningMemberIds,
+    refresh: refreshUsage,
+    compactMember: handleCompactMember,
+  } = usage;
   const prevRoomIdRef = useRef(room.roomId);
   const translateRef = useRef(t);
   translateRef.current = t;
@@ -349,14 +348,6 @@ export const GroupChatHeader = memo(function GroupChatHeader({
     // finishes against its own room and must not repaint the header of the room now shown.
     setResettingMember(null);
     setResetError(null);
-    usageReqSeqRef.current += 1;
-    setUsageSnapshotsByMemberId(new Map());
-    setUsageError(null);
-    setUsageLoading(false);
-    compactingRef.current.clear();
-    setCompactingMemberIds(new Set());
-    setMemberCompactErrors(new Map());
-    prevRunningSignatureRef.current = "";
   }, [room.roomId]);
 
   useEffect(() => {
@@ -397,123 +388,15 @@ export const GroupChatHeader = memo(function GroupChatHeader({
     }
   }, [isMobileHeader]);
 
-  const members = visibleRoomMembers(room);
-  const { runningMemberIds, memberNeedsYouCount } = useMemo(() => {
-    const running = new Set<string>();
+  const memberNeedsYouCount = useMemo(() => {
     let needsYou = 0;
     for (const member of members) {
-      const runtime = deriveMemberRuntimeStatus(member, sessionList, sessionStatuses);
-      if (runtime.status === "running" || runtime.status === "needs-you") {
-        running.add(member.memberId);
-      }
-      if (runtime.status === "needs-you") {
+      if (deriveMemberRuntimeStatus(member, sessionList, sessionStatuses).status === "needs-you") {
         needsYou += 1;
       }
     }
-    return { runningMemberIds: running, memberNeedsYouCount: needsYou };
+    return needsYou;
   }, [members, sessionList, sessionStatuses]);
-
-  const refreshUsage = useCallback((): void => {
-    const targetRoomId = room.roomId;
-    const seq = ++usageReqSeqRef.current;
-    setUsageLoading(true);
-    void groupsApi
-      .inspectUsage({ roomId: targetRoomId })
-      .then((res) => {
-        if (usageReqSeqRef.current !== seq || activeRoomIdRef.current !== targetRoomId) return;
-        const next = new Map<string, GroupMemberUsageSnapshot>();
-        for (const entry of res.members) {
-          next.set(entry.memberId, entry);
-        }
-        setUsageSnapshotsByMemberId(next);
-        setUsageError(null);
-      })
-      .catch((err: unknown) => {
-        if (usageReqSeqRef.current !== seq || activeRoomIdRef.current !== targetRoomId) return;
-        const message = err instanceof Error ? err.message : String(err);
-        setUsageError(message);
-      })
-      .finally(() => {
-        if (usageReqSeqRef.current === seq && activeRoomIdRef.current === targetRoomId) {
-          setUsageLoading(false);
-        }
-      });
-  }, [room.roomId]);
-
-  const memberIdentitySignature = members.map((m) => `${m.memberId}:${m.threadId}`).join("|");
-  useEffect(() => {
-    refreshUsage();
-  }, [refreshUsage, memberIdentitySignature]);
-
-  useEffect(() => {
-    if (room.lastSeq === 0) return;
-    const timer = window.setTimeout(() => {
-      refreshUsage();
-    }, 700);
-    return () => window.clearTimeout(timer);
-  }, [room.roomId, room.lastSeq, refreshUsage]);
-
-  const runningSignature = [...runningMemberIds].sort().join(",");
-  useEffect(() => {
-    const prev = prevRunningSignatureRef.current;
-    prevRunningSignatureRef.current = runningSignature;
-    if (!prev) return;
-    const prevIds = prev.split(",").filter(Boolean);
-    const anySettled = prevIds.some((id) => !runningMemberIds.has(id));
-    if (!anySettled) return;
-    const timer = window.setTimeout(() => {
-      refreshUsage();
-    }, 600);
-    return () => window.clearTimeout(timer);
-  }, [runningSignature, runningMemberIds, refreshUsage]);
-
-  const usageSummary = useMemo(
-    () => summarizeGroupUsage(members, usageSnapshotsByMemberId),
-    [members, usageSnapshotsByMemberId],
-  );
-
-  const handleCompactMember = useCallback(
-    (member: GroupMember): void => {
-      const targetRoomId = room.roomId;
-      if (compactingRef.current.has(member.memberId)) return;
-      compactingRef.current.add(member.memberId);
-      setCompactingMemberIds(new Set(compactingRef.current));
-      setMemberCompactErrors((prev) => {
-        if (!prev.has(member.memberId)) return prev;
-        const next = new Map(prev);
-        next.delete(member.memberId);
-        return next;
-      });
-      void groupsApi
-        .compactMember({ roomId: targetRoomId, memberId: member.memberId })
-        .then(() => {
-          if (activeRoomIdRef.current !== targetRoomId) return;
-          setJumpHint(translateRef.current("usage.compactStarted", { name: member.displayName }));
-          refreshUsage();
-        })
-        .catch((err: unknown) => {
-          if (activeRoomIdRef.current !== targetRoomId) return;
-          const message = err instanceof Error ? err.message : String(err);
-          setMemberCompactErrors((prev) => {
-            const next = new Map(prev);
-            next.set(member.memberId, message);
-            return next;
-          });
-          setJumpHint(
-            translateRef.current("usage.compactFailed", {
-              name: member.displayName,
-              message,
-            }),
-          );
-        })
-        .finally(() => {
-          if (activeRoomIdRef.current !== targetRoomId) return;
-          compactingRef.current.delete(member.memberId);
-          setCompactingMemberIds(new Set(compactingRef.current));
-        });
-    },
-    [room.roomId, refreshUsage],
-  );
   const mixedRemoteHosts = useMemo(
     () => roomRemoteHostSummaries(room, workspacesSnapshot, peersByHostId),
     [room, workspacesSnapshot, peersByHostId],
@@ -622,14 +505,15 @@ export const GroupChatHeader = memo(function GroupChatHeader({
         })
       : t("filter.tooltip");
 
-  const isUnindexedRemoteThread = (member: GroupMember): boolean => {
-    const host = resolveMemberHost(member, room, workspacesSnapshot, peersByHostId);
-    if (!host.isRemote || member.harnessId !== "codex" || member.lastDeliveredSeq > 0) {
-      return false;
-    }
-    const sid = member.threadId as SessionId;
-    return sessionList.byId[sid] === undefined && sessionStatuses.get(sid) === undefined;
-  };
+  const isUnindexedRemoteThread = (member: GroupMember): boolean =>
+    isUnindexedRemoteMemberThread(
+      member,
+      room,
+      sessionList,
+      sessionStatuses,
+      workspacesSnapshot,
+      peersByHostId,
+    );
 
   const handleJumpMemberThread = (member: GroupMember): void => {
     if (isUnindexedRemoteThread(member)) {
@@ -996,6 +880,7 @@ export const GroupChatHeader = memo(function GroupChatHeader({
                 <GroupSubsessionsMenu
                   roomId={room.roomId}
                   summary={delegatedThreads}
+                  align="end"
                   onOpenSubsession={(threadId) =>
                     groupStore.jumpToMemberThread(room.roomId, threadId)
                   }
@@ -1395,37 +1280,18 @@ export const GroupChatHeader = memo(function GroupChatHeader({
                   </Tooltip>
                 )}
               </div>
-            </div>
-
-            <div className={css.headerActions}>
-              <GroupUsagePopover
-                room={room}
-                members={members}
-                snapshotsByMemberId={usageSnapshotsByMemberId}
-                summary={usageSummary}
-                loading={usageLoading}
-                error={usageError}
-                compactingMemberIds={compactingMemberIds}
-                memberCompactErrors={memberCompactErrors}
-                runningMemberIds={runningMemberIds}
-                workspacesSnapshot={workspacesSnapshot}
-                peersByHostId={peersByHostId}
-                harnessLabelOf={harnessLabelOf}
-                onRefresh={refreshUsage}
-                onCompactMember={handleCompactMember}
-                onJumpMemberThread={handleJumpMemberThread}
-                t={t}
-              />
-
               <GroupSubsessionsMenu
                 roomId={room.roomId}
                 summary={delegatedThreads}
+                align="start"
                 onOpenSubsession={(threadId) =>
                   groupStore.jumpToMemberThread(room.roomId, threadId)
                 }
                 t={t}
               />
+            </div>
 
+            <div className={css.headerActions}>
               {sharedMemorySupported && onOpenSharedMemory !== undefined && (
                 <Tooltip
                   label={t("header.memoryTooltip", { version: String(room.memoryVersion) })}

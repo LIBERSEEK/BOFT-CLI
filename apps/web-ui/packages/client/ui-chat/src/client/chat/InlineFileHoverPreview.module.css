@@ -8,12 +8,10 @@
   overflow: hidden;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-1);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-lg, 12px);
-  box-shadow: var(
-    --dsw-elevation-medium,
-    0 8px 28px color-mix(in srgb, var(--dsw-alias-label-primary) 14%, transparent)
-  );
+  border: 0;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  box-shadow: var(--dsw-elevation-panel);
   animation: hoverPreviewIn 110ms ease-out;
 }
 

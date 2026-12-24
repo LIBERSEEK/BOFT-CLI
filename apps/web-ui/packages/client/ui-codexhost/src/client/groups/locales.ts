@@ -473,6 +473,7 @@ export const en = {
   "stopRoom.dismiss": "Dismiss",
   "stopRoom.unknownTurnSkipped":
     "Some running members couldn’t be matched to an active Turn and were skipped to avoid aborting newer work. Stop them individually if still running.",
+  "composer.attachMenu": "Add files or images",
   "composer.attachImage": "Upload image",
   "composer.attach": "Upload file",
   "composer.uploading": "Uploading…",
@@ -1305,6 +1306,7 @@ export const zh: Record<GroupsLocaleKey, string> = {
   "stopRoom.dismiss": "关闭",
   "stopRoom.unknownTurnSkipped":
     "部分运行中的成员未能确认当前 Turn 身份，已跳过自动中止以避免误停较新任务；如仍在运行，请在对应成员卡片单独点击停止。",
+  "composer.attachMenu": "添加文件或图片",
   "composer.attachImage": "上传图片",
   "composer.attach": "上传文件",
   "composer.uploading": "上传中…",

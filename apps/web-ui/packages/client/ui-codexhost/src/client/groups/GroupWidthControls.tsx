@@ -73,7 +73,7 @@ function writeWidthPreference(width: number): void {
 export function resolveGroupContentWidth(columnWidth: number, preference: number | null): number {
   const max = Math.max(CONTENT_MIN, columnWidth - CONTENT_EDGE_BUDGET);
   if (preference !== null) return Math.min(Math.max(preference, CONTENT_MIN), max);
-  return Math.max(680, Math.min(columnWidth * 0.64, 920));
+  return Math.max(CONTENT_MIN, Math.min(columnWidth * 0.72, 768));
 }
 
 function wheelDeltaY(event: WheelEvent, scrollport: HTMLElement): number {

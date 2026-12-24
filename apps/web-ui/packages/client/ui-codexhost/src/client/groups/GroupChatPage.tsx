@@ -61,6 +61,8 @@ import {
   deriveRoomNeedsYou,
   isMemberHostOffline,
   isRemoteGroupPeerOffline,
+  isSameStringMap,
+  isUnindexedRemoteMemberThread,
   resolveMemberHost,
   visibleRoomMembers,
 } from "./derive.ts";
@@ -71,6 +73,7 @@ import {
   type PreviewSlot,
 } from "./GroupMemberPreview.tsx";
 import { GroupChatHeader } from "./GroupChatHeader.tsx";
+import { GroupUsagePopover } from "./GroupUsagePopover.tsx";
 import { GroupInteractionTray } from "./GroupInteractionTray.tsx";
 import { GroupMemberActionModals } from "./GroupMemberActionModals.tsx";
 import { GroupMemoryModal } from "./GroupMemoryModal.tsx";
@@ -95,6 +98,7 @@ import {
 import {
   GroupLiveObserver,
   inspectSessionLatestTurn,
+  isSameGroupLiveTargetList,
   type GroupLiveObserverTarget,
   type GroupLiveStopToken,
 } from "./live-observer.ts";
@@ -116,6 +120,7 @@ import {
 } from "./sender-filter.ts";
 import { ensureGroupChatRuntime } from "./chat-runtime.ts";
 import { effectiveActiveRoomId, type GroupStore } from "./store.ts";
+import { useGroupUsage } from "./use-group-usage.ts";
 import { useRemotePeers } from "./use-remote-peers.ts";
 import css from "./GroupChatPage.module.css";
 
@@ -171,43 +176,6 @@ export type GroupChatPageProps = GroupChatPageFace &
 const noopUnsubscribe = (): void => {};
 const STOP_PENDING_TIMEOUT_MS = 8_000;
 const EMPTY_MESSAGES: readonly GroupMessage[] = [];
-
-function sameLiveTarget(a: GroupLiveObserverTarget, b: GroupLiveObserverTarget): boolean {
-  return (
-    a.status === b.status &&
-    a.pendingKind === b.pendingKind &&
-    a.member.memberId === b.member.memberId &&
-    a.member.threadId === b.member.threadId &&
-    a.member.displayName === b.member.displayName &&
-    a.member.harnessId === b.member.harnessId &&
-    a.member.roleSlug === b.member.roleSlug &&
-    a.member.roleSnapshot?.name === b.member.roleSnapshot?.name &&
-    a.member.roleSnapshot?.accentColor === b.member.roleSnapshot?.accentColor &&
-    JSON.stringify(a.member.roleSnapshot?.avatar) === JSON.stringify(b.member.roleSnapshot?.avatar)
-  );
-}
-
-function sameLiveTargetList(
-  prev: readonly GroupLiveObserverTarget[],
-  next: readonly GroupLiveObserverTarget[],
-): boolean {
-  if (prev.length !== next.length) return false;
-  for (let i = 0; i < prev.length; i += 1) {
-    if (!sameLiveTarget(prev[i]!, next[i]!)) return false;
-  }
-  return true;
-}
-
-function sameStringMap(
-  prev: ReadonlyMap<string, string>,
-  next: ReadonlyMap<string, string>,
-): boolean {
-  if (prev.size !== next.size) return false;
-  for (const [key, value] of next) {
-    if (prev.get(key) !== value) return false;
-  }
-  return true;
-}
 
 export function GroupChatPage({
   SessionProvider,
@@ -519,7 +487,7 @@ export function GroupChatPage({
         }
       }
     }
-    if (sameLiveTargetList(prevLiveTargetsRef.current, result)) {
+    if (isSameGroupLiveTargetList(prevLiveTargetsRef.current, result)) {
       return prevLiveTargetsRef.current;
     }
     prevLiveTargetsRef.current = result;
@@ -554,7 +522,7 @@ export function GroupChatPage({
         if (cwd !== undefined) next.set(tid, cwd);
       }
     }
-    if (sameStringMap(prevMemberCwdMapRef.current, next)) {
+    if (isSameStringMap(prevMemberCwdMapRef.current, next)) {
       return prevMemberCwdMapRef.current;
     }
     prevMemberCwdMapRef.current = next;
@@ -1054,26 +1022,42 @@ export function GroupChatPage({
     reconnectPeer,
   } = useRemotePeers(workspacesSnapshot, { enabled: isPanelActive && room !== undefined });
 
+  const groupUsage = useGroupUsage({
+    room,
+    sessionList,
+    sessionStatuses,
+    onNotice: groupStore.showNotice,
+    t,
+  });
+
+  const handleJumpMember = useCallback(
+    (member: GroupMember): boolean => {
+      const currentRoom = roomRef.current;
+      if (currentRoom === undefined) return false;
+      if (
+        isUnindexedRemoteMemberThread(
+          member,
+          currentRoom,
+          sessionList,
+          sessionStatuses,
+          workspacesSnapshot,
+          remotePeersByHostId,
+        )
+      ) {
+        groupStore.showNotice(t("member.jumpPendingToast", { name: member.displayName }));
+        return false;
+      }
+      groupStore.jumpToMemberThread(currentRoom.roomId, member.threadId);
+      return true;
+    },
+    [groupStore, remotePeersByHostId, sessionList, sessionStatuses, t, workspacesSnapshot],
+  );
+
   const handleJumpMemberFromModal = useCallback(
     (member: GroupMember) => {
-      const currentRoom = roomRef.current;
-      if (currentRoom === undefined) return;
-      const host = resolveMemberHost(member, currentRoom, workspacesSnapshot, remotePeersByHostId);
-      const sid = member.threadId as SessionId;
-      const isUnindexedRemote =
-        host.isRemote &&
-        member.harnessId === "codex" &&
-        member.lastDeliveredSeq <= 0 &&
-        sessionList.byId[sid] === undefined &&
-        sessionStatuses.get(sid) === undefined;
-      if (isUnindexedRemote) {
-        groupStore.showNotice(t("member.jumpPendingToast", { name: member.displayName }));
-        return;
-      }
-      setAddMemberOpen(false);
-      groupStore.jumpToMemberThread(currentRoom.roomId, member.threadId);
+      if (handleJumpMember(member)) setAddMemberOpen(false);
     },
-    [groupStore, remotePeersByHostId, sessionList.byId, sessionStatuses, t, workspacesSnapshot],
+    [handleJumpMember],
   );
 
   const pendingDeliveries = useMemo(
@@ -1892,6 +1876,7 @@ export function GroupChatPage({
           <GroupChatHeader
             preview={previewControl}
             room={room}
+            usage={groupUsage}
             sessionList={sessionList}
             sessionStatuses={sessionStatuses}
             groupStore={groupStore}
@@ -2124,6 +2109,17 @@ export function GroupChatPage({
               onRevealAnnotation={handleRevealAnnotation}
               onSend={handleSend}
               onChangePolicy={handleChangePolicy}
+              footerDock={
+                <GroupUsagePopover
+                  room={room}
+                  usage={groupUsage}
+                  workspacesSnapshot={workspacesSnapshot}
+                  peersByHostId={remotePeersByHostId}
+                  harnessLabelOf={harnessLabelOf}
+                  onJumpMemberThread={handleJumpMember}
+                  t={t}
+                />
+              }
               voice={voice}
               voiceT={voiceT}
               t={t}

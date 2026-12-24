@@ -52,6 +52,7 @@ export function selectVisibleSubsessions(
 export interface GroupSubsessionsMenuProps {
   readonly roomId: string;
   readonly summary: GroupRoomDelegatedThreadsSummary;
+  readonly align?: "start" | "end" | undefined;
   readonly onOpenSubsession: (threadId: SessionId) => void;
   readonly t: TranslateNS<"codexhostGroups">;
 }
@@ -102,6 +103,7 @@ function statusDotClass(status: GroupDelegatedThreadStatus): string {
 export const GroupSubsessionsMenu = memo(function GroupSubsessionsMenu({
   roomId,
   summary,
+  align = "start",
   onOpenSubsession,
   t,
 }: GroupSubsessionsMenuProps): ReactNode {
@@ -155,8 +157,10 @@ export const GroupSubsessionsMenu = memo(function GroupSubsessionsMenu({
 
   const now = Date.now();
 
+  const tooltipAlign = align === "end" ? "end" : "center";
+
   const anchor = isActive ? (
-    <Tooltip label={tooltipLabel} side="bottom" align="end" portal>
+    <Tooltip label={tooltipLabel} side="bottom" align={tooltipAlign} disabled={open} portal>
       <button
         type="button"
         className={clsx(
@@ -182,7 +186,7 @@ export const GroupSubsessionsMenu = memo(function GroupSubsessionsMenu({
       </button>
     </Tooltip>
   ) : (
-    <Tooltip label={tooltipLabel} side="bottom" align="end" portal>
+    <Tooltip label={tooltipLabel} side="bottom" align={tooltipAlign} disabled={open} portal>
       <button
         type="button"
         className={clsx(css.idleBtn, open && css.idleBtnOpen)}
@@ -197,7 +201,14 @@ export const GroupSubsessionsMenu = memo(function GroupSubsessionsMenu({
   );
 
   return (
-    <Menu open={open} onClose={closeMenu} align="end" portal anchor={anchor}>
+    <Menu
+      open={open}
+      onClose={closeMenu}
+      align={align}
+      portal
+      className={css.menuAnchor}
+      anchor={anchor}
+    >
       <div
         className={css.popover}
         data-group-subsessions-popover=""

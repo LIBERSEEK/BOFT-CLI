@@ -870,3 +870,31 @@ export function resolveGroupEditorWorktreeState(input: {
   }
   return { canUseWorktree, noticeKind: "head-unresolved" };
 }
+
+/** True when a remote Codex member Thread has never received a turn and is not yet indexed locally. */
+export function isUnindexedRemoteMemberThread(
+  member: GroupMember,
+  room: GroupRoom,
+  sessionList: SessionListState,
+  sessionStatuses: SessionStatusSnapshot,
+  workspacesSnapshot?: Pick<WorkspaceSnapshot, "items"> | undefined,
+  peersByHostId?: ReadonlyMap<string, RemotePeerSummaryLike> | undefined,
+): boolean {
+  const host = resolveMemberHost(member, room, workspacesSnapshot, peersByHostId);
+  if (!host.isRemote || member.harnessId !== "codex" || member.lastDeliveredSeq > 0) {
+    return false;
+  }
+  const sid = member.threadId as SessionId;
+  return sessionList.byId[sid] === undefined && sessionStatuses.get(sid) === undefined;
+}
+
+export function isSameStringMap(
+  prev: ReadonlyMap<string, string>,
+  next: ReadonlyMap<string, string>,
+): boolean {
+  if (prev.size !== next.size) return false;
+  for (const [key, value] of next) {
+    if (prev.get(key) !== value) return false;
+  }
+  return true;
+}

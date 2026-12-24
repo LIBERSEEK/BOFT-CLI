@@ -12,8 +12,11 @@
   min-height: min(108px, 20%);
   min-width: 0;
   width: min(
-    var(--dsh-chat-content-width),
-    calc(100% - 2 * var(--dsh-composer-side-clearance) - var(--preview-shift))
+    var(--dsh-group-tracker-max-width, calc(var(--dsh-composer-card-max-width) - 4px)),
+    calc(
+      100% - 2 * var(--dsh-composer-side-clearance) - var(--preview-shift) - 2 *
+        var(--dsh-group-quick-inset, 2px)
+    )
   );
   margin-right: var(--preview-shift);
   margin-block: 6px;

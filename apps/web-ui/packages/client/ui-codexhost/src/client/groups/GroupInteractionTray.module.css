@@ -22,7 +22,7 @@
     100%,
     var(
       --dsh-composer-card-max-width,
-      min(calc(var(--dsh-chat-content-width, 732px) - 16px), 780px)
+      min(calc(var(--dsh-chat-content-width, 768px) + 20px), 940px)
     )
   );
   margin: 0 auto;

@@ -1,5 +1,10 @@
 /* Tri-state Group Chat header subsessions entry + restrained popover list. */
 
+.menuAnchor {
+  flex: none;
+  -webkit-app-region: no-drag;
+}
+
 .activePill {
   display: inline-flex;
   align-items: center;
@@ -18,6 +23,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
+  -webkit-app-region: no-drag;
   transition:
     background-color 120ms ease,
     border-color 120ms ease,
@@ -114,6 +120,7 @@
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
+  -webkit-app-region: no-drag;
   transition:
     background-color 120ms ease,
     border-color 120ms ease,

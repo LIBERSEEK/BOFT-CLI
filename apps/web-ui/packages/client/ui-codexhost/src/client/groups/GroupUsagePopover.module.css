@@ -1,59 +1,55 @@
-/* Group Chat header usage/context trigger pill & restrained popover panel. */
+/* Group Chat bottom-composer usage/context trigger pill (matches Regular Chat HostUsageDock & ContextMeter)
+   and upward floating member-breakdown popover. */
+
+.root {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+}
 
 .triggerBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  border-radius: var(--dsw-radius-md, 8px);
-  border: 0.5px solid var(--dsw-alias-border-l2);
+  gap: 10px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-pill);
+  corner-shape: round;
   background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
   font-variant-numeric: tabular-nums;
+  line-height: inherit;
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
   transition:
-    background-color 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease;
+    background-color var(--dsw-duration-fast) var(--dsw-ease-out),
+    color var(--dsw-duration-fast) var(--dsw-ease-out),
+    transform var(--dsw-duration-instant) var(--dsw-ease-snappy);
 }
 
-.triggerBtn:hover,
+.triggerBtn:focus-visible,
 .triggerBtnOpen {
   background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
 }
 
-.triggerBtnWarn {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 36%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
-  color: var(--dsw-alias-state-warn-primary);
+@media (hover: hover) and (pointer: fine) {
+  .triggerBtn:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-secondary);
+  }
 }
 
-.triggerBtnWarn:hover,
-.triggerBtnWarn.triggerBtnOpen {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 48%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);
-  color: var(--dsw-alias-state-warn-primary);
-}
-
-.triggerBtnCritical {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 36%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
-  color: var(--dsw-alias-state-error-primary);
-}
-
-.triggerBtnCritical:hover,
-.triggerBtnCritical.triggerBtnOpen {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 48%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);
-  color: var(--dsw-alias-state-error-primary);
+.triggerBtn:active {
+  transform: scale(var(--dsw-press-scale-sm));
 }
 
 .triggerBtn:focus-visible,
@@ -65,29 +61,66 @@
 }
 
 .triggerCost {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
-  font-weight: 550;
 }
 
-.triggerContextBadge {
-  font-size: 11px;
-  font-weight: 550;
+.triggerContext {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
   font-variant-numeric: tabular-nums;
-  opacity: 0.9;
 }
 
-@container (max-width: 600px) {
-  .triggerBtn {
-    padding: 0 7px;
-    gap: 4px;
-  }
+.triggerContextWarn {
+  color: var(--dsw-alias-state-warn-primary);
+}
 
-  .triggerContextBadge {
-    display: none;
-  }
+.triggerContextCritical {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.ringSvg {
+  flex: none;
+}
+
+.ringTrack {
+  fill: none;
+  stroke: var(--dsw-alias-border-l2);
+  stroke-width: 1.75;
+}
+
+.ringFill {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--dsw-duration-normal) var(--dsw-ease-out);
+}
+
+.ringFillWarn {
+  stroke: var(--dsw-alias-state-warn-primary);
+}
+
+.ringFillCritical {
+  stroke: var(--dsw-alias-state-error-primary);
 }
 
 /* ==================== Popover Surface ==================== */
+
+.panel {
+  position: fixed;
+  z-index: 1100;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--dsw-radius-lg);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-elevation-prominent);
+  cursor: default;
+}
 
 .popover {
   width: min(376px, calc(100vw - 24px));
@@ -468,6 +501,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .triggerBtn,
+  .ringFill,
   .refreshBtn,
   .contextFill,
   .compactBtn {

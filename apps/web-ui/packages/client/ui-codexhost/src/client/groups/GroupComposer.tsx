@@ -56,6 +56,7 @@ import {
   type GroupDraftAnnotation,
   type GroupPendingAttachment,
 } from "./composer-drafts.ts";
+import { GroupAttachMenu } from "./GroupAttachMenu.tsx";
 import { MemberAvatar, resolveMemberAccent } from "./GroupAvatarStack.tsx";
 import { resolveMemberHost, type RemotePeerSummaryLike } from "./derive.ts";
 import { useImeGuard } from "./ime-guard.ts";
@@ -119,6 +120,7 @@ export interface GroupComposerProps {
   readonly runningMemberIds?: ReadonlySet<string> | undefined;
   readonly stoppingAll?: boolean | undefined;
   readonly queueDock?: ReactNode | undefined;
+  readonly footerDock?: ReactNode | undefined;
   readonly willQueueForContent?:
     ((content: string, replyToMemberId?: string) => boolean) | undefined;
   readonly onStopAll?: (() => void) | undefined;
@@ -235,44 +237,6 @@ function AtSignIcon({ size = 11 }: { readonly size?: number }): ReactNode {
   );
 }
 
-function ImageUploadIcon({ size = 15 }: { readonly size?: number }): ReactNode {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect
-        x="2"
-        y="2.75"
-        width="12"
-        height="10.5"
-        rx="2"
-        stroke="currentColor"
-        strokeWidth="1.35"
-      />
-      <circle cx="5.75" cy="6.25" r="1.1" fill="currentColor" />
-      <path
-        d="M2.5 11.25 6 8l2.5 2.5 2-1.75 3 2.5"
-        stroke="currentColor"
-        strokeWidth="1.35"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function PaperclipIcon({ size = 15 }: { readonly size?: number }): ReactNode {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M11.6 4.6 6.2 10a1.7 1.7 0 1 0 2.4 2.4l5.4-5.4a3.2 3.2 0 0 0-4.5-4.5L3.8 8.2a4.7 4.7 0 0 0 6.6 6.6l4.4-4.4"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function FileChipIcon({ size = 14 }: { readonly size?: number }): ReactNode {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -321,6 +285,7 @@ export const GroupComposer = memo(function GroupComposer({
   runningMemberIds,
   stoppingAll = false,
   queueDock,
+  footerDock,
   willQueueForContent,
   onStopAll,
   onClearReply,
@@ -361,6 +326,7 @@ export const GroupComposer = memo(function GroupComposer({
   const [privateMode, setPrivateMode] = useState(false);
   const [replyWake, setReplyWake] = useState(true);
   const [replyMenuOpen, setReplyMenuOpen] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [pendingPolicy, setPendingPolicy] = useState<PendingReplyPolicy | null>(null);
   const [mentionMatch, setMentionMatch] = useState<MentionMatch | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -448,6 +414,7 @@ export const GroupComposer = memo(function GroupComposer({
     setPreviewAttachmentId(null);
     setMentionMatch(null);
     setReplyMenuOpen(false);
+    setAttachMenuOpen(false);
     policyQueueRef.current?.reset();
     setLocalError(null);
   }, [room.roomId]);
@@ -1246,6 +1213,15 @@ export const GroupComposer = memo(function GroupComposer({
     };
   }, [room, effectiveReply.members, workspacesSnapshot, peersByHostId, t]);
 
+  const attachDisabled = sending || attachments.length >= MAX_GROUP_COMPOSER_ATTACHMENTS;
+  const attachMenuOpenEffective = attachMenuOpen && !attachDisabled && !voiceLive;
+
+  useEffect(() => {
+    if (attachDisabled || voiceLive) {
+      setAttachMenuOpen(false);
+    }
+  }, [attachDisabled, voiceLive]);
+
   const handleReplyMenuSelect = (id: string): void => {
     setReplyMenuOpen(false);
     setLocalError(null);
@@ -1751,31 +1727,18 @@ export const GroupComposer = memo(function GroupComposer({
             {!voiceLive && (
               <div className={css.composerToolbarLeft}>
                 {attachmentsSupported && (
-                  <>
-                    <Tooltip label={t("composer.attachImage")} side="top">
-                      <button
-                        type="button"
-                        className={css.attachBtn}
-                        aria-label={t("composer.attachImage")}
-                        disabled={sending || attachments.length >= MAX_GROUP_COMPOSER_ATTACHMENTS}
-                        onClick={() => imageInputRef.current?.click()}
-                      >
-                        <ImageUploadIcon size={15} />
-                      </button>
-                    </Tooltip>
-
-                    <Tooltip label={t("composer.attach")} side="top">
-                      <button
-                        type="button"
-                        className={css.attachBtn}
-                        aria-label={t("composer.attach")}
-                        disabled={sending || attachments.length >= MAX_GROUP_COMPOSER_ATTACHMENTS}
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        <PaperclipIcon size={15} />
-                      </button>
-                    </Tooltip>
-                  </>
+                  <GroupAttachMenu
+                    open={attachMenuOpenEffective}
+                    disabled={attachDisabled}
+                    t={t}
+                    onToggle={() => {
+                      setReplyMenuOpen(false);
+                      setAttachMenuOpen((v) => !v);
+                    }}
+                    onClose={() => setAttachMenuOpen(false)}
+                    onSelectImage={() => imageInputRef.current?.click()}
+                    onSelectFile={() => fileInputRef.current?.click()}
+                  />
                 )}
 
                 {hasPerMessageOverride && (
@@ -1830,7 +1793,10 @@ export const GroupComposer = memo(function GroupComposer({
                         aria-label={`${t("composer.replyDefaultPrefix")} ${defaultReplyLabel}`}
                         aria-expanded={replyMenuOpen}
                         data-group-composer-default-policy-trigger=""
-                        onClick={() => setReplyMenuOpen((v) => !v)}
+                        onClick={() => {
+                          setAttachMenuOpen(false);
+                          setReplyMenuOpen((v) => !v);
+                        }}
                       >
                         <span className={css.replyTriggerPrefix}>
                           {t("composer.replyDefaultPrefix")}
@@ -1852,7 +1818,10 @@ export const GroupComposer = memo(function GroupComposer({
                         title={replyTriggerTooltip}
                         aria-label={`${t("composer.replyPrefix")} ${replyTriggerLabel}`}
                         aria-expanded={replyMenuOpen}
-                        onClick={() => setReplyMenuOpen((v) => !v)}
+                        onClick={() => {
+                          setAttachMenuOpen(false);
+                          setReplyMenuOpen((v) => !v);
+                        }}
                       >
                         {effectiveReply.kind === "members" &&
                           effectiveReply.members[0] !== undefined && (
@@ -2062,6 +2031,11 @@ export const GroupComposer = memo(function GroupComposer({
           />
         )}
       </div>
+      {footerDock !== undefined && (
+        <div className={css.composerFooterDock} data-group-composer-dock="">
+          {footerDock}
+        </div>
+      )}
     </div>
   );
 });
