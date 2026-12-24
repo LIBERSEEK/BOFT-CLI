@@ -39,6 +39,7 @@ import {
   deriveThreadForest,
   type SessionRowState,
 } from "@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts";
+import { PhoneSidebarProvider } from "@deepseek-ai/dsh-client-ui-primitives";
 import { GroupSidebarRowView } from "../src/client/groups/GroupSidebarRow.tsx";
 import { GroupSidebarSection } from "../src/client/groups/GroupSidebarSection.tsx";
 import { deriveSidebarGroupRooms } from "../src/client/groups/derive.ts";
@@ -906,5 +907,105 @@ describe("PR #2297 sidebar group delegation tree regressions", () => {
     act(() => transitiveRow!.click());
     act(() => offlineRow!.click());
     expect(harness.openSpy.mock.calls.length).toBe(callsBefore);
+  });
+
+  it("removes the trailing group expand chevron and toggles members when clicking the group row", () => {
+    const room = makeRoom("room-toggle", "Ops Squad", [
+      { memberId: "m-1", threadId: "t-1", displayName: "Codex" },
+    ]);
+    const harness = createHarness({ rooms: [room], sessions: [] });
+    const openRoomSpy = vi.spyOn(harness.groupStore, "openRoom");
+    const statusStore = createSnapshotStore<SessionStatusSnapshot>(
+      new Map<SessionId, SessionStatus>(),
+    );
+    const t = (key: string): string => key;
+    const phoneTarget = document.createElement("div");
+
+    const renderRow = ({
+      selected,
+      expanded,
+      onToggle,
+      closePhone,
+    }: {
+      selected: boolean;
+      expanded: boolean;
+      onToggle: () => void;
+      closePhone: () => void;
+    }) =>
+      createElement(
+        PhoneSidebarProvider,
+        {
+          target: phoneTarget,
+          backLabel: "Back",
+          open: true,
+          close: closePhone,
+          enterView: () => () => {},
+        },
+        createElement(GroupSidebarRowView, {
+          room,
+          rowKey: `group:${room.roomId}`,
+          placement: "section",
+          selected,
+          memberExpand: { expanded, hasMembers: true, onToggle },
+          groupStore: harness.groupStore,
+          sessionsList: harness.listStore,
+          sessionStatus: statusStore,
+          groupPanelId: "codexhost-group-chat",
+          t: t as never,
+        }),
+      );
+
+    // 1. Unselected + collapsed: clicking opens room, closes phone drawer, and expands members; no chevron button
+    const onToggle1 = vi.fn();
+    const closePhone1 = vi.fn();
+    const el1 = mount(
+      renderRow({ selected: false, expanded: false, onToggle: onToggle1, closePhone: closePhone1 }),
+    );
+    expect(el1.querySelector("[data-group-expand]")).toBeNull();
+    const row1 = el1.querySelector<HTMLElement>('[data-group-room-id="room-toggle"]')!;
+    act(() => row1.click());
+    expect(openRoomSpy).toHaveBeenCalledTimes(1);
+    expect(closePhone1).toHaveBeenCalledTimes(1);
+    expect(onToggle1).toHaveBeenCalledTimes(1);
+
+    // 2. Unselected + already expanded: clicking opens room without collapsing members
+    openRoomSpy.mockClear();
+    const onToggle2 = vi.fn();
+    const closePhone2 = vi.fn();
+    const el2 = mount(
+      renderRow({ selected: false, expanded: true, onToggle: onToggle2, closePhone: closePhone2 }),
+    );
+    act(() => el2.querySelector<HTMLElement>('[data-group-room-id="room-toggle"]')!.click());
+    expect(openRoomSpy).toHaveBeenCalledTimes(1);
+    expect(closePhone2).toHaveBeenCalledTimes(1);
+    expect(onToggle2).not.toHaveBeenCalled();
+
+    // 3. Selected + expanded: clicking toggles collapse without closing phone drawer or re-opening room
+    openRoomSpy.mockClear();
+    const onToggle3 = vi.fn();
+    const closePhone3 = vi.fn();
+    const el3 = mount(
+      renderRow({ selected: true, expanded: true, onToggle: onToggle3, closePhone: closePhone3 }),
+    );
+    const row3 = el3.querySelector<HTMLElement>('[data-group-room-id="room-toggle"]')!;
+    act(() => row3.click());
+    expect(onToggle3).toHaveBeenCalledTimes(1);
+    expect(openRoomSpy).not.toHaveBeenCalled();
+    expect(closePhone3).not.toHaveBeenCalled();
+
+    // Clicking the trailing menu button does not toggle expand or open room
+    onToggle3.mockClear();
+    const menuBtn = row3.querySelector<HTMLButtonElement>("button")!;
+    act(() => menuBtn.click());
+    expect(onToggle3).not.toHaveBeenCalled();
+    expect(openRoomSpy).not.toHaveBeenCalled();
+
+    // ArrowLeft collapses when expanded
+    act(() => {
+      row3.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(onToggle3).toHaveBeenCalledTimes(1);
   });
 });

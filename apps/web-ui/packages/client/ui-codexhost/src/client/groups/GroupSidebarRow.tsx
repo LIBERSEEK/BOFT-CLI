@@ -6,7 +6,6 @@ import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session/c
 import type { HostObservable, PropsLocale, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SidebarGroupMemberExpand } from "@deepseek-ai/dsh-client-ui-workspace/client";
 import {
-  IconChevronDownOutlineRegular,
   IconEditOutlineRegular,
   IconEllipsisOutlineRegular,
   IconPinFillRegular,
@@ -151,6 +150,9 @@ export const GroupSidebarRowView = memo(function GroupSidebarRowView({
             }
           : null;
 
+  const canExpand = memberExpand?.hasMembers === true;
+  const expanded = canExpand && memberExpand.expanded;
+
   const openRoom = (): void => {
     phoneSidebar?.close();
     groupStore.openRoom(room.roomId);
@@ -161,15 +163,27 @@ export const GroupSidebarRowView = memo(function GroupSidebarRowView({
     if (memberExpand?.hasMembers) memberExpand.onToggle();
   };
 
+  const handleRowClick = (): void => {
+    if (selected) {
+      if (canExpand) {
+        memberExpand.onToggle();
+        return;
+      }
+      openRoom();
+      return;
+    }
+    openRoom();
+    if (canExpand && !expanded) {
+      memberExpand.onToggle();
+    }
+  };
+
   const togglePin = (): void => {
     setMenuOpen(false);
     void groupStore
       .updateRoom({ roomId: room.roomId, pinned: !room.pinned })
       .catch(() => undefined);
   };
-
-  const canExpand = memberExpand?.hasMembers === true;
-  const expanded = canExpand && memberExpand.expanded;
 
   return (
     <div
@@ -180,7 +194,7 @@ export const GroupSidebarRowView = memo(function GroupSidebarRowView({
       aria-selected={selected}
       aria-expanded={canExpand ? expanded : undefined}
       className={clsx(css.row, selected && css.selected, menuOpen && css.menuOpen)}
-      onClick={openRoom}
+      onClick={handleRowClick}
       onContextMenu={(event) => {
         event.preventDefault();
         setMenuOpen(true);
@@ -197,7 +211,7 @@ export const GroupSidebarRowView = memo(function GroupSidebarRowView({
           return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          openRoom();
+          handleRowClick();
         }
         if (memberExpand?.hasMembers && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
           const extensionToggle = event.currentTarget.querySelector<HTMLButtonElement>(
@@ -286,25 +300,6 @@ export const GroupSidebarRowView = memo(function GroupSidebarRowView({
           </span>
         )}
         <span className={css.rowActions} data-row-actions="">
-          {canExpand && (
-            <button
-              type="button"
-              className={css.expandTrigger}
-              data-group-expand={room.roomId}
-              data-thread-icon-toggle=""
-              tabIndex={memberExpand.roving ? -1 : 0}
-              aria-label={t(expanded ? "row.hideMembers" : "row.showMembers", {
-                title: room.title,
-              })}
-              aria-expanded={expanded}
-              onClick={toggleExpand}
-            >
-              <IconChevronDownOutlineRegular
-                size={12}
-                className={clsx(css.expandChevron, !expanded && css.expandChevronCollapsed)}
-              />
-            </button>
-          )}
           <Menu
             open={menuOpen}
             onClose={() => setMenuOpen(false)}

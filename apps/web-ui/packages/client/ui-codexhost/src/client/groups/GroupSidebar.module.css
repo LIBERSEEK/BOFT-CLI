@@ -40,7 +40,6 @@
 .heading:focus-visible,
 .addButton:focus-visible,
 .row:focus-visible,
-.expandTrigger:focus-visible,
 .menuTrigger:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
@@ -412,41 +411,6 @@
   gap: 2px;
 }
 
-.expandTrigger {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
-  transition:
-    background var(--dsw-duration-fast) ease,
-    color var(--dsw-duration-fast) ease;
-}
-
-/* A sidebar extension can mount its own disclosure over the avatars. */
-.row:has(.avatarSlot > :global([data-cx-web-ext-mount]) button[aria-expanded]) .expandTrigger {
-  display: none;
-}
-
-.expandTrigger:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-}
-
-.expandChevron {
-  flex-shrink: 0;
-  transition: transform var(--dsw-duration-fast) var(--dsw-ease-out);
-}
-
-.expandChevronCollapsed {
-  transform: rotate(-90deg);
-}
-
 .metaCluster {
   display: inline-flex;
   align-items: center;
@@ -618,7 +582,6 @@
     display: none;
   }
 
-  .expandTrigger,
   .menuTrigger {
     display: grid;
     width: 44px;
@@ -669,7 +632,6 @@
   display: none;
 }
 
-:global([data-phone-drawer]) .expandTrigger,
 :global([data-phone-drawer]) .menuTrigger {
   display: grid;
   width: 44px;
@@ -686,7 +648,6 @@
   .heading,
   .chevron,
   .addButton,
-  .expandChevron,
   .metaCluster,
   .rowActions {
     animation: none;
