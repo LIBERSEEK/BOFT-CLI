@@ -995,10 +995,23 @@ describe("PR #2297 sidebar group delegation tree regressions", () => {
 
     // Clicking the trailing menu button does not toggle expand or open room
     onToggle3.mockClear();
-    const menuBtn = row3.querySelector<HTMLButtonElement>("button")!;
-    act(() => menuBtn.click());
+    const actionBtns = [...row3.querySelectorAll<HTMLButtonElement>("[data-row-actions] button")];
+    expect(actionBtns).toHaveLength(2);
+    const [menuBtn, manageMembersBtn] = actionBtns;
+    expect(manageMembersBtn?.hasAttribute("data-group-manage-members")).toBe(true);
+    act(() => menuBtn!.click());
     expect(onToggle3).not.toHaveBeenCalled();
     expect(openRoomSpy).not.toHaveBeenCalled();
+
+    // Clicking the trailing edit button opens manage members modal & closes phone drawer without toggling expand
+    const openManageSpy = vi.spyOn(harness.groupStore, "openManageMembersModal");
+    act(() => manageMembersBtn!.click());
+    expect(openManageSpy).toHaveBeenCalledWith("room-toggle");
+    expect(harness.groupStore.store.getSnapshot().manageMembersRoomId).toBe("room-toggle");
+    expect(closePhone3).toHaveBeenCalledTimes(1);
+    expect(onToggle3).not.toHaveBeenCalled();
+    harness.groupStore.closeManageMembersModal();
+    expect(harness.groupStore.store.getSnapshot().manageMembersRoomId).toBeNull();
 
     // ArrowLeft collapses when expanded
     act(() => {

@@ -8,6 +8,7 @@ import type { SidebarGroupMemberExpand } from "@deepseek-ai/dsh-client-ui-worksp
 import {
   IconEditOutlineRegular,
   IconEllipsisOutlineRegular,
+  IconNewChatOutlineRegular,
   IconPinFillRegular,
   IconPinOutlineRegular,
   IconTrashOutlineRegular,
@@ -15,6 +16,7 @@ import {
   MenuItemButton,
   StateDot,
   type StateDotState,
+  Tooltip,
   usePhoneSidebar,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import {
@@ -350,6 +352,22 @@ export const GroupSidebarRowView = memo(function GroupSidebarRowView({
               {t("row.delete")}
             </MenuItemButton>
           </Menu>
+          <Tooltip label={t("editor.manageTitle")} side="bottom" align="end" delayMs={500} portal>
+            <button
+              type="button"
+              className={css.menuTrigger}
+              data-group-manage-members=""
+              aria-label={t("row.manageMembers", { title: room.title })}
+              onClick={(event) => {
+                event.stopPropagation();
+                setMenuOpen(false);
+                phoneSidebar?.close();
+                groupStore.openManageMembersModal(room.roomId);
+              }}
+            >
+              <IconNewChatOutlineRegular size={15} />
+            </button>
+          </Tooltip>
         </span>
       </span>
     </div>

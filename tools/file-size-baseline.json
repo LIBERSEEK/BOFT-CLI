@@ -16,7 +16,7 @@
     "apps/web-ui/packages/client/ui-codexhost/src/client/groups/GroupChatPage.tsx": 2211,
     "apps/web-ui/packages/client/ui-codexhost/src/client/groups/GroupComposer.tsx": 2067,
     "apps/web-ui/packages/client/ui-codexhost/src/client/groups/GroupEditorModal.tsx": 2803,
-    "apps/web-ui/packages/client/ui-codexhost/src/client/groups/store-core.ts": 2016,
+    "apps/web-ui/packages/client/ui-codexhost/src/client/groups/store-core.ts": 1973,
     "apps/web-ui/packages/client/ui-codexhost/src/client/index.ts": 2648,
     "apps/web-ui/packages/client/ui-codexhost/src/client/workspace-downloads.ts": 1711,
     "apps/web-ui/packages/client/ui-conversation/src/client/input/facade.ts": 1967,

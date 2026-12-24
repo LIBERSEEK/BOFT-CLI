@@ -312,7 +312,6 @@ export function GroupChatPage({
     liveObserver.getMetaSnapshot,
   );
 
-  const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [removingMember, setRemovingMember] = useState<GroupMember | null>(null);
   const [resetAllRoomId, setResetAllRoomId] = useState<string | null>(null);
   const [fallbackMemoryOpen, setFallbackMemoryOpen] = useState(false);
@@ -368,6 +367,7 @@ export function GroupChatPage({
   mountedRoomIdRef.current = activeRoomId;
   const room =
     activeRoomId === null ? undefined : state.rooms.find((item) => item.roomId === activeRoomId);
+  const addMemberOpen = room !== undefined && state.manageMembersRoomId === room.roomId;
   const previewId = useId();
   const [preview, setPreview] = useState<{
     roomId: string;
@@ -597,7 +597,6 @@ export function GroupChatPage({
       prevLoadedRoomIdRef.current = activeRoomId;
       setReplyFocusRequest(null);
       setRevealAnnotationRequest(null);
-      setAddMemberOpen(false);
       setRemovingMember(null);
       setResetAllRoomId(null);
       setFollowingTail(true);
@@ -640,8 +639,13 @@ export function GroupChatPage({
     if (changed) setStoppingMemberIds(next);
   }, [liveTargets, stoppingMemberIds, clearStoppingTimer]);
 
-  const handleOpenAddMember = useCallback(() => setAddMemberOpen(true), []);
-  const handleCloseAddMember = useCallback(() => setAddMemberOpen(false), []);
+  const handleOpenAddMember = useCallback(() => {
+    const currentRoomId = roomRef.current?.roomId;
+    if (currentRoomId !== undefined) groupStore.openManageMembersModal(currentRoomId);
+  }, [groupStore]);
+  const handleCloseAddMember = useCallback(() => {
+    groupStore.closeManageMembersModal();
+  }, [groupStore]);
   const handleRequestRemoveMember = useCallback((member: GroupMember) => {
     setRemovingMember(member);
   }, []);
@@ -1055,9 +1059,9 @@ export function GroupChatPage({
 
   const handleJumpMemberFromModal = useCallback(
     (member: GroupMember) => {
-      if (handleJumpMember(member)) setAddMemberOpen(false);
+      if (handleJumpMember(member)) groupStore.closeManageMembersModal();
     },
-    [handleJumpMember],
+    [groupStore, handleJumpMember],
   );
 
   const pendingDeliveries = useMemo(

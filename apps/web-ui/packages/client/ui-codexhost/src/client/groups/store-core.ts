@@ -2,11 +2,7 @@
  * Shared client store for Multi-Harness Group Chat rooms, messages, modal overlays,
  * and lightweight `returnToGroupRoomId` navigation memory.
  */
-import {
-  createSnapshotStore,
-  scopeRelayV2StorageKey,
-  type SnapshotStore,
-} from "@deepseek-ai/dsh-client-store";
+import { createSnapshotStore, type SnapshotStore } from "@deepseek-ai/dsh-client-store";
 import type { SessionListState } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
@@ -50,86 +46,21 @@ import {
 export type { SessionGroupPrefixInfo } from "./derive.ts";
 import type { GroupMessageQueueStore } from "./message-queue.ts";
 import type { LatestLeaderQueue, RoomLeaderQueueState } from "./reply-target.ts";
+import {
+  clearPersistedRoomComposerDraft,
+  readPersistedLastReadSeq,
+  readPersistedShowInSidebar,
+  writePersistedLastReadSeq,
+  writePersistedShowInSidebar,
+} from "./store-persistence.ts";
 
 const MESSAGE_PAGE_LIMIT = 80;
 const MAX_RETAINED_TAIL_MESSAGES = 200;
 const TRIM_TAIL_TRIGGER_MESSAGES = 240;
 const MAX_CACHED_INACTIVE_MESSAGE_ROOMS = 6;
 const GROUPS_CHANGED_COALESCE_MS = 50;
-const LAST_READ_STORAGE_KEY = "codexhost.groups.lastReadSeq.v1";
-const SHOW_IN_SIDEBAR_STORAGE_KEY = "codexhost.groups.showInSidebar.v1";
-const COMPOSER_DRAFTS_STORAGE_KEY = "codexhost.groups.composerDrafts.v1";
 const WAKE_SUPPRESS_TTL_MS = 30 * 60_000;
 const REPLY_SUPPRESS_GRACE_MS = 15_000;
-
-function clearPersistedRoomComposerDraft(roomId: string): void {
-  try {
-    if (typeof localStorage === "undefined") return;
-    const key = scopeRelayV2StorageKey(COMPOSER_DRAFTS_STORAGE_KEY);
-    const raw = localStorage.getItem(key);
-    if (!raw) return;
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
-    const record = parsed as Record<string, unknown>;
-    if (!Object.hasOwn(record, roomId)) return;
-    delete record[roomId];
-    if (Object.keys(record).length === 0) {
-      localStorage.removeItem(key);
-    } else {
-      localStorage.setItem(key, JSON.stringify(record));
-    }
-  } catch {
-    /* ignore storage quota or private mode errors */
-  }
-}
-
-function readPersistedShowInSidebar(): boolean {
-  try {
-    if (typeof window === "undefined") return true;
-    const raw = window.localStorage.getItem(SHOW_IN_SIDEBAR_STORAGE_KEY);
-    if (raw === "false" || raw === "0") return false;
-    return true;
-  } catch {
-    return true;
-  }
-}
-
-function writePersistedShowInSidebar(visible: boolean): void {
-  try {
-    if (typeof window === "undefined") return;
-    window.localStorage.setItem(SHOW_IN_SIDEBAR_STORAGE_KEY, visible ? "true" : "false");
-  } catch {
-    /* ignore storage quota or private mode errors */
-  }
-}
-
-function readPersistedLastReadSeq(): Record<string, number> {
-  try {
-    if (typeof window === "undefined") return {};
-    const raw = window.localStorage.getItem(scopeRelayV2StorageKey(LAST_READ_STORAGE_KEY));
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
-    const result: Record<string, number> = {};
-    for (const [roomId, value] of Object.entries(parsed)) {
-      if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
-        result[roomId] = Math.floor(value);
-      }
-    }
-    return result;
-  } catch {
-    return {};
-  }
-}
-
-function writePersistedLastReadSeq(map: Readonly<Record<string, number>>): void {
-  try {
-    if (typeof window === "undefined") return;
-    window.localStorage.setItem(scopeRelayV2StorageKey(LAST_READ_STORAGE_KEY), JSON.stringify(map));
-  } catch {
-    /* ignore storage quota or private mode errors */
-  }
-}
 
 export interface GroupLeaderUpdateError {
   readonly seq: number;
@@ -165,6 +96,7 @@ export interface GroupStoreState {
   readonly createModalOpen: boolean;
   readonly renameRoomId: string | null;
   readonly deleteRoomId: string | null;
+  readonly manageMembersRoomId: string | null;
   /** True while dissolve-triggered member archival is in flight so LazyGroupOverlays stays mounted. */
   readonly deleteArchiving: boolean;
   /** Whether Group Chats are shown in the sidebar (togglable from sidebar or Settings -> Appearance). */
@@ -362,6 +294,7 @@ export class GroupStoreCore {
     createModalOpen: false,
     renameRoomId: null,
     deleteRoomId: null,
+    manageMembersRoomId: null,
     deleteArchiving: false,
     showInSidebar: readPersistedShowInSidebar(),
     hideToastSeq: null,
@@ -587,6 +520,9 @@ export class GroupStoreCore {
       draft.roomError = null;
       draft.returnToGroupRoomId = null;
       draft.returnToGroupThreadId = null;
+      if (draft.manageMembersRoomId !== null && draft.manageMembersRoomId !== roomId) {
+        draft.manageMembersRoomId = null;
+      }
       if (prevActiveRoomId !== null && prevActiveRoomId !== roomId) {
         this.shrinkInactiveRoomMessages(draft, prevActiveRoomId);
       } else if (prevActiveRoomId === roomId && !panelActive) {
@@ -619,20 +555,22 @@ export class GroupStoreCore {
   handleGroupPanelActive(active: boolean): void {
     const state = this.store.getSnapshot();
     const activeRoomId = effectiveActiveRoomId(state);
-    if (activeRoomId === null) return;
     if (!active) {
-      const existing = state.messagesByRoom[activeRoomId];
-      if (
+      const existing = activeRoomId === null ? undefined : state.messagesByRoom[activeRoomId];
+      const shouldTrim =
+        activeRoomId !== null &&
         existing !== undefined &&
         existing.length > MESSAGE_PAGE_LIMIT &&
-        this.canTrimRoomTail(activeRoomId)
-      ) {
+        this.canTrimRoomTail(activeRoomId);
+      if (shouldTrim || state.manageMembersRoomId !== null) {
         this.store.update((draft) => {
-          this.shrinkInactiveRoomMessages(draft, activeRoomId);
+          if (shouldTrim) this.shrinkInactiveRoomMessages(draft, activeRoomId);
+          draft.manageMembersRoomId = null;
         });
       }
       return;
     }
+    if (activeRoomId === null) return;
     if (state.activeRoomId === null) {
       this.store.update((draft) => {
         if (draft.activeRoomId === null) {
@@ -1452,6 +1390,24 @@ export class GroupStoreCore {
     });
   }
 
+  openManageMembersModal(roomId: string): void {
+    const snap = this.store.getSnapshot();
+    if (!this.callbacks.isGroupPanelActive() || effectiveActiveRoomId(snap) !== roomId) {
+      this.openRoom(roomId);
+    }
+    if (this.store.getSnapshot().manageMembersRoomId === roomId) return;
+    this.store.update((draft) => {
+      draft.manageMembersRoomId = roomId;
+    });
+  }
+
+  closeManageMembersModal(): void {
+    if (this.store.getSnapshot().manageMembersRoomId === null) return;
+    this.store.update((draft) => {
+      draft.manageMembersRoomId = null;
+    });
+  }
+
   setDeleteArchiving(active: boolean): void {
     if (this.store.getSnapshot().deleteArchiving === active) return;
     this.store.update((draft) => {
@@ -1984,6 +1940,7 @@ export class GroupStoreCore {
       }
       if (draft.renameRoomId === roomId) draft.renameRoomId = null;
       if (draft.deleteRoomId === roomId) draft.deleteRoomId = null;
+      if (draft.manageMembersRoomId === roomId) draft.manageMembersRoomId = null;
       const { [roomId]: _removedMsgs, ...restMsgs } = draft.messagesByRoom;
       const { [roomId]: _removedReceipts, ...restReceipts } = draft.steerReceiptsByRoom;
       const { [roomId]: _removedMore, ...restMore } = draft.hasMoreByRoom;

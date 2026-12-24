@@ -23,12 +23,14 @@
   overflow: visible;
 }
 
-/* Codex Desktop centered blank-session hero: quiet monochrome mark stacked
-   above a clean 24px/32px tight-tracked headline with generous breathing room. */
+/* Centered blank-session hero: brand mark, headline text, and badge aligned on
+   one horizontal line, wrapping gracefully on narrow viewports. */
 .headline {
   display: flex;
-  flex-direction: column;
-  row-gap: 14px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  row-gap: 6px;
   align-items: center;
   justify-content: center;
   text-align: center;
@@ -40,7 +42,7 @@
 }
 
 .titleGroup {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
