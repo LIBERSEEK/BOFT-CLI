@@ -374,13 +374,6 @@ const HOST_SETTINGS_PAGES = [
     group: "system",
     icon: "about",
   },
-  {
-    pageId: "sponsor",
-    label: "settings.sponsor",
-    order: 32,
-    group: "system",
-    icon: "sponsor",
-  },
 ] as const;
 
 /**

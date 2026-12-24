@@ -41,7 +41,6 @@ import {
   IconSettingsOutlineMedium,
   IconSettingsRemoteOutline,
   IconSettingsResourcesOutline,
-  IconSettingsSponsorOutline,
   IconSettingsUpdatesOutline,
   IconSettingsUsageOutline,
 } from "@deepseek-ai/dsh-client-ui-primitives";
@@ -103,8 +102,6 @@ function renderNavIcon(row: SettingsSectionRow) {
       return <IconSettingsUpdatesOutline className={css.navIcon} size={16} />;
     case "about":
       return <IconSettingsAboutOutline className={css.navIcon} size={16} />;
-    case "sponsor":
-      return <IconSettingsSponsorOutline className={css.navIcon} size={16} />;
     case "extensions":
       return <IconSettingsExtensionsOutline className={css.navIcon} size={16} />;
     default:

@@ -255,25 +255,6 @@ export function createAboutSettingsPage(
 
       const client = getClient();
       const brandActions = createGitHubStarControl(doc, messages, client, context.signal, true);
-      if (context.navigateToPage) {
-        const navigateToSponsor = context.navigateToPage;
-        const sponsorButton = doc.createElement("button");
-        sponsorButton.type = "button";
-        sponsorButton.className = "settings-github-pill";
-        const heartWrap = doc.createElement("span");
-        heartWrap.style.display = "inline-flex";
-        heartWrap.style.alignItems = "center";
-        heartWrap.style.color = "light-dark(#e11d48, #fb7185)";
-        heartWrap.setAttribute("aria-hidden", "true");
-        heartWrap.append(createRendererSettingsIcon("heart", 14));
-        const sponsorLabel = doc.createElement("span");
-        sponsorLabel.textContent = messages.aboutSponsorButton;
-        sponsorButton.append(heartWrap, sponsorLabel);
-        sponsorButton.addEventListener("click", () => {
-          navigateToSponsor("sponsor");
-        });
-        brandActions.append(sponsorButton);
-      }
       brand.append(mark, brandMeta, brandActions);
 
       const heroSummary = doc.createElement("p");

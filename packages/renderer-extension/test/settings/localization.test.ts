@@ -95,7 +95,6 @@ describe("Renderer settings localization", () => {
       "appearance",
       "updates",
       "about",
-      "sponsor",
     ]);
 
     const chinese = rendererSettingsMessages("zh-CN");

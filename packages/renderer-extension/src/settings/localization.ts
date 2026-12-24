@@ -17,11 +17,6 @@ import {
   delegationChinese,
   type DelegationMessages,
 } from "./delegation-messages.js";
-import {
-  sponsorChinese,
-  sponsorEnglish,
-  type SponsorSettingsMessages,
-} from "./sponsor-messages.js";
 import type { ContributorsPoolCopy } from "./contributors-pool.js";
 import type { DefaultRendererSettingsPageId } from "./pages.js";
 import {
@@ -265,7 +260,6 @@ export interface RendererSettingsMessages {
   readonly harnessAuth: HarnessAuthMessages;
   readonly delegation: DelegationMessages;
   readonly desktopExtensions: DesktopExtensionsMessages;
-  readonly sponsor: SponsorSettingsMessages;
   readonly locale: RendererSettingsLocale;
   readonly title: string;
   readonly close: string;
@@ -607,7 +601,6 @@ export interface RendererSettingsMessages {
   readonly aboutTagline: string;
   readonly aboutParagraphs: readonly string[];
   readonly aboutOpenSource: string;
-  readonly aboutSponsorButton: string;
   readonly aboutStarCallout: string;
   readonly aboutLinksTitle: string;
   readonly aboutRepository: string;
@@ -631,7 +624,6 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   harnessAuth: harnessAuthEnglish,
   delegation: delegationEnglish,
   desktopExtensions: desktopExtensionsEnglish,
-  sponsor: sponsorEnglish,
   locale: "en",
   title: "Settings",
   close: "Close settings",
@@ -1031,7 +1023,6 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
     "Use it out of the box as a lightweight standalone desktop, web, and mobile app, or run it alongside official Codex Desktop.",
   ]),
   aboutOpenSource: "BOFT CLI is an open-source project. The source code is available at:",
-  aboutSponsorButton: "Sponsor",
   aboutStarCallout: "If BOFT CLI helps your workflow, a GitHub Star is always appreciated.",
   aboutLinksTitle: "Links & tools",
   aboutRepository: "GitHub repository",
@@ -1114,7 +1105,6 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
     "usage-statistics": "Usage statistics",
     updates: "Updates",
     about: "About",
-    sponsor: "Sponsor",
   }),
 });
 
@@ -1124,7 +1114,6 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   harnessAuth: harnessAuthChinese,
   delegation: delegationChinese,
   desktopExtensions: desktopExtensionsChinese,
-  sponsor: sponsorChinese,
   locale: "zh-CN",
   title: "设置",
   close: "关闭设置",
@@ -1498,7 +1487,6 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
     "既可作为轻量独立桌面端与 Web/移动端开箱即用，也支持在官方 Codex Desktop 中原生增强使用。",
   ]),
   aboutOpenSource: "BOFT CLI 是一个免费开源项目，开源地址：",
-  aboutSponsorButton: "赞助",
   aboutStarCallout: "如果这个项目对你有帮助，欢迎去 GitHub 点一个 Star。",
   aboutLinksTitle: "开源与支持",
   aboutRepository: "GitHub 开源仓库",
@@ -1580,7 +1568,6 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
     "usage-statistics": "用量统计",
     updates: "更新",
     about: "关于",
-    sponsor: "赞助",
   }),
 });
 
