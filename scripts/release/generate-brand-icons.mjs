@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 
 const assets = path.resolve(import.meta.dirname, "../../crates/launcher/assets");
-const desktopIcons = path.resolve(import.meta.dirname, "../../apps/desktop-shell/src-tauri/icons");
+const desktopIcons = path.resolve(import.meta.dirname, "../../apps/desktop-shell/icons");
 const sizes = [16, 24, 32, 48, 64, 128, 256];
 const temporary = await mkdtemp(path.join(os.tmpdir(), "codexhost-icons-"));
 try {

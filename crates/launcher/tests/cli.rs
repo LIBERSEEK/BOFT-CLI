@@ -330,7 +330,7 @@ fn help_prints_usage_to_stdout_and_succeeds() {
         assert!(stdout.starts_with("usage:\n"), "{argument}");
         for command in [
             "boft --version",
-            "boft app [--onboarding]",
+            "boft app [--onboarding | --install-runtime [--force]]",
             "boft launch-prefs get --json",
             "boft desktop-screenshot",
             "boft host info|list ...",
@@ -357,7 +357,10 @@ fn native_subcommand_help_succeeds_without_starting_services() {
         (&["inspect"], "boft inspect [--json]"),
         (&["status"], "boft status"),
         (&["stop"], "boft stop ["),
-        (&["app"], "boft app [--onboarding]"),
+        (
+            &["app"],
+            "boft app [--onboarding | --install-runtime [--force]]",
+        ),
         (&["launch-prefs"], "boft launch-prefs get --json"),
         (&["autostart"], "boft autostart on|off|status"),
         (

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import {
   chmod,
   cp,
@@ -15,7 +16,14 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
+import { MACOS_APP_ENTITLEMENTS_PATH, signMacosShellBundle } from "./macos-shell-bundle.mjs";
+
 const SIGNATURE_DIRECTORY = "_CodeSignature";
+const MACOS_NODE_ENTITLEMENTS_PATH = path.resolve(
+  import.meta.dirname,
+  "macos",
+  "entitlements-node.plist",
+);
 
 function run(command, arguments_, options = {}) {
   return execFileSync(command, arguments_, { encoding: "utf8", ...options }).trim();
@@ -62,10 +70,22 @@ function isMachO(filePath) {
 
 function canonicalRelativePath(relative, targetArchitecture) {
   const architecture = targetArchitecture === "arm64" ? "arm64" : "x64";
+  const snapshotArchitecture = targetArchitecture === "arm64" ? "arm64" : "x86_64";
   return relative
     .replaceAll(`@koromix/koffi-darwin-${architecture}`, "@koromix/koffi-darwin-{arch}")
     .replaceAll(`darwin_${architecture}`, "darwin_{arch}")
-    .replaceAll(`prebuilds/darwin-${architecture}`, "prebuilds/darwin-{arch}");
+    .replaceAll(`prebuilds/darwin-${architecture}`, "prebuilds/darwin-{arch}")
+    .replaceAll(
+      `v8_context_snapshot.${snapshotArchitecture}.bin`,
+      "v8_context_snapshot.{arch}.bin",
+    );
+}
+
+function isElectronV8Snapshot(relative) {
+  return (
+    relative.endsWith("/v8_context_snapshot.arm64.bin") ||
+    relative.endsWith("/v8_context_snapshot.x86_64.bin")
+  );
 }
 
 function isKoffiManifest(relative) {
@@ -181,6 +201,12 @@ async function assertSameLayout(armFiles, x64Files) {
       } else {
         entries.push({ arm, x64, mergeMachO: false, architectureSpecific: true });
       }
+    } else if (
+      architectureSpecific &&
+      isElectronV8Snapshot(arm.relative) &&
+      isElectronV8Snapshot(x64.relative)
+    ) {
+      entries.push({ arm, x64, mergeMachO: false, architectureSpecific: true });
     } else if (!architectureSpecific) {
       const [armBytes, x64Bytes] = await Promise.all([
         readFile(arm.absolute),
@@ -269,9 +295,56 @@ export async function mergeUniversalApp({ arm64App, x64App, outputApp, sign = tr
 
   if (sign) {
     const identity = process.env.CODEXHOST_MACOS_SIGN_IDENTITY || "-";
-    execFileSync("/usr/bin/codesign", ["--force", "--deep", "--sign", identity, outputApp], {
-      stdio: "inherit",
-    });
+    const helperShellApp = path.join(outputApp, "Contents", "Helpers", "CodexHost.app");
+    if (existsSync(helperShellApp)) {
+      const signItem = (target, entitlements) => {
+        const args =
+          identity === "-"
+            ? ["--force", "--sign", "-", target]
+            : [
+                "--force",
+                "--options",
+                "runtime",
+                "--timestamp",
+                ...(entitlements ? ["--entitlements", entitlements] : []),
+                "--sign",
+                identity,
+                target,
+              ];
+        execFileSync("/usr/bin/codesign", args, { stdio: "inherit" });
+      };
+      const signLibrary = (target) => {
+        const args =
+          identity === "-"
+            ? ["--force", "--sign", "-", target]
+            : ["--force", "--timestamp", "--sign", identity, target];
+        execFileSync("/usr/bin/codesign", args, { stdio: "inherit" });
+      };
+      for (const { arm, x64, mergeMachO } of entries) {
+        if (!mergeMachO) continue;
+        if (arm.relative.startsWith("Contents/Helpers/CodexHost.app/")) continue;
+        const targets =
+          arm.relative === x64.relative ? [arm.relative] : [arm.relative, x64.relative];
+        for (const relative of targets) {
+          if (relative === "Contents/MacOS/codexhost") continue;
+          const full = path.join(outputApp, ...relative.split("/"));
+          if (/\.(?:node|dylib|so)$/u.test(relative)) {
+            signLibrary(full);
+          } else if (relative === "Contents/Resources/runtime/node") {
+            signItem(full, MACOS_NODE_ENTITLEMENTS_PATH);
+          } else {
+            signItem(full);
+          }
+        }
+      }
+      signMacosShellBundle(helperShellApp, { signIdentity: identity });
+      signItem(path.join(outputApp, "Contents", "MacOS", "codexhost"), MACOS_APP_ENTITLEMENTS_PATH);
+      signItem(outputApp, MACOS_APP_ENTITLEMENTS_PATH);
+    } else {
+      execFileSync("/usr/bin/codesign", ["--force", "--deep", "--sign", identity, outputApp], {
+        stdio: "inherit",
+      });
+    }
     execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", outputApp], {
       stdio: "inherit",
     });

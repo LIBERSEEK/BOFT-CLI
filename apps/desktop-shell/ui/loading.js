@@ -33,6 +33,9 @@
       },
       errorLabel: "错误摘要",
       errorFallback: "本地服务未能在预期时间内就绪，请检查日志或重试。",
+      crashLoopError: "渲染进程反复异常退出，请点击「重试」重新加载。",
+      oomCrashLoopError:
+        "渲染进程内存耗尽并反复退出。请关闭部分窗口或会话后，点击「重试」重新加载。",
       retryBtn: "重试",
       retryingBtn: "正在重试…",
       consoleBtn: "打开诊断控制台",
@@ -76,6 +79,9 @@
       },
       errorLabel: "Error summary",
       errorFallback: "The local service did not become ready in time. Check logs or try again.",
+      crashLoopError: "The WebView renderer process terminated repeatedly. Click Retry to reload.",
+      oomCrashLoopError:
+        "The renderer process ran out of memory and terminated repeatedly. Close unused tabs or windows, then click Retry to reload.",
       retryBtn: "Retry",
       retryingBtn: "Retrying…",
       consoleBtn: "Open Diagnostic Console",
@@ -158,6 +164,22 @@
     return COPY[state.locale] || COPY["zh-CN"];
   }
 
+  function localizeKnownErrorMessage(rawMessage, t) {
+    if (!rawMessage) {
+      return "";
+    }
+    if (
+      rawMessage === COPY["zh-CN"].oomCrashLoopError ||
+      rawMessage === COPY.en.oomCrashLoopError
+    ) {
+      return t.oomCrashLoopError;
+    }
+    if (rawMessage === COPY["zh-CN"].crashLoopError || rawMessage === COPY.en.crashLoopError) {
+      return t.crashLoopError;
+    }
+    return rawMessage;
+  }
+
   function render() {
     var t = getCopy();
     var currentStatus = state.status;
@@ -193,7 +215,7 @@
 
     if (isError) {
       var fallbackError = ui.hasNativeBridge() ? t.errorFallback : t.previewErrorSample;
-      var displayedError = state.message || fallbackError;
+      var displayedError = localizeKnownErrorMessage(state.message, t) || fallbackError;
       els.errorSummaryLabel.textContent = t.errorLabel;
       els.errorSummaryMessage.textContent = displayedError;
       if (els.reportIssueBtn) {

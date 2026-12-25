@@ -245,6 +245,10 @@ button {
   flex-direction: column;
 }
 
+html[data-codexhost-window-hidden] .shell-page {
+  animation: none;
+}
+
 .topbar {
   display: flex;
   align-items: center;

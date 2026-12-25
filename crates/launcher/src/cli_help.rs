@@ -48,8 +48,13 @@ pub(crate) fn subcommand_usage(arguments: &[String]) -> Option<&'static str> {
             Some(&["--json"]),
         ),
         "app" => (
-            "boft app [--onboarding]",
-            Some(&["--onboarding", "--update-recovery"]),
+            "boft app [--onboarding | --install-runtime [--force]]",
+            Some(&[
+                "--onboarding",
+                "--update-recovery",
+                "--install-runtime",
+                "--force",
+            ]),
         ),
         "stop" => (
             "boft stop [--node <absolute-file>] [--host-runtime <absolute-file>]\n    \
