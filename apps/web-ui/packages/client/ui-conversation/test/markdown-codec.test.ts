@@ -511,6 +511,150 @@ describe("composer Markdown runtime integration", () => {
       root.remove();
     }
   });
+
+  it("converts typed triple backticks into a code block with undo, guards, navigation, and round-trip", () => {
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    const runtime = createRuntime({ mode: () => "rendered" });
+    const root = document.createElement("div");
+    document.body.append(root);
+    runtime.setRootElement(root);
+    const typeChars = (chars: string) => {
+      const view = (
+        runtime as unknown as {
+          view: {
+            state: EditorState;
+            dispatch: (tr: ReturnType<EditorState["tr"]["insertText"]>) => void;
+          };
+        }
+      ).view;
+      for (const ch of chars) {
+        view.dispatch(view.state.tr.insertText(ch));
+      }
+    };
+    try {
+      // Typing ``` at start of paragraph immediately converts to an empty code_block.
+      typeChars("```");
+      expect(root.querySelector("pre")).not.toBeNull();
+      expect(runtime.projection.caretInCodeBlock).toBe(true);
+      expect(runtime.projection.clipboardText).toBe("```\n```");
+
+      // Single Undo reverts the conversion back to literal ``` without re-triggering.
+      expect(runtime.undo()).toBe(true);
+      expect(root.querySelector("pre")).toBeNull();
+      expect(runtime.projection.caretInCodeBlock).toBe(false);
+      expect(runtime.projection.clipboardText).toBe("```");
+
+      // Fresh conversion + typing code + macOS Ctrl+Enter newline + ArrowDown exit.
+      runtime.setDraft("");
+      runtime.clearHistory();
+      typeChars("```");
+      typeChars("line1");
+      expect(runtime.projection.clipboardText).toBe("```\nline1\n```");
+
+      const ctrlEnter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      root.dispatchEvent(ctrlEnter);
+      expect(ctrlEnter.defaultPrevented).toBe(true);
+      expect(runtime.projection.clipboardText).toBe("```\nline1\n\n```");
+
+      const arrowDown = new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      });
+      root.dispatchEvent(arrowDown);
+      expect(arrowDown.defaultPrevented).toBe(true);
+      expect(runtime.projection.caretInCodeBlock).toBe(false);
+      typeChars("after");
+      expect(runtime.projection.clipboardText).toBe("```\nline1\n\n```\n\nafter");
+
+      // Multi-line paragraph split via Shift+Enter before ``` keeps previous line above code block.
+      runtime.setDraft("intro");
+      root.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }),
+      );
+      typeChars("```");
+      typeChars("TEST");
+      expect(runtime.projection.clipboardText).toBe("intro\n\n```\nTEST\n```");
+
+      // Backspace at offset 0 of a non-empty code block unwraps it while preserving inner text.
+      runtime.setDraft("```\nkeep\n```");
+      runtime.replaceText({ start: 0, end: 0 }, "");
+      root.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+      expect(root.querySelector("pre")).toBeNull();
+      expect(runtime.projection.clipboardText).toBe("keep");
+
+      // Backspacing 4 backticks down to 3 must not trigger conversion.
+      runtime.setDraft("````");
+      const view = (
+        runtime as unknown as {
+          view: {
+            state: EditorState;
+            dispatch: (tr: ReturnType<EditorState["tr"]["delete"]>) => void;
+          };
+        }
+      ).view;
+      view.dispatch(view.state.tr.delete(4, 5));
+      expect(root.querySelector("pre")).toBeNull();
+      expect(runtime.projection.clipboardText).toBe("```");
+
+      // Typing ``` right before a 4th backtick must not split the backtick run.
+      runtime.setDraft("`");
+      runtime.replaceText({ start: 0, end: 0 }, "");
+      typeChars("```");
+      expect(root.querySelector("pre")).toBeNull();
+      expect(runtime.projection.clipboardText).toBe("````");
+
+      // Wrapping trailing same-line text moves it into the code block and keeps later lines below.
+      runtime.setDraft("");
+      runtime.paste("hello\nworld");
+      runtime.replaceText({ start: 0, end: 0 }, "");
+      typeChars("```");
+      expect(root.querySelector("pre")?.textContent).toBe("hello");
+      expect(runtime.projection.clipboardText).toBe("```\nhello\n```\n\nworld");
+
+      // Typing ``` during IME composition must not convert.
+      runtime.setDraft("");
+      root.dispatchEvent(new CompositionEvent("compositionstart"));
+      typeChars("```");
+      expect(root.querySelector("pre")).toBeNull();
+      root.dispatchEvent(new CompositionEvent("compositionend"));
+
+      // Intra-code-block copy returns plain code without fences.
+      const codeDoc = parse("```ts\nconst x = 1;\n```");
+      expect(serializeSliceToText(schema, codeDoc.slice(1, 13))).toBe("const x = 1;");
+
+      // setDraft / restoreDraft preserve fenced code blocks and chip offsets.
+      runtime.setDraft("```ts\ncode\n```\n\nsee ");
+      const end = runtime.detectText.length;
+      runtime.insertReference(
+        { start: end, end },
+        {
+          source: "file",
+          ref: "src/index.ts",
+          label: "index.ts",
+          appearance: "file",
+          clipboardText: "@src/index.ts",
+        },
+        "",
+      );
+      const savedText = runtime.projection.clipboardText;
+      const savedRefs = runtime.projection.occurrences.map(({ occurrenceId: _, ...rest }) => rest);
+      runtime.setDraft("");
+      runtime.restoreDraft(savedText, savedRefs);
+      expect(root.querySelector("pre")).not.toBeNull();
+      expect(runtime.projection.clipboardText).toBe(savedText);
+      expect(runtime.projection.occurrences).toHaveLength(1);
+    } finally {
+      platform.mockRestore();
+      runtime.dispose();
+      root.remove();
+    }
+  });
 });
 
 interface SchemaNode {

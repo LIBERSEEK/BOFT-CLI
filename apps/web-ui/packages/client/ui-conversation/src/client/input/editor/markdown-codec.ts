@@ -396,6 +396,14 @@ export function serializeDocToMarkdown(doc: PMNode): {
 export function serializeSliceToText(schema: Schema, slice: Slice): string {
   const { content } = slice;
   if (content.childCount === 0) return "";
+  if (
+    slice.openStart > 0 &&
+    slice.openEnd > 0 &&
+    content.childCount === 1 &&
+    content.firstChild?.type.name === "code_block"
+  ) {
+    return content.firstChild.textContent;
+  }
   try {
     const first = content.firstChild;
     let nodes = content;

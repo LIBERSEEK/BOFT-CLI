@@ -15,6 +15,7 @@ export interface EditorProjection {
   readonly occurrences: readonly Occurrence[];
   readonly selection: EditSelection | null;
   readonly caret: number | null;
+  readonly caretInCodeBlock: boolean;
 }
 
 export type ChipAttrs = ReferenceInsert & { occurrenceId: number; invalid: boolean };
@@ -291,6 +292,8 @@ export function projectComposer({ doc, selection }: EditorState): EditorProjecti
   const { $from, $to } = selection;
   const start = detectOffsetAtPos(doc, $from.pos, detectText.length);
   const end = detectOffsetAtPos(doc, $to.pos, detectText.length);
+  const caretInCodeBlock =
+    $from.parent.type.spec.code === true && $to.parent.type.spec.code === true;
 
   return {
     detectText,
@@ -298,6 +301,7 @@ export function projectComposer({ doc, selection }: EditorState): EditorProjecti
     occurrences,
     selection: { start, end },
     caret: selection.empty ? start : null,
+    caretInCodeBlock,
   };
 }
 

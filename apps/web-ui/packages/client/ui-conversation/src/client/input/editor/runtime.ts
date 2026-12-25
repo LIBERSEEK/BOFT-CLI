@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ObservableSnapshot } from "@deepseek-ai/dsh-client-store";
+import { parseFencedCodeBlocks, type FencedCodePart } from "@deepseek-ai/dsh-client-ui-primitives";
 import { baseKeymap, chainCommands } from "prosemirror-commands";
 import {
   closeHistory,
@@ -44,9 +45,11 @@ import { convertSkills } from "./skill-reference.ts";
 import { decorations, decorationsPlugin, type Lexicon } from "./decorations-plugin.ts";
 import { looksLikeMarkdown, parseMarkdownToDoc, serializeSliceToText } from "./markdown-codec.ts";
 import {
+  exitCodeBlockDown,
   insertLineBreak,
   normalizeLeadingBlockToParagraph,
   splitMarkdownListItem,
+  tryConvertTripleBacktick,
   unwrapMarkdownBlockOnBackspace,
 } from "./markdown-commands.ts";
 import {
@@ -283,7 +286,7 @@ export class DraftEditorRuntime implements DraftEditorHandle {
     ) {
       this.plainPasteUntil = Date.now() + PLAIN_PASTE_CHORD_WINDOW_MS;
     }
-    if (!this.editable || !this.gestures) return false;
+    if (!this.editable) return false;
     // Safari may deliver the closing key after compositionend.
     // oxlint-disable-next-line typescript/no-deprecated
     const composing =
@@ -299,6 +302,33 @@ export class DraftEditorRuntime implements DraftEditorHandle {
     ) {
       this.flush();
     }
+    if (
+      !composing &&
+      event.key === "ArrowDown" &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      exitCodeBlockDown(view.state, (tr) => this.apply(tr, true))
+    ) {
+      event.preventDefault();
+      return true;
+    }
+    if (
+      !composing &&
+      event.key === "Enter" &&
+      event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      /Mac|iPod|iPhone|iPad/u.test(navigator.platform) &&
+      this.projection.caretInCodeBlock
+    ) {
+      event.preventDefault();
+      insertLineBreak(view.state, (tr) => this.apply(tr, true));
+      return true;
+    }
+    if (!this.gestures) return false;
     const sel = view.dom.ownerDocument.getSelection();
     const atEnd =
       (event.key === "ArrowUp" || event.key === "ArrowDown") &&
@@ -401,10 +431,26 @@ export class DraftEditorRuntime implements DraftEditorHandle {
     }
     const prev = this.projected;
     this.state = this.state.apply(tr);
-    const changed = tr.docChanged || tr.selectionSet;
+    let docChanged = tr.docChanged;
+    if (
+      native &&
+      tr.docChanged &&
+      !this.deferredScan &&
+      !isHistoryTransaction(tr) &&
+      !tr.getMeta(decorations)
+    ) {
+      const converted = tryConvertTripleBacktick(this.state, tr);
+      if (converted) {
+        closeHistory(converted);
+        this.closeNext = true;
+        this.state = this.state.apply(converted);
+        docChanged = true;
+      }
+    }
+    const changed = docChanged || tr.selectionSet;
     if (changed) this.projected = projectComposer(this.state);
     this.view?.updateState(this.state);
-    if (tr.docChanged) this.syncSurfaceAttrs();
+    if (docChanged) this.syncSurfaceAttrs();
     this.portals?.publish();
     if (changed) this.deps.onUpdate(prev, native);
     return true;
@@ -443,10 +489,81 @@ export class DraftEditorRuntime implements DraftEditorHandle {
     ) {
       return;
     }
-    const blocks = clean
-      .split("\n")
-      .map((line) => schema.node("paragraph", null, line ? schema.text(line) : undefined));
+    const fenced = this.fencedBlocks(clean, []);
+    const blocks =
+      fenced ??
+      clean
+        .split("\n")
+        .map((line) => schema.node("paragraph", null, line ? schema.text(line) : undefined));
     this.replaceDocument(blocks, undoable);
+  }
+
+  private fencedBlocks(draft: string, occurrences: readonly DraftReference[]): Node[] | null {
+    const rawParts = parseFencedCodeBlocks(draft);
+    const merged: FencedCodePart[] = [];
+    for (const raw of rawParts) {
+      const overlapsChip =
+        raw.kind === "code" &&
+        occurrences.some((occ) => occ.offset < raw.end && occ.offset + occ.length > raw.start);
+      const part: FencedCodePart = overlapsChip
+        ? { kind: "text", text: draft.slice(raw.start, raw.end), start: raw.start, end: raw.end }
+        : raw;
+      const prev = merged.at(-1);
+      if (part.kind === "text" && prev?.kind === "text") {
+        merged[merged.length - 1] = {
+          kind: "text",
+          text: prev.text + part.text,
+          start: prev.start,
+          end: part.end,
+        };
+      } else {
+        merged.push(part);
+      }
+    }
+    if (!merged.some((part) => part.kind === "code")) return null;
+
+    const blocks: Node[] = [];
+    for (let i = 0; i < merged.length; i += 1) {
+      const part = merged[i]!;
+      if (part.kind === "code") {
+        blocks.push(
+          schema.node(
+            "code_block",
+            { language: part.language },
+            part.code ? schema.text(part.code) : undefined,
+          ),
+        );
+        continue;
+      }
+      const prevIsCode = i > 0 && merged[i - 1]!.kind === "code";
+      const nextIsCode = i + 1 < merged.length && merged[i + 1]!.kind === "code";
+      let sliceStart = 0;
+      let sliceEnd = part.text.length;
+      if (prevIsCode && nextIsCode && (part.text === "\n\n" || part.text === "\n")) {
+        continue;
+      }
+      if (prevIsCode) {
+        if (part.text.startsWith("\n\n")) sliceStart = 2;
+        else if (part.text.startsWith("\n")) sliceStart = 1;
+      }
+      if (nextIsCode && sliceEnd > sliceStart) {
+        if (part.text.slice(sliceStart, sliceEnd).endsWith("\n\n")) sliceEnd -= 2;
+        else if (part.text.charCodeAt(sliceEnd - 1) === 10) sliceEnd -= 1;
+      }
+      const segStart = part.start + sliceStart;
+      const segEnd = part.start + sliceEnd;
+      const nodes: Node[] = [];
+      let cursor = segStart;
+      for (const occ of occurrences) {
+        if (occ.offset < segStart) continue;
+        if (occ.offset >= segEnd) break;
+        nodes.push(...inlineText(draft.slice(cursor, occ.offset)), this.chip(occ));
+        cursor = occ.offset + occ.length;
+      }
+      nodes.push(...inlineText(draft.slice(cursor, segEnd)));
+      blocks.push(schema.node("paragraph", null, nodes));
+    }
+    return blocks.length > 0 ? blocks : [schema.node("paragraph")];
   }
 
   private replaceDocument(blocks: Node[], undoable: boolean): void {
@@ -456,6 +573,11 @@ export class DraftEditorRuntime implements DraftEditorHandle {
   }
 
   restoreDraft(draft: string, occurrences: readonly DraftReference[]): void {
+    const fenced = this.fencedBlocks(draft, occurrences);
+    if (fenced) {
+      this.replaceDocument(fenced, false);
+      return;
+    }
     const nodes: Node[] = [];
     let cursor = 0;
     for (const occurrence of occurrences) {
