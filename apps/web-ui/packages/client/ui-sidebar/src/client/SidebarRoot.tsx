@@ -30,6 +30,7 @@ import {
 import clsx from "clsx";
 import { ArrowDown01Icon, PencilEdit02Icon, SidebarLeftIcon } from "@hugeicons/core-free-icons";
 import {
+  FishLogo,
   isDarwinDesktop,
   ShortcutKeys,
   Tooltip,
@@ -396,6 +397,11 @@ export function SidebarRoot({
           toggleSidebar();
         }}
       >
+        {!wide && !windowsTitlebar && (
+          <span className={css.railMark} aria-hidden="true">
+            {renderSlot("sidebar.brand.mark", { size: 24 }, { fallback: <FishLogo size={24} /> })}
+          </span>
+        )}
         <UiIcon icon={SidebarLeftIcon} className={css.panelIcon} size={18} />
         {!wide && renderSlot("sidebar.toggle.badge", {})}
       </button>
@@ -510,6 +516,13 @@ export function SidebarRoot({
           (() => {
             const identity = (
               <span className={css.brandIdentity} aria-hidden="true">
+                <span className={css.brandMark}>
+                  {renderSlot(
+                    "sidebar.brand.mark",
+                    { size: 24 },
+                    { fallback: <FishLogo size={24} /> },
+                  )}
+                </span>
                 <span className={css.brandName}>
                   {renderSlot(
                     "sidebar.brand.name",
