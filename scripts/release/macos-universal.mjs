@@ -19,6 +19,7 @@ import path from "node:path";
 import { MACOS_APP_ENTITLEMENTS_PATH, signMacosShellBundle } from "./macos-shell-bundle.mjs";
 
 const SIGNATURE_DIRECTORY = "_CodeSignature";
+const CODE_RESOURCES_FILE = "CodeResources";
 const MACOS_NODE_ENTITLEMENTS_PATH = path.resolve(
   import.meta.dirname,
   "macos",
@@ -34,7 +35,7 @@ async function walk(root, current = root) {
   entries.sort((left, right) => left.name.localeCompare(right.name));
   const files = [];
   for (const entry of entries) {
-    if (entry.name === SIGNATURE_DIRECTORY) continue;
+    if (entry.name === SIGNATURE_DIRECTORY || entry.name === CODE_RESOURCES_FILE) continue;
     const absolute = path.join(current, entry.name);
     const relative = path.relative(root, absolute).split(path.sep).join("/");
     const metadata = await lstat(absolute);
@@ -55,6 +56,10 @@ async function walk(root, current = root) {
 async function removeCodeSignatures(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const absolute = path.join(directory, entry.name);
+    if (entry.name === CODE_RESOURCES_FILE && !entry.isDirectory()) {
+      await rm(absolute, { force: true });
+      continue;
+    }
     if (!entry.isDirectory()) continue;
     if (entry.name === SIGNATURE_DIRECTORY) {
       await rm(absolute, { recursive: true, force: true });
