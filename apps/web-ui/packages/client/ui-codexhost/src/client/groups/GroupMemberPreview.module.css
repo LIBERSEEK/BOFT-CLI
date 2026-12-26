@@ -29,6 +29,7 @@
 .panel > :last-child {
   --dsh-chat-content-width: 100%;
   --dsh-composer-side-clearance: 0px;
+  min-width: 0;
 }
 
 .header {
@@ -36,6 +37,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   padding: 4px 6px 4px 12px;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-specific-sidebar-fill);
@@ -51,6 +53,7 @@
 }
 
 .readOnly {
+  flex: none;
   margin-right: auto;
   white-space: nowrap;
   color: var(--dsw-alias-label-secondary);
@@ -88,7 +91,20 @@
   font: var(--dsw-font-xs-13);
 }
 
+@media (max-width: 720px) {
+  .panel {
+    --preview-shift: 0px;
+    align-self: stretch;
+    width: auto;
+    margin-inline: 10px;
+  }
+}
+
 @media (pointer: coarse) {
+  .header {
+    padding: 0 2px 0 12px;
+  }
+
   .action {
     width: 44px;
     height: 44px;

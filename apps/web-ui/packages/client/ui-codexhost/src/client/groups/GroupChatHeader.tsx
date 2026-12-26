@@ -86,12 +86,15 @@ import {
   type GroupSenderFilterOption,
 } from "./sender-filter.ts";
 import type { GroupStore } from "./store.ts";
+import type { MemberOrder } from "./group-members.ts";
+import { SortableMemberList } from "./SortableMemberList.tsx";
 import css from "./GroupChatPage.module.css";
 
 export interface GroupChatHeaderProps {
   readonly preview?: MemberPreviewControl | undefined;
   readonly room: GroupRoom;
   readonly usage: GroupUsageController;
+  readonly memberOrder: MemberOrder;
   readonly sessionList: SessionListState;
   readonly sessionStatuses: SessionStatusSnapshot;
   readonly groupStore: GroupStore;
@@ -215,6 +218,7 @@ export const GroupChatHeader = memo(function GroupChatHeader({
   preview,
   room,
   usage,
+  memberOrder,
   sessionList,
   sessionStatuses,
   groupStore,
@@ -905,15 +909,17 @@ export const GroupChatHeader = memo(function GroupChatHeader({
           </div>
 
           <div className={css.mobileHeaderRow2}>
-            <div
+            <SortableMemberList
+              room={room}
+              order={memberOrder}
+              t={t}
               className={clsx(
                 css.mobileMemberStrip,
                 selectedSenderIds.size > 0 && css.memberStripFiltering,
               )}
               data-group-member-filtering={selectedSenderIds.size > 0 ? "true" : undefined}
-              role="list"
             >
-              {members.map((member) => {
+              {(member, drag) => {
                 const runtime = deriveMemberRuntimeStatus(member, sessionList, sessionStatuses);
                 const accent = resolveMemberAccent(member);
                 const memberHost = resolveMemberHost(
@@ -954,10 +960,12 @@ export const GroupChatHeader = memo(function GroupChatHeader({
 
                 return (
                   <div
-                    key={member.memberId}
+                    ref={drag.ref}
                     role="listitem"
                     className={css.mobileMemberSlot}
-                    style={{ ["--member-accent" as string]: accent } as CSSProperties}
+                    style={
+                      { ...drag.style, ["--member-accent" as string]: accent } as CSSProperties
+                    }
                     data-group-member-pill={member.memberId}
                     data-group-member-host={memberHost.hostId}
                     data-group-member-offline={memberOffline ? "true" : undefined}
@@ -971,6 +979,7 @@ export const GroupChatHeader = memo(function GroupChatHeader({
                       portal
                       anchor={
                         <button
+                          {...drag.handle}
                           type="button"
                           className={clsx(
                             css.mobileMemberChip,
@@ -1042,8 +1051,8 @@ export const GroupChatHeader = memo(function GroupChatHeader({
                     </Menu>
                   </div>
                 );
-              })}
-            </div>
+              }}
+            </SortableMemberList>
 
             {senderFilterOptions.length > 0 && (
               <div
@@ -1454,15 +1463,32 @@ export const GroupChatHeader = memo(function GroupChatHeader({
               </>
             )}
 
-            <div
+            <SortableMemberList
+              room={room}
+              order={memberOrder}
+              t={t}
               className={clsx(
                 css.memberStrip,
                 selectedSenderIds.size > 0 && css.memberStripFiltering,
               )}
               data-group-member-filtering={selectedSenderIds.size > 0 ? "true" : undefined}
-              role="list"
+              trailing={
+                <Tooltip label={t("header.manageMembers")} side="bottom" portal>
+                  <span className={css.memberAddTooltipWrap}>
+                    <button
+                      type="button"
+                      className={css.memberAddBtn}
+                      aria-label={t("header.manageMembers")}
+                      data-group-header-add-member=""
+                      onClick={onOpenAddMember}
+                    >
+                      <IconPlusOutlineRegular size={13} />
+                    </button>
+                  </span>
+                </Tooltip>
+              }
             >
-              {members.map((member) => {
+              {(member, drag) => {
                 const runtime = deriveMemberRuntimeStatus(member, sessionList, sessionStatuses);
                 const accent = resolveMemberAccent(member);
                 const memberHost = resolveMemberHost(
@@ -1568,9 +1594,11 @@ export const GroupChatHeader = memo(function GroupChatHeader({
 
                 return (
                   <div
-                    key={member.memberId}
+                    ref={drag.ref}
                     role="listitem"
-                    style={{ ["--member-accent" as string]: accent } as CSSProperties}
+                    style={
+                      { ...drag.style, ["--member-accent" as string]: accent } as CSSProperties
+                    }
                     className={clsx(
                       css.memberPill,
                       runtime.status === "muted" && css.memberPillMuted,
@@ -1591,6 +1619,7 @@ export const GroupChatHeader = memo(function GroupChatHeader({
                       portal
                     >
                       <button
+                        {...drag.handle}
                         type="button"
                         className={css.memberPillJump}
                         aria-expanded={canTogglePreview ? expanded : undefined}
@@ -1712,22 +1741,8 @@ export const GroupChatHeader = memo(function GroupChatHeader({
                     </Menu>
                   </div>
                 );
-              })}
-
-              <Tooltip label={t("header.manageMembers")} side="bottom" portal>
-                <span className={css.memberAddTooltipWrap}>
-                  <button
-                    type="button"
-                    className={css.memberAddBtn}
-                    aria-label={t("header.manageMembers")}
-                    data-group-header-add-member=""
-                    onClick={onOpenAddMember}
-                  >
-                    <IconPlusOutlineRegular size={13} />
-                  </button>
-                </span>
-              </Tooltip>
-            </div>
+              }}
+            </SortableMemberList>
           </div>
         </>
       )}

@@ -4313,6 +4313,16 @@ describe("Antigravity foreground native commits", () => {
               });
         expect(executed).toEqual({ ok: true, value: { turnId: "t-local" } });
         await vi.waitFor(() => expect(transport.prompt).toHaveBeenCalledTimes(2));
+        expect(session.capabilities.steer).toBe(false);
+        expect((await session.readCapabilities()).steer).toBe(false);
+        await expect(
+          session.execute({
+            type: "turn.steer",
+            turnId: turnId("t-local"),
+            input: [{ type: "text", text: "follow-up during local command" }],
+          }),
+        ).resolves.toMatchObject({ ok: false, error: { code: "invalidState" } });
+        expect(transport.steer).not.toHaveBeenCalled();
         required(transport.handler).onEvent({ type: "agent.text", text: "Local command output" });
         transport.result.resolve({ stopReason: "end_turn" });
         await completed(outputs, "t-local");
@@ -4344,6 +4354,7 @@ describe("Antigravity foreground native commits", () => {
       });
       expect(executed).toEqual({ ok: true, value: { turnId: "t-plan" } });
       await vi.waitFor(() => expect(transport.prompt).toHaveBeenCalledTimes(2));
+      expect(session.capabilities.steer).toBe(false);
       required(transport.handler).onEvent({ type: "agent.text", text: "Planned outline" });
       transport.result.resolve({ stopReason: "end_turn" });
       await completed(outputs, "t-plan");

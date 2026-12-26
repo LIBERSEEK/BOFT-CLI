@@ -38,14 +38,17 @@ import type { HostObservable, PropsLocale, TranslateNS } from "@deepseek-ai/dsh-
 import { Button, IconWarningOutlineRegular, StateDot } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { RolesPageCatalogState, RolesPageStoreState } from "../roles/RolesPage.tsx";
 import type { GitSummaryStoreLike } from "../git/git-store-loader.ts";
+import { FloatingSummaryIsland } from "../summary-island/FloatingSummaryIsland.tsx";
+import { SummaryIslandUiCardPreviewModal } from "../summary-island/SummaryIslandUiCardPreviewModal.tsx";
 import {
-  FloatingSummaryIsland,
-  type FloatingSummaryIslandLabels,
-} from "../summary-island/FloatingSummaryIsland.tsx";
+  createSummaryIslandLabels,
+  useGroupSummaryUiCards,
+} from "../summary-island/ui-cards-section.ts";
 import {
   buildSummaryIslandSections,
   computeSummaryIslandLayout,
   deriveGitChangesSummary,
+  parseSummaryIslandChatWidthPx,
   resolveSummaryIslandState,
   summaryIslandPreferenceStore,
   type SummaryIslandLayout,
@@ -74,6 +77,7 @@ import {
 } from "./GroupMemberPreview.tsx";
 import { GroupChatHeader } from "./GroupChatHeader.tsx";
 import { GroupUsagePopover } from "./GroupUsagePopover.tsx";
+import { createMemberOrder } from "./group-members.ts";
 import { GroupInteractionTray } from "./GroupInteractionTray.tsx";
 import { GroupMemberActionModals } from "./GroupMemberActionModals.tsx";
 import { GroupMemoryModal } from "./GroupMemoryModal.tsx";
@@ -90,6 +94,7 @@ import {
 import { GroupEditorModal } from "./GroupEditorModal.tsx";
 import { MemberAvatar } from "./GroupAvatarStack.tsx";
 import { GroupQueueDock, type GroupQueueSteerSource } from "./GroupQueueDock.tsx";
+import { GroupRelayLimitCard, useGroupRelayLimitPopup } from "./GroupRelayLimitCard.tsx";
 import {
   GroupTimeline,
   type GroupOpenFileHandler,
@@ -363,6 +368,7 @@ export function GroupChatPage({
   }, []);
 
   const activeRoomId = effectiveActiveRoomId(state);
+  const memberOrder = useMemo(() => createMemberOrder(activeRoomId), [activeRoomId]);
   const prevLoadedRoomIdRef = useRef<string | null>(activeRoomId);
   mountedRoomIdRef.current = activeRoomId;
   const room =
@@ -443,6 +449,7 @@ export function GroupChatPage({
   translateRef.current = t;
   const cachedMessages = room === undefined ? undefined : state.messagesByRoom[room.roomId];
   const messages = cachedMessages ?? EMPTY_MESSAGES;
+  const relayLimit = useGroupRelayLimitPopup(room, messages);
   const selectedSenderIds =
     senderFilter.roomId === activeRoomId ? senderFilter.ids : EMPTY_SENDER_FILTER;
   const youLabel = t("timeline.you");
@@ -779,27 +786,21 @@ export function GroupChatPage({
   useEffect(() => {
     if (pageMainEl === null) return;
     const measure = (): void => {
+      const hostWidth = pageMainEl.clientWidth;
       const userWidthRaw = pageMainEl.style.getPropertyValue("--dsh-chat-user-width").trim();
-      const parsedUserWidth = Number.parseFloat(userWidthRaw);
-      let chatWidth: number | undefined;
-      if (Number.isFinite(parsedUserWidth) && parsedUserWidth > 0) {
-        chatWidth = parsedUserWidth;
-      } else {
+      let chatWidth = parseSummaryIslandChatWidthPx(userWidthRaw, hostWidth);
+      if (chatWidth === undefined) {
         const columnRaw = pageMainEl.style
           .getPropertyValue("--dsh-conversation-column-width")
           .trim();
-        const column = Number.parseFloat(columnRaw);
-        if (Number.isFinite(column) && column > 0) {
+        if (parseSummaryIslandChatWidthPx(columnRaw, hostWidth) !== undefined) {
           const rawChatWidth = getComputedStyle(pageMainEl)
             .getPropertyValue("--dsh-chat-content-width")
             .trim();
-          const parsedChatWidth = Number.parseFloat(rawChatWidth);
-          if (Number.isFinite(parsedChatWidth) && parsedChatWidth > 0) {
-            chatWidth = parsedChatWidth;
-          }
+          chatWidth = parseSummaryIslandChatWidthPx(rawChatWidth, hostWidth);
         }
       }
-      const next = computeSummaryIslandLayout(pageMainEl.clientWidth, chatWidth);
+      const next = computeSummaryIslandLayout(hostWidth, chatWidth);
       setIslandLayout((prev) =>
         prev.visible === next.visible &&
         prev.mode === next.mode &&
@@ -897,6 +898,8 @@ export function GroupChatPage({
     refreshToken: room?.updatedAt,
   });
 
+  const groupUiCards = useGroupSummaryUiCards(room?.roomId, room?.remote?.hostId);
+
   const summaryIslandSections = useMemo(() => {
     if (room === undefined) return [];
     const memoryEntry = memoryPreviewByRoom[room.roomId];
@@ -926,8 +929,9 @@ export function GroupChatPage({
       ...(item.hostOnline !== undefined ? { hostOnline: item.hostOnline } : {}),
     }));
     return buildSummaryIslandSections({
-      order: ["memory", "subsessions", "changes"],
+      order: ["memory", "ui-cards", "subsessions", "changes"],
       memory,
+      uiCards: groupUiCards.section,
       subsessions,
       changes,
     });
@@ -938,24 +942,10 @@ export function GroupChatPage({
     gitState,
     gitChangeCount,
     delegatedThreads,
+    groupUiCards.section,
   ]);
 
-  const summaryIslandLabels = useMemo<FloatingSummaryIslandLabels>(
-    () => ({
-      regionLabel: t("summaryIsland.regionLabel"),
-      memoryTitle: t("summaryIsland.memoryTitle"),
-      memoryEmpty: t("summaryIsland.memoryEmpty"),
-      subsessionsTitle: t("summaryIsland.subsessionsTitle"),
-      subsessionRunning: t("summaryIsland.subsessionRunning"),
-      subsessionNeedsYou: t("summaryIsland.subsessionNeedsYou"),
-      changesTitle: t("summaryIsland.changesTitle"),
-      formatChangesCount: (count) =>
-        t(count === 1 ? "summaryIsland.changesCountOne" : "summaryIsland.changesCount", {
-          count: String(count),
-        }),
-    }),
-    [t],
-  );
+  const summaryIslandLabels = useMemo(() => createSummaryIslandLabels(t), [t]);
 
   const showSummaryIslandToggle = islandSpaceAvailable && summaryIslandSections.length > 0;
   const summaryIslandState = resolveSummaryIslandState(
@@ -1233,6 +1223,7 @@ export function GroupChatPage({
     async (payload: GroupComposerSendPayload): Promise<void> => {
       const currentRoomId = payload.roomId ?? roomRef.current?.roomId;
       if (currentRoomId === undefined) return;
+      relayLimit.dismissForRoom(currentRoomId);
       const targetRoom =
         roomRef.current?.roomId === currentRoomId
           ? roomRef.current
@@ -1284,7 +1275,7 @@ export function GroupChatPage({
       });
       groupStore.messageQueue.resumeRoom(currentRoomId);
     },
-    [groupStore, postGroupMessage, resolveReplyToMemberId],
+    [groupStore, postGroupMessage, relayLimit, resolveReplyToMemberId],
   );
 
   const willQueueForContent = useCallback(
@@ -1866,6 +1857,9 @@ export function GroupChatPage({
       liveTargets.every((target) => stoppingMemberIds.has(target.member.memberId)));
 
   const sharedMemorySupported = canAccessGroupSharedMemory(room);
+  const pendingLeaderMemberId = state.pendingLeaderByRoom[room.roomId];
+  const effectiveLeaderMemberId =
+    pendingLeaderMemberId === undefined ? room.leaderMemberId : pendingLeaderMemberId;
   const effectiveSharedMemoryActive = isSharedMemorySidebarActive || fallbackMemoryOpen;
   const effectiveMemoryMaxBytes = resolveGroupMemoryMaxBytes(room);
 
@@ -1874,6 +1868,7 @@ export function GroupChatPage({
       <div className={css.pageSplit}>
         <div ref={handlePageMainRef} className={css.pageMain} data-group-width-host="true">
           <GroupChatHeader
+            memberOrder={memberOrder}
             preview={previewControl}
             room={room}
             usage={groupUsage}
@@ -2021,6 +2016,7 @@ export function GroupChatPage({
                 selectedSenderIds={selectedSenderIds}
                 selectedSenderSummary={selectedSenderSummary}
                 onClearSenderFilter={handleClearSenderFilter}
+                onAdjustRelayLimit={relayLimit.openForMessage}
                 t={t}
               />
             )}
@@ -2056,17 +2052,20 @@ export function GroupChatPage({
               />
             )}
 
+            <GroupRelayLimitCard
+              key={room.roomId}
+              popup={relayLimit}
+              room={room}
+              groupStore={groupStore}
+              t={t}
+            />
             <GroupComposer
               key={room.roomId}
               room={room}
               workspacesSnapshot={workspacesSnapshot}
               peersByHostId={remotePeersByHostId}
               draftStore={groupStore.composerDrafts}
-              leaderMemberId={
-                state.pendingLeaderByRoom[room.roomId] !== undefined
-                  ? state.pendingLeaderByRoom[room.roomId]
-                  : (room.leaderMemberId ?? null)
-              }
+              leaderMemberId={effectiveLeaderMemberId ?? null}
               replyFocusRequest={
                 replyFocusRequest?.roomId === room.roomId ? replyFocusRequest : null
               }
@@ -2134,6 +2133,7 @@ export function GroupChatPage({
               labels={summaryIslandLabels}
               layout={islandLayout}
               onOpenMemory={sharedMemorySupported ? handleOpenSharedMemory : undefined}
+              onSelectUiCard={groupUiCards.onSelectUiCard}
               onOpenSubsession={handleJumpThread}
               onOpenChanges={handleOpenWorkspaceGit ?? handleOpenWorkspaceFiles}
               onRequestClose={handleCloseSummaryIslandOverlay}
@@ -2141,6 +2141,13 @@ export function GroupChatPage({
             />
           )}
         </div>
+
+        <SummaryIslandUiCardPreviewModal
+          uiCards={groupUiCards}
+          roomId={room.roomId}
+          hostId={room.remote?.hostId}
+          t={t}
+        />
 
         {sharedMemorySupported && fallbackMemoryOpen && (
           <GroupMemoryModal
@@ -2163,13 +2170,11 @@ export function GroupChatPage({
         mode="add-member"
         existingRoom={room}
         memberManagement={{
+          memberOrder,
           groupStore,
           sessionStatuses,
           harnessLabelOf,
-          effectiveLeaderMemberId:
-            state.pendingLeaderByRoom[room.roomId] !== undefined
-              ? (state.pendingLeaderByRoom[room.roomId] ?? undefined)
-              : room.leaderMemberId,
+          effectiveLeaderMemberId: effectiveLeaderMemberId ?? undefined,
           memberSidebarVisibilitySupported: canToggleMemberSidebarVisibility(
             room,
             supportsMemberSidebarVisibility,

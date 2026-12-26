@@ -15,6 +15,42 @@ import {
 import type { ExternalRendererAgent } from "../src/agent-selection-state.js";
 
 describe("Renderer Agent picker presentation", () => {
+  it("leaves an unchanged picker alone and updates installation and error states", () => {
+    const picker = mountRendererAgentPicker(
+      "composer",
+      ["codex", "pi"],
+      () => {},
+      () => {},
+    );
+    const observe = new MutationObserver(() => {});
+    const render = (pi: "notInstalled" | "error") =>
+      renderRendererAgentPicker(picker, { agent: "codex", phase: "locked" }, "ready", false, {
+        pi,
+      });
+    try {
+      render("notInstalled");
+      for (const node of [picker.root, picker.menu]) {
+        observe.observe(node, { subtree: true, childList: true, attributes: true });
+      }
+      render("notInstalled");
+      expect(observe.takeRecords().length).toBe(0);
+      const action = picker.options.pi?.action;
+      expect(action?.dataset.mode).toBe("install");
+      expect(action?.querySelector("svg")).not.toBeNull();
+      render("error");
+      expect(action?.dataset.mode).toBe("error");
+      expect(action?.textContent).toBe("!");
+      expect(action?.getAttribute("aria-label")).toContain("connection error");
+      render("notInstalled");
+      expect(action?.dataset.mode).toBe("install");
+      expect(action?.querySelector("svg")).not.toBeNull();
+      expect(action?.title).toContain("Install");
+    } finally {
+      observe.disconnect();
+      picker.dispose();
+    }
+  });
+
   it("normalizes viewport coordinates against the Codex window zoom", () => {
     expect(
       rendererAgentMenuPlacement(
