@@ -1,0 +1,64 @@
+/* Scrollport, editable surface, and placeholder for Group Chat's ProseMirror Markdown composer.
+ * All tokens flow through --dsw-* / --dsh-* to stay compliant with DESIGN.md. */
+
+.scroll {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 36px;
+  max-height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.grow {
+  position: relative;
+  min-height: 36px;
+}
+
+.grow .input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 14px 2px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  caret-color: var(--dsw-alias-state-business-primary);
+  font-family: var(--dsw-font-family, inherit);
+  font-size: var(--dsh-content-font-size, var(--dsw-font-s-14-font-size));
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+}
+
+.grow .input:not([data-composer-markdown]) :global(p) {
+  margin: 0;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  padding: 6px 14px 2px;
+  color: var(--dsw-alias-label-caption);
+  font-family: var(--dsw-font-family, inherit);
+  font-size: var(--dsh-content-font-size, var(--dsw-font-s-14-font-size));
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .grow .input,
+  .placeholder {
+    font-size: var(--dsw-font-base-16-font-size);
+  }
+}
+
+:global([data-phone]) .grow .input,
+:global([data-phone]) .placeholder {
+  font-size: var(--dsw-font-base-16-font-size);
+}

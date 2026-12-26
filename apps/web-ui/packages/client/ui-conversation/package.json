@@ -16,6 +16,7 @@
     "./shell-actions": "./src/client/shell-actions.ts",
     "./thread-reference": "./src/client/thread-reference.ts",
     "./host-path-reference": "./src/client/host-path-reference.ts",
+    "./composer-markdown": "./src/client/input/editor/composer-markdown.ts",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },

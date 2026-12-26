@@ -76,12 +76,6 @@ function createTranslator() {
   }) as unknown as Parameters<typeof GroupComposer>[0]["t"];
 }
 
-function setInputValue(textarea: HTMLTextAreaElement, value: string): void {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-  setter?.call(textarea, value);
-  textarea.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
 function dispatchKeyDown(
   target: HTMLElement,
   init: KeyboardEventInit & { readonly key: string },
@@ -93,6 +87,36 @@ function dispatchKeyDown(
   });
   target.dispatchEvent(event);
   return event;
+}
+
+function dispatchTextPaste(target: HTMLElement, text: string): ClipboardEvent {
+  const event = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      items: [],
+      getData: (type: string) => (type === "text/plain" ? text : ""),
+    },
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function selectAllInEditor(input: HTMLElement): void {
+  const isMac = /Mac|iP(hone|[oa]d)/u.test(navigator.platform);
+  dispatchKeyDown(input, { key: "a", metaKey: isMac, ctrlKey: !isMac });
+}
+
+function setComposerText(input: HTMLElement, value: string): void {
+  selectAllInEditor(input);
+  if (value === "") {
+    dispatchKeyDown(input, { key: "Backspace" });
+    return;
+  }
+  dispatchTextPaste(input, value);
+}
+
+function readComposerText(input: HTMLElement): string {
+  return input.textContent ?? "";
 }
 
 /** Simulate browser focus fixup when a focused button becomes disabled and focus drops to body. */
@@ -130,6 +154,9 @@ describe("GroupComposer focus preservation", () => {
   const originalMatchMedia = window.matchMedia;
   const originalResizeObserver = globalThis.ResizeObserver;
   const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  const originalRangeGetClientRects = Range.prototype.getClientRects;
+  const originalRangeGetBoundingClientRect = Range.prototype.getBoundingClientRect;
+  const originalElementFromPoint = document.elementFromPoint;
   let container: HTMLDivElement;
   let root: Root;
 
@@ -138,6 +165,20 @@ describe("GroupComposer focus preservation", () => {
     document.body.appendChild(container);
     root = createRoot(container);
     HTMLElement.prototype.scrollIntoView = vi.fn();
+    document.elementFromPoint = () => null;
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
     Object.defineProperty(globalThis, "ResizeObserver", {
       configurable: true,
       writable: true,
@@ -161,6 +202,9 @@ describe("GroupComposer focus preservation", () => {
       value: originalResizeObserver,
     });
     HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    document.elementFromPoint = originalElementFromPoint;
+    Range.prototype.getClientRects = originalRangeGetClientRects;
+    Range.prototype.getBoundingClientRect = originalRangeGetBoundingClientRect;
     vi.restoreAllMocks();
     document.body.replaceChildren();
   });
@@ -187,18 +231,21 @@ describe("GroupComposer focus preservation", () => {
     });
   }
 
-  function getTextarea(): HTMLTextAreaElement {
-    return requireItem(container.querySelector("textarea"), "composer textarea");
+  function getComposerInput(scope: ParentNode = container): HTMLElement {
+    return requireItem(
+      scope.querySelector<HTMLElement>("[data-group-composer-input]"),
+      "composer input",
+    );
   }
 
-  function getSendButton(): HTMLButtonElement {
+  function getSendButton(scope: ParentNode = container): HTMLButtonElement {
     return requireItem(
-      container.querySelector<HTMLButtonElement>('[data-group-composer-action="send"]'),
+      scope.querySelector<HTMLButtonElement>('[data-group-composer-action="send"]'),
       "send button",
     );
   }
 
-  it("keeps textarea focus across Enter send so consecutive messages can be typed immediately", async () => {
+  it("keeps input focus across Enter send so consecutive messages can be typed immediately", async () => {
     const room = makeRoom("room-enter");
     const draftStore = new GroupComposerDraftStore({ persist: false });
     const flights: Array<Deferred<void>> = [];
@@ -211,42 +258,43 @@ describe("GroupComposer focus preservation", () => {
     });
 
     await renderComposer({ room, draftStore, onSend });
-    const textarea = getTextarea();
+    const input = getComposerInput();
     await act(async () => {
-      textarea.focus();
+      input.focus();
     });
-    expect(document.activeElement).toBe(textarea);
+    expect(document.activeElement).toBe(input);
 
     await act(async () => {
-      setInputValue(textarea, "First line");
+      setComposerText(input, "First line");
     });
 
     await act(async () => {
-      const ev = dispatchKeyDown(textarea, { key: "Enter" });
+      const ev = dispatchKeyDown(input, { key: "Enter" });
       expect(ev.defaultPrevented).toBe(true);
     });
 
     expect(onSend).toHaveBeenCalledTimes(1);
-    expect(textarea.disabled).toBe(false);
-    expect(textarea.readOnly).toBe(true);
-    expect(textarea.getAttribute("aria-disabled")).toBe("true");
-    expect(document.activeElement).toBe(textarea);
+    expect(input.getAttribute("contenteditable")).toBe("false");
+    expect(input.getAttribute("aria-readonly")).toBe("true");
+    expect(input.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(input);
 
     await act(async () => {
       requireItem(flights[0], "first send flight").resolve();
       await Promise.resolve();
     });
 
-    expect(textarea.value).toBe("");
-    expect(textarea.readOnly).toBe(false);
-    expect(textarea.getAttribute("aria-disabled")).toBeNull();
-    expect(document.activeElement).toBe(textarea);
+    expect(readComposerText(input)).toBe("");
+    expect(input.getAttribute("contenteditable")).toBe("true");
+    expect(input.getAttribute("aria-readonly")).toBeNull();
+    expect(input.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(input);
 
     await act(async () => {
-      setInputValue(textarea, "Second line");
+      setComposerText(input, "Second line");
     });
     await act(async () => {
-      dispatchKeyDown(textarea, { key: "Enter" });
+      dispatchKeyDown(input, { key: "Enter" });
     });
 
     expect(sent).toEqual(["First line", "Second line"]);
@@ -254,7 +302,7 @@ describe("GroupComposer focus preservation", () => {
       requireItem(flights[1], "second send flight").resolve();
       await Promise.resolve();
     });
-    expect(document.activeElement).toBe(textarea);
+    expect(document.activeElement).toBe(input);
     draftStore.dispose();
   });
 
@@ -269,13 +317,13 @@ describe("GroupComposer focus preservation", () => {
     });
 
     await renderComposer({ room, draftStore, onSend });
-    const textarea = getTextarea();
+    const input = getComposerInput();
     const sendBtn = getSendButton();
 
-    // 1. Desktop mouse press while textarea is focused prevents focus from leaving the textarea.
+    // 1. Desktop mouse press while input is focused prevents focus from leaving the input.
     await act(async () => {
-      textarea.focus();
-      setInputValue(textarea, "Click with mousedown");
+      input.focus();
+      setComposerText(input, "Click with mousedown");
     });
     const mouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
     sendBtn.dispatchEvent(mouseDown);
@@ -283,19 +331,19 @@ describe("GroupComposer focus preservation", () => {
     await act(async () => {
       sendBtn.click();
     });
-    expect(document.activeElement).toBe(textarea);
+    expect(document.activeElement).toBe(input);
     await act(async () => {
       requireItem(flights[0], "first button flight").resolve();
       await Promise.resolve();
     });
-    expect(document.activeElement).toBe(textarea);
+    expect(document.activeElement).toBe(input);
 
     // 2. While IME composition is active, send-button mousedown must NOT preventDefault so the
     // browser/IME can blur and commit the composition before click; settling still restores focus.
     await act(async () => {
-      textarea.focus();
-      textarea.dispatchEvent(new Event("compositionstart", { bubbles: true }));
-      setInputValue(textarea, "nihao");
+      input.focus();
+      input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      setComposerText(input, "nihao");
     });
     const imeMouseDown = new MouseEvent("mousedown", {
       bubbles: true,
@@ -305,8 +353,8 @@ describe("GroupComposer focus preservation", () => {
     sendBtn.dispatchEvent(imeMouseDown);
     expect(imeMouseDown.defaultPrevented).toBe(false);
     await act(async () => {
-      setInputValue(textarea, "你好");
-      textarea.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      setComposerText(input, "你好");
+      input.dispatchEvent(new Event("compositionend", { bubbles: true }));
       sendBtn.focus();
       sendBtn.click();
       dropDisabledButtonFocusToBody(sendBtn);
@@ -315,12 +363,12 @@ describe("GroupComposer focus preservation", () => {
       requireItem(flights[1], "IME button flight").resolve();
       await Promise.resolve();
     });
-    expect(document.activeElement).toBe(textarea);
+    expect(document.activeElement).toBe(input);
 
     // 3. Button-focused activation (e.g. keyboard Enter/Space) drops focus to body when the send
-    // button disables; settling restores focus back to the textarea.
+    // button disables; settling restores focus back to the input.
     await act(async () => {
-      setInputValue(textarea, "Click from focused button");
+      setComposerText(input, "Click from focused button");
     });
     await act(async () => {
       sendBtn.focus();
@@ -339,12 +387,12 @@ describe("GroupComposer focus preservation", () => {
       requireItem(flights[2], "button-focused flight").resolve();
       await Promise.resolve();
     });
-    expect(document.activeElement).toBe(textarea);
+    expect(document.activeElement).toBe(input);
 
     // 4. Even if focus stays on the send button while resolving (e.g. synchronous queue send),
-    // settling still returns focus to the textarea.
+    // settling still returns focus to the input.
     await act(async () => {
-      setInputValue(textarea, "Click before disabled fixup");
+      setComposerText(input, "Click before disabled fixup");
     });
     await act(async () => {
       sendBtn.focus();
@@ -354,7 +402,7 @@ describe("GroupComposer focus preservation", () => {
       requireItem(flights[3], "sync button flight").resolve();
       await Promise.resolve();
     });
-    expect(document.activeElement).toBe(textarea);
+    expect(document.activeElement).toBe(input);
     draftStore.dispose();
   });
 
@@ -365,7 +413,7 @@ describe("GroupComposer focus preservation", () => {
     const onSend = vi.fn(async () => flight.promise);
 
     await renderComposer({ room, draftStore, onSend });
-    const textarea = getTextarea();
+    const input = getComposerInput();
     const quickAlice = requireItem(
       container.querySelector<HTMLButtonElement>('[data-group-quick-member="m-alice"]'),
       "quick member button",
@@ -374,44 +422,45 @@ describe("GroupComposer focus preservation", () => {
     await act(async () => {
       quickAlice.click();
     });
-    expect(textarea.value).toBe("@Alice ");
+    expect(readComposerText(input)).toBe("@Alice ");
     await act(async () => {
-      textarea.focus();
+      input.focus();
     });
 
     await act(async () => {
-      dispatchKeyDown(textarea, { key: "Enter" });
+      dispatchKeyDown(input, { key: "Enter" });
     });
     expect(onSend).toHaveBeenCalledTimes(1);
-    expect(textarea.readOnly).toBe(true);
+    expect(input.getAttribute("contenteditable")).toBe("false");
+    expect(input.getAttribute("aria-readonly")).toBe("true");
 
     // Duplicate Enter and Ctrl+Enter must be prevented and ignored, while Tab remains free to move focus.
     await act(async () => {
-      const enterEv = dispatchKeyDown(textarea, { key: "Enter" });
-      const ctrlEnterEv = dispatchKeyDown(textarea, { key: "Enter", ctrlKey: true });
-      const tabEv = dispatchKeyDown(textarea, { key: "Tab" });
+      const enterEv = dispatchKeyDown(input, { key: "Enter" });
+      const ctrlEnterEv = dispatchKeyDown(input, { key: "Enter", ctrlKey: true });
+      const tabEv = dispatchKeyDown(input, { key: "Tab" });
       expect(enterEv.defaultPrevented).toBe(true);
       expect(ctrlEnterEv.defaultPrevented).toBe(true);
       expect(tabEv.defaultPrevented).toBe(false);
     });
     expect(onSend).toHaveBeenCalledTimes(1);
 
-    // Synthetic input change while sending must not mutate the draft.
+    // Synthetic text paste while sending must not mutate the draft.
     await act(async () => {
-      setInputValue(textarea, "@Alice tampered");
+      const textPaste = dispatchTextPaste(input, "@Alice tampered");
+      expect(textPaste.defaultPrevented).toBe(true);
     });
     expect(draftStore.getSnapshot(room.roomId).draft.text).toBe("@Alice ");
 
-    // Backspace at the end of a mention span must not delete the mention while sending.
-    textarea.setSelectionRange("@Alice".length, "@Alice".length);
+    // Backspace while sending must be prevented and must not delete the mention span.
     await act(async () => {
-      const bsEv = dispatchKeyDown(textarea, { key: "Backspace" });
+      const bsEv = dispatchKeyDown(input, { key: "Backspace" });
       expect(bsEv.defaultPrevented).toBe(true);
     });
     expect(draftStore.getSnapshot(room.roomId).draft.text).toBe("@Alice ");
     expect(draftStore.getSnapshot(room.roomId).draft.spans).toHaveLength(1);
 
-    // Paste while sending must be prevented and must not enqueue files.
+    // File paste while sending must be prevented and must not enqueue files.
     const pasteEv = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
     Object.defineProperty(pasteEv, "clipboardData", {
       value: {
@@ -424,24 +473,23 @@ describe("GroupComposer focus preservation", () => {
       },
     });
     await act(async () => {
-      textarea.dispatchEvent(pasteEv);
+      input.dispatchEvent(pasteEv);
     });
     expect(pasteEv.defaultPrevented).toBe(true);
     expect(draftStore.getSnapshot(room.roomId).attachments).toEqual([]);
 
-    // Clicking the textarea while sending must not open the @mention popover.
-    textarea.setSelectionRange(1, 1);
+    // Clicking the input while sending must not open the @mention popover.
     await act(async () => {
-      textarea.click();
+      input.click();
     });
     expect(container.querySelector('[role="listbox"]')).toBeNull();
 
     // A late compositionend while sending must not mutate the draft either.
     await act(async () => {
-      textarea.dispatchEvent(new Event("compositionstart", { bubbles: true }));
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-      setter?.call(textarea, "@Alice composed");
-      textarea.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      const paragraph = input.querySelector("p");
+      if (paragraph) paragraph.textContent = "@Alice composed";
+      input.dispatchEvent(new Event("compositionend", { bubbles: true }));
     });
     expect(draftStore.getSnapshot(room.roomId).draft.text).toBe("@Alice ");
 
@@ -449,7 +497,7 @@ describe("GroupComposer focus preservation", () => {
       flight.resolve();
       await Promise.resolve();
     });
-    expect(textarea.value).toBe("");
+    expect(readComposerText(input)).toBe("");
     draftStore.dispose();
   });
 
@@ -470,12 +518,12 @@ describe("GroupComposer focus preservation", () => {
     document.body.appendChild(externalSurface);
 
     await renderComposer({ room: roomA, draftStore, onSend, useRoomKey: false });
-    const textarea = getTextarea();
+    const input = getComposerInput();
     const sendBtn = getSendButton();
 
     // 1. User clicks Send, then focuses an external input while the request is in flight.
     await act(async () => {
-      setInputValue(textarea, "Move to external input");
+      setComposerText(input, "Move to external input");
     });
     await act(async () => {
       sendBtn.focus();
@@ -493,7 +541,7 @@ describe("GroupComposer focus preservation", () => {
 
     // 1b. Moving focus to an external control and blurring to body mid-send also stays dismissed.
     await act(async () => {
-      setInputValue(textarea, "External then blur");
+      setComposerText(input, "External then blur");
     });
     await act(async () => {
       sendBtn.focus();
@@ -512,17 +560,17 @@ describe("GroupComposer focus preservation", () => {
 
     // 2. User presses Enter, then clicks outside to deliberately dismiss focus mid-send.
     await act(async () => {
-      setInputValue(textarea, "Dismiss focus mid-send");
+      setComposerText(input, "Dismiss focus mid-send");
     });
     await act(async () => {
-      textarea.focus();
-      dispatchKeyDown(textarea, { key: "Enter" });
+      input.focus();
+      dispatchKeyDown(input, { key: "Enter" });
     });
     await act(async () => {
       externalSurface.dispatchEvent(
         new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
       );
-      textarea.blur();
+      input.blur();
     });
     expect(document.activeElement).toBe(document.body);
     await act(async () => {
@@ -532,14 +580,10 @@ describe("GroupComposer focus preservation", () => {
     expect(document.activeElement).toBe(document.body);
 
     // 3. User starts sending in room A, then switches to room B (with a multi-line draft) without
-    // a React key: room A settling must not steal focus, and room B's textarea height must remain.
+    // a React key: room A settling must not steal focus, and room B's multi-line draft renders.
     draftStore.updateDraft(roomB.roomId, { text: "Line 1\nLine 2\nLine 3", spans: [] });
-    Object.defineProperty(textarea, "scrollHeight", {
-      configurable: true,
-      get: () => (textarea.value.includes("\n") ? 96 : 36),
-    });
     await act(async () => {
-      setInputValue(textarea, "Switch room mid-send");
+      setComposerText(input, "Switch room mid-send");
     });
     await act(async () => {
       sendBtn.focus();
@@ -548,7 +592,11 @@ describe("GroupComposer focus preservation", () => {
     });
     await renderComposer({ room: roomB, draftStore, onSend, useRoomKey: false });
     expect(document.activeElement).toBe(document.body);
-    expect(textarea.style.height).toBe("96px");
+    expect(Array.from(input.querySelectorAll("p")).map((node) => node.textContent)).toEqual([
+      "Line 1",
+      "Line 2",
+      "Line 3",
+    ]);
 
     await act(async () => {
       requireItem(flights[3], "room switch flight").resolve();
@@ -559,7 +607,7 @@ describe("GroupComposer focus preservation", () => {
     // 4. If an external input already holds focus when click() runs without moving focus into
     // the composer, settling must not steal focus away from that external input.
     await act(async () => {
-      setInputValue(textarea, "Send while external input focused");
+      setComposerText(input, "Send while external input focused");
     });
     await act(async () => {
       externalInput.focus();
@@ -573,7 +621,7 @@ describe("GroupComposer focus preservation", () => {
     draftStore.dispose();
   });
 
-  it("keeps draft text and restores textarea focus when sending fails so the user can edit and retry", async () => {
+  it("keeps draft text and restores input focus when sending fails so the user can edit and retry", async () => {
     const room = makeRoom("room-fail");
     const draftStore = new GroupComposerDraftStore({ persist: false });
     const flights: Array<Deferred<void>> = [];
@@ -586,11 +634,11 @@ describe("GroupComposer focus preservation", () => {
     });
 
     await renderComposer({ room, draftStore, onSend });
-    const textarea = getTextarea();
+    const input = getComposerInput();
     const sendBtn = getSendButton();
 
     await act(async () => {
-      setInputValue(textarea, "Retry me");
+      setComposerText(input, "Retry me");
     });
     await act(async () => {
       sendBtn.focus();
@@ -603,28 +651,28 @@ describe("GroupComposer focus preservation", () => {
       await Promise.resolve();
     });
 
-    expect(textarea.value).toBe("Retry me");
-    expect(textarea.readOnly).toBe(false);
-    expect(document.activeElement).toBe(textarea);
+    expect(readComposerText(input)).toBe("Retry me");
+    expect(input.getAttribute("contenteditable")).toBe("true");
+    expect(document.activeElement).toBe(input);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("boom");
 
     await act(async () => {
-      setInputValue(textarea, "Retry me updated");
+      setComposerText(input, "Retry me updated");
     });
     await act(async () => {
-      dispatchKeyDown(textarea, { key: "Enter" });
+      dispatchKeyDown(input, { key: "Enter" });
     });
     await act(async () => {
       requireItem(flights[1], "retried send flight").resolve();
       await Promise.resolve();
     });
     expect(sent).toEqual(["Retry me", "Retry me updated"]);
-    expect(textarea.value).toBe("");
-    expect(document.activeElement).toBe(textarea);
+    expect(readComposerText(input)).toBe("");
+    expect(document.activeElement).toBe(input);
     draftStore.dispose();
   });
 
-  it("does not focus the textarea on send-button clicks for coarse-pointer touch devices", async () => {
+  it("does not focus the input on send-button clicks for coarse-pointer touch devices", async () => {
     mockMatchMedia((query) => query.includes("pointer: coarse"));
     const room = makeRoom("room-touch");
     const draftStore = new GroupComposerDraftStore({ persist: false });
@@ -632,12 +680,12 @@ describe("GroupComposer focus preservation", () => {
     const onSend = vi.fn(async () => flight.promise);
 
     await renderComposer({ room, draftStore, onSend });
-    const textarea = getTextarea();
+    const input = getComposerInput();
     const sendBtn = getSendButton();
 
     await act(async () => {
-      textarea.focus();
-      setInputValue(textarea, "Tap send on phone");
+      input.focus();
+      setComposerText(input, "Tap send on phone");
     });
     const mouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
     sendBtn.dispatchEvent(mouseDown);
@@ -673,6 +721,16 @@ describe("GroupComposer focus preservation", () => {
     document.body.appendChild(lightExternalInput);
 
     const shadowRoot = host.attachShadow({ mode: "open" });
+    Object.defineProperty(shadowRoot, "getSelection", {
+      configurable: true,
+      value: () => document.getSelection(),
+    });
+    Object.defineProperty(shadowRoot, "elementFromPoint", {
+      configurable: true,
+      value: () => null,
+    });
+    const originalExecCommand = document.execCommand;
+    document.execCommand = () => false;
     const mount = document.createElement("div");
     const shadowExternalSurface = document.createElement("div");
     shadowRoot.append(mount, shadowExternalSurface);
@@ -694,19 +752,16 @@ describe("GroupComposer focus preservation", () => {
         );
       });
 
-      const textarea = requireItem(shadowRoot.querySelector("textarea"), "shadow textarea");
-      const sendBtn = requireItem(
-        shadowRoot.querySelector<HTMLButtonElement>('[data-group-composer-action="send"]'),
-        "shadow send button",
-      );
+      const input = getComposerInput(shadowRoot);
+      const sendBtn = getSendButton(shadowRoot);
 
-      // 1. Desktop mousedown while shadow textarea is focused must pierce Shadow DOM and preventDefault.
+      // 1. Desktop mousedown while shadow input is focused must pierce Shadow DOM and preventDefault.
       await act(async () => {
-        textarea.focus();
-        setInputValue(textarea, "Shadow mousedown");
+        input.focus();
+        setComposerText(input, "Shadow mousedown");
       });
       expect(document.activeElement).toBe(host);
-      expect(shadowRoot.activeElement).toBe(textarea);
+      expect(shadowRoot.activeElement).toBe(input);
 
       const mouseDown = new MouseEvent("mousedown", {
         bubbles: true,
@@ -722,7 +777,7 @@ describe("GroupComposer focus preservation", () => {
       });
       // Clicking inside the shadow composer mid-send must not be mistaken for an external click.
       await act(async () => {
-        textarea.dispatchEvent(
+        input.dispatchEvent(
           new MouseEvent("mousedown", { bubbles: true, cancelable: true, composed: true }),
         );
       });
@@ -730,12 +785,14 @@ describe("GroupComposer focus preservation", () => {
         requireItem(flights[0], "shadow mousedown flight").resolve();
         await Promise.resolve();
       });
-      expect(shadowRoot.activeElement).toBe(textarea);
+      expect(shadowRoot.activeElement).toBe(input);
 
-      // 2. Button-focused activation inside open ShadowRoot restores focus back to shadow textarea
+      // 2. Button-focused activation inside open ShadowRoot restores focus back to shadow input
       // after disabled-button focus fixup drops activeElement to document.body.
       await act(async () => {
-        setInputValue(textarea, "Shadow button send");
+        setComposerText(input, "Shadow button send");
+      });
+      await act(async () => {
         sendBtn.focus();
       });
       expect(document.activeElement).toBe(host);
@@ -758,12 +815,14 @@ describe("GroupComposer focus preservation", () => {
         await Promise.resolve();
       });
       expect(document.activeElement).toBe(host);
-      expect(shadowRoot.activeElement).toBe(textarea);
+      expect(shadowRoot.activeElement).toBe(input);
 
       // 3. Clicking outside the composer inside the ShadowRoot or focusing a light-DOM input
       // mid-send must cancel focus restoration.
       await act(async () => {
-        setInputValue(textarea, "Shadow outside click");
+        setComposerText(input, "Shadow outside click");
+      });
+      await act(async () => {
         sendBtn.focus();
         sendBtn.click();
       });
@@ -783,6 +842,7 @@ describe("GroupComposer focus preservation", () => {
       await act(async () => {
         shadowReactRoot.unmount();
       });
+      document.execCommand = originalExecCommand;
       draftStore.dispose();
     }
   });

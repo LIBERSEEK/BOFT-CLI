@@ -26,6 +26,95 @@ export interface MentionDraft {
   readonly spans: readonly ComposerMentionSpan[];
 }
 
+export interface MentionMatch {
+  readonly start: number;
+  readonly end: number;
+  readonly query: string;
+}
+
+/** Splice plain text (e.g. voice transcription) at an explicit range while preserving intact mention spans. */
+export function spliceMentionDraft(
+  draft: MentionDraft,
+  start: number,
+  end: number,
+  insertedText: string,
+): { readonly draft: MentionDraft; readonly nextCursor: number } {
+  const safeStart = Math.max(0, Math.min(start, draft.text.length));
+  const safeEnd = Math.max(safeStart, Math.min(end, draft.text.length));
+  const nextText = `${draft.text.slice(0, safeStart)}${insertedText}${draft.text.slice(safeEnd)}`;
+  const delta = insertedText.length - (safeEnd - safeStart);
+  const nextSpans: ComposerMentionSpan[] = [];
+  for (const span of draft.spans) {
+    if (span.end <= safeStart) {
+      if (nextText.slice(span.start, span.end) === span.token) nextSpans.push(span);
+    } else if (span.start >= safeEnd) {
+      const shiftedStart = span.start + delta;
+      const shiftedEnd = span.end + delta;
+      if (nextText.slice(shiftedStart, shiftedEnd) === span.token) {
+        nextSpans.push({ ...span, start: shiftedStart, end: shiftedEnd });
+      }
+    }
+  }
+  return {
+    draft: { text: nextText, spans: nextSpans },
+    nextCursor: safeStart + insertedText.length,
+  };
+}
+
+export function insertMentionInDraft(
+  draft: MentionDraft,
+  replaceStart: number,
+  replaceEnd: number,
+  label: string,
+  target: string,
+  ensureLeadingSpace: boolean,
+): { readonly draft: MentionDraft; readonly nextCursor: number; readonly inserted: string } {
+  const cleanLabel = label.trim().replace(/^@+/u, "");
+  const token = `@${cleanLabel}`;
+  const prefix = draft.text.slice(0, replaceStart);
+  const suffix = draft.text.slice(replaceEnd);
+  const leading = ensureLeadingSpace && prefix.length > 0 && !/\s$/u.test(prefix) ? " " : "";
+  const inserted = `${leading}${token} `;
+  const nextText = `${prefix}${inserted}${suffix}`;
+  const delta = inserted.length - (replaceEnd - replaceStart);
+  const tokenStart = replaceStart + leading.length;
+  const nextSpans: ComposerMentionSpan[] = [];
+  for (const span of draft.spans) {
+    if (span.end <= replaceStart) nextSpans.push(span);
+    else if (span.start >= replaceEnd) {
+      nextSpans.push({ ...span, start: span.start + delta, end: span.end + delta });
+    }
+  }
+  nextSpans.push({
+    start: tokenStart,
+    end: tokenStart + token.length,
+    token,
+    label: cleanLabel,
+    target,
+  });
+  nextSpans.sort((a, b) => a.start - b.start);
+  return {
+    draft: { text: nextText, spans: nextSpans },
+    nextCursor: replaceStart + inserted.length,
+    inserted,
+  };
+}
+
+/** Match active `@name` query at cursor (supports CJK prose without spaces, letters, digits, hyphens). */
+export function detectActiveMention(
+  value: string,
+  cursor: number,
+  spans: readonly ComposerMentionSpan[],
+): MentionMatch | null {
+  if (spans.some((span) => cursor > span.start && cursor <= span.end)) return null;
+  const before = value.slice(0, cursor);
+  const match = /(^|[^A-Za-z0-9_+./@-])@([^\s@]*)$/u.exec(before);
+  if (!match) return null;
+  const query = match[2] ?? "";
+  const start = cursor - query.length - 1;
+  return { start, end: cursor, query: query.toLowerCase() };
+}
+
 type ReplyTargetRoom = Pick<
   GroupRoom,
   "members" | "unmentionedPolicy" | "unmentionedMemberId" | "lastSpeakerMemberId"

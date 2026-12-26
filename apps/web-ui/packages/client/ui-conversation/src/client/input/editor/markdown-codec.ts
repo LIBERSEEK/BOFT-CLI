@@ -190,11 +190,27 @@ function delimiter(mark: Mark, closing: boolean): string {
   }
 }
 
+export interface MarkdownOffsetSegment {
+  readonly pmFrom: number;
+  readonly pmTo: number;
+  readonly mdFrom: number;
+  readonly mdTo: number;
+  readonly linear: boolean;
+}
+
 type InlineToken =
   | { readonly kind: "open"; readonly mark: Mark }
   | { readonly kind: "close"; readonly mark: Mark }
-  | { readonly kind: "text"; text: string }
-  | { readonly kind: "atom"; readonly text: string; readonly chip?: Omit<Occurrence, "offset"> };
+  | { readonly kind: "text"; text: string; pmFrom: number; pmTo: number; linear: boolean }
+  | {
+      readonly kind: "atom";
+      readonly text: string;
+      readonly chip?: Omit<Occurrence, "offset">;
+      readonly pmFrom: number;
+      readonly pmTo: number;
+      readonly innerOffset?: number;
+      readonly innerLength?: number;
+    };
 
 function isEmphasisMark(mark: Mark): boolean {
   return mark.type.name === "strong" || mark.type.name === "em";
@@ -204,8 +220,15 @@ function hoistEmphasisWhitespace(tokens: InlineToken[]): InlineToken[] {
   const out: InlineToken[] = [];
   for (const token of tokens) {
     const prev = out.at(-1);
-    if (token.kind === "text" && prev?.kind === "text") {
+    if (
+      token.kind === "text" &&
+      prev?.kind === "text" &&
+      prev.linear &&
+      token.linear &&
+      prev.pmTo === token.pmFrom
+    ) {
       prev.text += token.text;
+      prev.pmTo = token.pmTo;
     } else {
       out.push(token);
     }
@@ -224,8 +247,17 @@ function hoistEmphasisWhitespace(tokens: InlineToken[]): InlineToken[] {
     const match = /^\s+/u.exec(token.text);
     if (!match) continue;
     const lead = match[0];
+    const leadPmFrom = token.pmFrom;
+    const leadPmTo = token.linear ? token.pmFrom + lead.length : token.pmFrom;
     token.text = token.text.slice(lead.length);
-    out.splice(firstOpen, 0, { kind: "text", text: lead });
+    if (token.linear) token.pmFrom = leadPmTo;
+    out.splice(firstOpen, 0, {
+      kind: "text",
+      text: lead,
+      pmFrom: leadPmFrom,
+      pmTo: leadPmTo,
+      linear: token.linear,
+    });
     i++;
     if (token.text === "") {
       out.splice(i, 1);
@@ -246,8 +278,17 @@ function hoistEmphasisWhitespace(tokens: InlineToken[]): InlineToken[] {
     const match = /\s+$/u.exec(token.text);
     if (!match) continue;
     const trail = match[0];
+    const trailPmTo = token.pmTo;
+    const trailPmFrom = token.linear ? token.pmTo - trail.length : token.pmTo;
     token.text = token.text.slice(0, -trail.length);
-    out.splice(lastClose + 1, 0, { kind: "text", text: trail });
+    if (token.linear) token.pmTo = trailPmFrom;
+    out.splice(lastClose + 1, 0, {
+      kind: "text",
+      text: trail,
+      pmFrom: trailPmFrom,
+      pmTo: trailPmTo,
+      linear: token.linear,
+    });
     if (token.text === "") {
       out.splice(i, 1);
       i--;
@@ -272,18 +313,30 @@ function hoistEmphasisWhitespace(tokens: InlineToken[]): InlineToken[] {
 
 /**
  * Serialize a rich ProseMirror document back into Markdown text while recording
- * exact UTF-16 offsets of every reference chip in the resulting string.
- * Ordinary text runs are kept verbatim (never backslash-escaped) so paths, globs,
- * and flags typed alongside pasted Markdown reach the agent intact.
+ * exact UTF-16 offsets of every reference chip and ProseMirror-to-Markdown
+ * offset segments. Ordinary text runs are kept verbatim (never backslash-escaped)
+ * so paths, globs, and flags typed alongside pasted Markdown reach the agent intact.
  */
-export function serializeDocToMarkdown(doc: PMNode): {
+export function serializeDocToMarkdownWithMap(doc: PMNode): {
   readonly text: string;
   readonly occurrences: readonly Occurrence[];
+  readonly segments: readonly MarkdownOffsetSegment[];
 } {
   let text = "";
   const occurrences: Occurrence[] = [];
+  const segments: MarkdownOffsetSegment[] = [];
 
-  function inline(parent: PMNode, prefix: string) {
+  function inline(parent: PMNode, contentStart: number, prefix: string) {
+    if (parent.content.size === 0) {
+      segments.push({
+        pmFrom: contentStart,
+        pmTo: contentStart,
+        mdFrom: text.length,
+        mdTo: text.length,
+        linear: true,
+      });
+      return;
+    }
     const tokens: InlineToken[] = [];
     let active: readonly Mark[] = [];
     function transition(next: readonly Mark[]) {
@@ -300,7 +353,9 @@ export function serializeDocToMarkdown(doc: PMNode): {
       active = next;
     }
     let chipCount = 0;
-    parent.forEach((node) => {
+    parent.forEach((node, offset) => {
+      const pmFrom = contentStart + offset;
+      const pmTo = pmFrom + node.nodeSize;
       transition(node.marks);
       if (node.type.name === "reference_chip") {
         const { occurrenceId, source, ref, label, clipboardText, appearance, invalid } = node.attrs;
@@ -308,6 +363,8 @@ export function serializeDocToMarkdown(doc: PMNode): {
         tokens.push({
           kind: "atom",
           text: clipboardText,
+          pmFrom,
+          pmTo,
           chip: {
             occurrenceId: occurrenceId ?? -(occurrences.length + chipCount),
             source,
@@ -320,13 +377,30 @@ export function serializeDocToMarkdown(doc: PMNode): {
           },
         });
       } else if (node.type.name === "hard_break") {
-        tokens.push({ kind: "atom", text: `  \n${prefix}` });
+        tokens.push({ kind: "atom", text: `  \n${prefix}`, pmFrom, pmTo });
       } else if (node.marks.some((mark) => mark.type.name === "code")) {
-        tokens.push({ kind: "atom", text: inlineCodeSpan(node.textContent) });
+        const value = node.textContent;
+        const spanned = inlineCodeSpan(value);
+        const pad = (spanned.length - value.length) / 2;
+        tokens.push({
+          kind: "atom",
+          text: spanned,
+          pmFrom,
+          pmTo,
+          innerOffset: pad,
+          innerLength: value.length,
+        });
       } else {
+        const raw = node.textContent;
         const inLink = node.marks.some((mark) => mark.type.name === "link");
-        const content = inLink ? node.textContent.replace(/[\\[\]]/gu, "\\$&") : node.textContent;
-        tokens.push({ kind: "text", text: content });
+        const content = inLink ? raw.replace(/[\\[\]]/gu, "\\$&") : raw;
+        tokens.push({
+          kind: "text",
+          text: content,
+          pmFrom,
+          pmTo,
+          linear: content.length === raw.length,
+        });
       }
     });
     transition([]);
@@ -337,16 +411,88 @@ export function serializeDocToMarkdown(doc: PMNode): {
       } else if (token.kind === "close") {
         text += delimiter(token.mark, true);
       } else if (token.kind === "text") {
-        text += token.text.split("\n").join(`\n${prefix}`);
+        if (!prefix || !token.text.includes("\n")) {
+          const mdFrom = text.length;
+          text += token.text;
+          segments.push({
+            pmFrom: token.pmFrom,
+            pmTo: token.pmTo,
+            mdFrom,
+            mdTo: text.length,
+            linear: token.linear && token.pmTo - token.pmFrom === text.length - mdFrom,
+          });
+        } else {
+          const lines = token.text.split("\n");
+          const blockMdFrom = text.length;
+          let pmCursor = token.pmFrom;
+          for (let li = 0; li < lines.length; li += 1) {
+            if (li > 0) {
+              const nlMdFrom = text.length;
+              text += `\n${prefix}`;
+              if (token.linear) {
+                segments.push({
+                  pmFrom: pmCursor,
+                  pmTo: pmCursor + 1,
+                  mdFrom: nlMdFrom,
+                  mdTo: text.length,
+                  linear: false,
+                });
+                pmCursor += 1;
+              }
+            }
+            const line = lines[li]!;
+            const lineMdFrom = text.length;
+            text += line;
+            if (token.linear) {
+              segments.push({
+                pmFrom: pmCursor,
+                pmTo: pmCursor + line.length,
+                mdFrom: lineMdFrom,
+                mdTo: text.length,
+                linear: true,
+              });
+              pmCursor += line.length;
+            }
+          }
+          if (!token.linear) {
+            segments.push({
+              pmFrom: token.pmFrom,
+              pmTo: token.pmTo,
+              mdFrom: blockMdFrom,
+              mdTo: text.length,
+              linear: false,
+            });
+          }
+        }
       } else {
         if (token.chip) occurrences.push({ ...token.chip, offset: text.length });
+        const mdFrom = text.length;
         text += token.text;
+        if (token.innerOffset !== undefined && token.innerLength !== undefined) {
+          segments.push({
+            pmFrom: token.pmFrom,
+            pmTo: token.pmTo,
+            mdFrom: mdFrom + token.innerOffset,
+            mdTo: mdFrom + token.innerOffset + token.innerLength,
+            linear: token.pmTo - token.pmFrom === token.innerLength,
+          });
+        } else {
+          segments.push({
+            pmFrom: token.pmFrom,
+            pmTo: token.pmTo,
+            mdFrom,
+            mdTo: text.length,
+            linear: false,
+          });
+        }
       }
     }
   }
 
-  function blocks(parent: PMNode, prefix: string) {
-    parent.forEach((node, _, index) => {
+  function blocks(parent: PMNode, parentContentStart: number, prefix: string) {
+    parent.forEach((node, offset, index) => {
+      const nodePos = parentContentStart + offset;
+      const contentStart = nodePos + 1;
       if (index) {
         const nestedList = parent.type.name === "list_item" && node.type.name.endsWith("_list");
         text += nestedList ? `\n${prefix}` : `\n${prefix.trimEnd()}\n${prefix}`;
@@ -354,42 +500,180 @@ export function serializeDocToMarkdown(doc: PMNode): {
       switch (node.type.name) {
         case "heading":
           text += "#".repeat(node.attrs.level) + " ";
-          inline(node, prefix);
+          inline(node, contentStart, prefix);
           break;
         case "paragraph":
-          inline(node, prefix);
+          inline(node, contentStart, prefix);
           break;
-        case "horizontal_rule":
+        case "horizontal_rule": {
+          const mdFrom = text.length;
           text += "---";
+          segments.push({
+            pmFrom: nodePos,
+            pmTo: nodePos + node.nodeSize,
+            mdFrom,
+            mdTo: text.length,
+            linear: false,
+          });
           break;
+        }
         case "code_block": {
           const fence = codeFenceFor(node.textContent, 3);
           text += fence + node.attrs.language + "\n" + prefix;
           if (node.textContent) {
-            text += node.textContent.split("\n").join(`\n${prefix}`) + "\n" + prefix;
+            const lines = node.textContent.split("\n");
+            let pmCursor = contentStart;
+            for (let li = 0; li < lines.length; li += 1) {
+              if (li > 0) {
+                const nlMdFrom = text.length;
+                text += `\n${prefix}`;
+                segments.push({
+                  pmFrom: pmCursor,
+                  pmTo: pmCursor + 1,
+                  mdFrom: nlMdFrom,
+                  mdTo: text.length,
+                  linear: prefix.length === 0,
+                });
+                pmCursor += 1;
+              }
+              const line = lines[li]!;
+              const lineMdFrom = text.length;
+              text += line;
+              segments.push({
+                pmFrom: pmCursor,
+                pmTo: pmCursor + line.length,
+                mdFrom: lineMdFrom,
+                mdTo: text.length,
+                linear: true,
+              });
+              pmCursor += line.length;
+            }
+            text += "\n" + prefix;
+          } else {
+            segments.push({
+              pmFrom: contentStart,
+              pmTo: contentStart,
+              mdFrom: text.length,
+              mdTo: text.length,
+              linear: true,
+            });
           }
           text += fence;
           break;
         }
         case "blockquote":
           text += "> ";
-          blocks(node, prefix + "> ");
+          blocks(node, contentStart, prefix + "> ");
           break;
         case "bullet_list":
         case "ordered_list":
-          node.forEach((item, _, i) => {
+          node.forEach((item, itemOffset, i) => {
             if (i) text += `\n${prefix}`;
             const marker = node.type.name === "ordered_list" ? `${node.attrs.order + i}. ` : "- ";
             text += marker;
-            blocks(item, prefix + " ".repeat(marker.length));
+            blocks(item, contentStart + itemOffset + 1, prefix + " ".repeat(marker.length));
           });
           break;
       }
     });
   }
 
-  blocks(doc, "");
+  blocks(doc, 0, "");
+  return { text, occurrences, segments };
+}
+
+/**
+ * Serialize a rich ProseMirror document back into Markdown text while recording
+ * exact UTF-16 offsets of every reference chip in the resulting string.
+ */
+export function serializeDocToMarkdown(doc: PMNode): {
+  readonly text: string;
+  readonly occurrences: readonly Occurrence[];
+} {
+  const { text, occurrences } = serializeDocToMarkdownWithMap(doc);
   return { text, occurrences };
+}
+
+/** Serialize a plain (non-rich) paragraph document with exact ProseMirror-to-text offset segments. */
+export function serializePlainDocWithMap(doc: PMNode): {
+  readonly text: string;
+  readonly segments: readonly MarkdownOffsetSegment[];
+} {
+  let text = "";
+  const segments: MarkdownOffsetSegment[] = [];
+  doc.forEach((node, blockOffset, index) => {
+    if (index > 0) text += "\n";
+    const contentStart = blockOffset + 1;
+    if (node.content.size === 0) {
+      segments.push({
+        pmFrom: contentStart,
+        pmTo: contentStart,
+        mdFrom: text.length,
+        mdTo: text.length,
+        linear: true,
+      });
+      return;
+    }
+    node.forEach((child, childOffset) => {
+      const pmFrom = contentStart + childOffset;
+      const pmTo = pmFrom + child.nodeSize;
+      const mdFrom = text.length;
+      if (child.type.name === "hard_break") {
+        text += "\n";
+        segments.push({ pmFrom, pmTo, mdFrom, mdTo: text.length, linear: true });
+      } else if (child.type.name === "reference_chip") {
+        const clipboardText = String(child.attrs.clipboardText ?? "");
+        text += clipboardText;
+        segments.push({ pmFrom, pmTo, mdFrom, mdTo: text.length, linear: false });
+      } else {
+        const value = child.text ?? "";
+        text += value;
+        segments.push({ pmFrom, pmTo, mdFrom, mdTo: text.length, linear: true });
+      }
+    });
+  });
+  return { text, segments };
+}
+
+export function mapPmPosToMarkdownOffset(
+  segments: readonly MarkdownOffsetSegment[],
+  pmPos: number,
+  textLength: number,
+): number {
+  if (segments.length === 0) return 0;
+  let prev: MarkdownOffsetSegment | null = null;
+  for (const seg of segments) {
+    if (pmPos < seg.pmFrom) {
+      if (prev !== null) return prev.mdTo;
+      return pmPos === 0 ? 0 : seg.mdFrom;
+    }
+    if (pmPos <= seg.pmTo) {
+      if (seg.linear) return seg.mdFrom + (pmPos - seg.pmFrom);
+      return pmPos === seg.pmFrom ? seg.mdFrom : seg.mdTo;
+    }
+    prev = seg;
+  }
+  return textLength;
+}
+
+export function mapMarkdownOffsetToPmPos(
+  segments: readonly MarkdownOffsetSegment[],
+  mdOffset: number,
+  docContentSize: number,
+): number {
+  if (segments.length === 0) return Math.min(1, docContentSize);
+  let prev: MarkdownOffsetSegment | null = null;
+  for (const seg of segments) {
+    if (mdOffset < seg.mdFrom) {
+      return prev !== null ? prev.pmTo : seg.pmFrom;
+    }
+    if (mdOffset <= seg.mdTo) {
+      if (seg.linear) return seg.pmFrom + (mdOffset - seg.mdFrom);
+      return mdOffset === seg.mdFrom ? seg.pmFrom : seg.pmTo;
+    }
+    prev = seg;
+  }
+  return segments[segments.length - 1]!.pmTo;
 }
 
 /** Serialize a copied selection slice to Markdown when it carries rich formatting, or plain text otherwise. */

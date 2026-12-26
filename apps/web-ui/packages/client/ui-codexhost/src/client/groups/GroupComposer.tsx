@@ -8,10 +8,8 @@ import {
   useState,
   useSyncExternalStore,
   type ChangeEvent,
-  type ClipboardEvent,
   type CSSProperties,
   type DragEvent,
-  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
@@ -58,6 +56,11 @@ import {
   type GroupPendingAttachment,
 } from "./composer-drafts.ts";
 import { GroupAttachMenu } from "./GroupAttachMenu.tsx";
+import { GroupComposerEditor, type GroupComposerEditorHandle } from "./GroupComposerEditor.tsx";
+import type {
+  MarkdownEditorKeyDownContext,
+  MarkdownEditorSelection,
+} from "@deepseek-ai/dsh-client-ui-conversation/composer-markdown";
 import {
   shouldBlockSendingKeyDown,
   useGroupComposerFocus,
@@ -80,16 +83,21 @@ import {
   applyPendingReplyPolicy,
   createLatestPolicyQueue,
   deriveGroupComposerReplyTarget,
+  detectActiveMention,
+  insertMentionInDraft,
   isValidPrivateReplyTarget,
   reconcileMentionSpans,
   resolveReplyPolicySelectionId,
   serializeMentionDraft,
+  spliceMentionDraft,
   type ComposerMentionSpan,
   type GroupReplyTargetResolution,
   type LatestPolicyQueue,
   type MentionDraft,
+  type MentionMatch,
   type PendingReplyPolicy,
 } from "./reply-target.ts";
+export { spliceMentionDraft } from "./reply-target.ts";
 import css from "./GroupChatPage.module.css";
 
 const noopVoiceSubscribe = (): (() => void) => () => {};
@@ -139,94 +147,6 @@ export interface GroupComposerProps {
   readonly voice?: VoiceInputLike | undefined;
   readonly voiceT?: TranslateNS<"codexhostImport"> | undefined;
   readonly t: TranslateNS<"codexhostGroups">;
-}
-
-interface MentionMatch {
-  readonly start: number;
-  readonly end: number;
-  readonly query: string;
-}
-
-/** Splice plain text (e.g. voice transcription) at an explicit range while preserving intact mention spans. */
-export function spliceMentionDraft(
-  draft: MentionDraft,
-  start: number,
-  end: number,
-  insertedText: string,
-): { readonly draft: MentionDraft; readonly nextCursor: number } {
-  const safeStart = Math.max(0, Math.min(start, draft.text.length));
-  const safeEnd = Math.max(safeStart, Math.min(end, draft.text.length));
-  const nextText = `${draft.text.slice(0, safeStart)}${insertedText}${draft.text.slice(safeEnd)}`;
-  const delta = insertedText.length - (safeEnd - safeStart);
-  const nextSpans: ComposerMentionSpan[] = [];
-  for (const span of draft.spans) {
-    if (span.end <= safeStart) {
-      if (nextText.slice(span.start, span.end) === span.token) nextSpans.push(span);
-    } else if (span.start >= safeEnd) {
-      const shiftedStart = span.start + delta;
-      const shiftedEnd = span.end + delta;
-      if (nextText.slice(shiftedStart, shiftedEnd) === span.token) {
-        nextSpans.push({ ...span, start: shiftedStart, end: shiftedEnd });
-      }
-    }
-  }
-  return {
-    draft: { text: nextText, spans: nextSpans },
-    nextCursor: safeStart + insertedText.length,
-  };
-}
-
-function insertMentionInDraft(
-  draft: MentionDraft,
-  replaceStart: number,
-  replaceEnd: number,
-  label: string,
-  target: string,
-  ensureLeadingSpace: boolean,
-): { readonly draft: MentionDraft; readonly nextCursor: number } {
-  const cleanLabel = label.trim().replace(/^@+/u, "");
-  const token = `@${cleanLabel}`;
-  const prefix = draft.text.slice(0, replaceStart);
-  const suffix = draft.text.slice(replaceEnd);
-  const leading = ensureLeadingSpace && prefix.length > 0 && !/\s$/u.test(prefix) ? " " : "";
-  const inserted = `${leading}${token} `;
-  const nextText = `${prefix}${inserted}${suffix}`;
-  const delta = inserted.length - (replaceEnd - replaceStart);
-  const tokenStart = replaceStart + leading.length;
-  const nextSpans: ComposerMentionSpan[] = [];
-  for (const span of draft.spans) {
-    if (span.end <= replaceStart) nextSpans.push(span);
-    else if (span.start >= replaceEnd) {
-      nextSpans.push({ ...span, start: span.start + delta, end: span.end + delta });
-    }
-  }
-  nextSpans.push({
-    start: tokenStart,
-    end: tokenStart + token.length,
-    token,
-    label: cleanLabel,
-    target,
-  });
-  nextSpans.sort((a, b) => a.start - b.start);
-  return {
-    draft: { text: nextText, spans: nextSpans },
-    nextCursor: replaceStart + inserted.length,
-  };
-}
-
-/** Match active `@name` query at cursor (supports CJK prose without spaces, letters, digits, hyphens). */
-function detectActiveMention(
-  value: string,
-  cursor: number,
-  spans: readonly ComposerMentionSpan[],
-): MentionMatch | null {
-  if (spans.some((span) => cursor > span.start && cursor <= span.end)) return null;
-  const before = value.slice(0, cursor);
-  const match = /(^|[^A-Za-z0-9_+./@-])@([^\s@]*)$/u.exec(before);
-  if (!match) return null;
-  const query = match[2] ?? "";
-  const start = cursor - query.length - 1;
-  return { start, end: cursor, query: query.toLowerCase() };
 }
 
 function AtSignIcon({ size = 11 }: { readonly size?: number }): ReactNode {
@@ -338,16 +258,20 @@ export const GroupComposer = memo(function GroupComposer({
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionKeyboardNav, setMentionKeyboardNav] = useState(true);
   const mentionPopoverRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<GroupComposerEditorHandle>(null);
   const imeGuard = useImeGuard(room.roomId);
+  const focusInputEnd = useCallback((): void => {
+    editorRef.current?.focus("end");
+  }, []);
   const composerFocus = useGroupComposerFocus({
     roomId: room.roomId,
-    text,
     replyTarget: effectiveReplyTarget,
     hasExternalDraftStore,
     replyFocusRequest,
     imeGuard,
+    onFocusInputEnd: focusInputEnd,
   });
-  const { composerBoxRef, sendBtnRef, textareaRef, syncTextareaHeight } = composerFocus;
+  const { composerBoxRef, sendBtnRef, inputRef } = composerFocus;
   const imageInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const draftStoreRef = useRef(activeDraftStore);
@@ -586,22 +510,27 @@ export const GroupComposer = memo(function GroupComposer({
 
   const insertMention = (label: string, target: string, match?: MentionMatch): void => {
     if (sending || imeGuard.isActiveComposition()) return;
-    const el = textareaRef.current;
-    const { draft: nextDraft, nextCursor } = insertMentionInDraft(
-      draft,
-      match?.start ?? el?.selectionStart ?? draft.text.length,
-      match?.end ?? el?.selectionEnd ?? draft.text.length,
-      label,
-      target,
-      match === undefined,
-    );
-    // Commit the controlled value before positioning the caret. The next frame may follow a keystroke.
+    const editor = editorRef.current;
+    const sel = editor?.getSelection();
+    const replaceStart = match?.start ?? sel?.start ?? draft.text.length;
+    const replaceEnd = match?.end ?? sel?.end ?? draft.text.length;
+    const {
+      draft: nextDraft,
+      nextCursor,
+      inserted,
+    } = insertMentionInDraft(draft, replaceStart, replaceEnd, label, target, match === undefined);
+    if (editor) {
+      editor.replaceRange(replaceStart, replaceEnd, inserted, { silent: true });
+      if (editor.getText() !== nextDraft.text) {
+        editor.setDraft(nextDraft.text, { silent: true });
+      }
+    }
     flushSync(() => {
       updateDraft(nextDraft);
       setMentionMatch(null);
     });
-    el?.focus();
-    el?.setSelectionRange(nextCursor, nextCursor);
+    editor?.focus();
+    editor?.setSelection(nextCursor, nextCursor);
   };
 
   const applyMentionChoice = (label: string, target: string): void => {
@@ -659,21 +588,24 @@ export const GroupComposer = memo(function GroupComposer({
     enqueueFiles(selectedFiles);
   };
 
-  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
+  const handlePaste = (event: ClipboardEvent): boolean => {
     if (draftStoreRef.current.getSnapshot(activeRoomRef.current).sending) {
       event.preventDefault();
-      return;
+      return true;
     }
+    const items = event.clipboardData?.items;
+    if (!items) return false;
     const pastedFiles: File[] = [];
-    for (const item of Array.from(event.clipboardData.items)) {
+    for (const item of Array.from(items)) {
       if (item.kind === "file") {
         const file = item.getAsFile();
         if (file) pastedFiles.push(file);
       }
     }
-    if (pastedFiles.length === 0) return;
+    if (pastedFiles.length === 0) return false;
     event.preventDefault();
     enqueueFiles(pastedFiles);
+    return true;
   };
 
   const handleDragOver = (event: DragEvent<HTMLDivElement>): void => {
@@ -923,19 +855,20 @@ export const GroupComposer = memo(function GroupComposer({
         if (placement === "end") {
           return { start: len, end: len, draftRev: snap.draftRev };
         }
-        const el = activeRoomRef.current === targetRoomId ? textareaRef.current : null;
-        const start = el?.selectionStart ?? len;
-        const end = el?.selectionEnd ?? len;
-        return { start, end, draftRev: snap.draftRev };
+        const editor = activeRoomRef.current === targetRoomId ? editorRef.current : null;
+        const sel = editor?.getSelection();
+        return { start: sel?.start ?? len, end: sel?.end ?? len, draftRev: snap.draftRev };
       },
       insertText: (insertedText: string, span: VoiceInsertionSpan) => {
         let nextCursor = 0;
+        let nextDraftText = "";
         const applied = draftStoreRef.current.updateDraftIfRev(
           targetRoomId,
           span.draftRev,
           (prev) => {
             const spliced = spliceMentionDraft(prev, span.start, span.end, insertedText);
             nextCursor = spliced.nextCursor;
+            nextDraftText = spliced.draft.text;
             return spliced.draft;
           },
           { clearError: true },
@@ -944,14 +877,21 @@ export const GroupComposer = memo(function GroupComposer({
         if (mountedRef.current && activeRoomRef.current === targetRoomId) {
           setLocalError(null);
           setMentionMatch(null);
-          const el = textareaRef.current;
-          if (el && typeof requestAnimationFrame === "function") {
-            requestAnimationFrame(() => {
-              if (!mountedRef.current || activeRoomRef.current !== targetRoomId) return;
-              if (document.activeElement === el) {
-                el.setSelectionRange(nextCursor, nextCursor);
-              }
-            });
+          const editor = editorRef.current;
+          if (editor) {
+            editor.replaceRange(span.start, span.end, insertedText, { silent: true });
+            if (editor.getText() !== nextDraftText) {
+              editor.setDraft(nextDraftText, { silent: true });
+            }
+            const dom = editor.getDom();
+            if (dom && typeof requestAnimationFrame === "function") {
+              requestAnimationFrame(() => {
+                if (!mountedRef.current || activeRoomRef.current !== targetRoomId) return;
+                if (dom.ownerDocument.activeElement === dom) {
+                  editor.setSelection(nextCursor, nextCursor);
+                }
+              });
+            }
           }
         }
         return true;
@@ -965,24 +905,27 @@ export const GroupComposer = memo(function GroupComposer({
     };
   }, [room.roomId, handleSend]);
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (imeGuard.isComposing(event)) return;
+  const handleKeyDown = (event: KeyboardEvent, context: MarkdownEditorKeyDownContext): boolean => {
+    if (context.composing || imeGuard.isComposing(event)) return false;
     if (draftStoreRef.current.getSnapshot(activeRoomRef.current).sending) {
-      if (shouldBlockSendingKeyDown(event)) event.preventDefault();
-      return;
+      if (shouldBlockSendingKeyDown(event)) {
+        event.preventDefault();
+        return true;
+      }
+      return false;
     }
 
     if (event.key === "Enter") {
-      if (event.shiftKey) return;
+      if (event.shiftKey) return false;
       if (
         event.altKey ||
         event.getModifierState?.("AltGraph") ||
         (event.ctrlKey && event.metaKey)
       ) {
-        return;
+        return false;
       }
       const sendShortcut = event.ctrlKey || event.metaKey;
-      if (!sendShortcut && hasCoarsePrimaryPointer()) return;
+      if (!sendShortcut && hasCoarsePrimaryPointer()) return false;
       const liveVoiceAction = resolveVoicePrimaryAction(voice, voiceKey);
       if (liveVoiceAction !== undefined) {
         event.preventDefault();
@@ -993,12 +936,12 @@ export const GroupComposer = memo(function GroupComposer({
         ) {
           liveVoiceAction.run();
         }
-        return;
+        return true;
       }
       if (sendShortcut || mentionCandidates.length === 0) {
         event.preventDefault();
         if (!event.repeat) void handleSend(undefined, undefined, "enter");
-        return;
+        return true;
       }
     }
 
@@ -1009,7 +952,7 @@ export const GroupComposer = memo(function GroupComposer({
         setMentionIndex(
           (i) => (Math.min(i, mentionCandidates.length - 1) + 1) % mentionCandidates.length,
         );
-        return;
+        return true;
       }
       if (event.key === "ArrowUp") {
         event.preventDefault();
@@ -1019,40 +962,56 @@ export const GroupComposer = memo(function GroupComposer({
             (Math.min(i, mentionCandidates.length - 1) - 1 + mentionCandidates.length) %
             mentionCandidates.length,
         );
-        return;
+        return true;
       }
       if (event.key === "Enter" || event.key === "Tab") {
         event.preventDefault();
         const choice = mentionCandidates[activeMentionIndex] ?? mentionCandidates[0];
         if (choice) applyMentionChoice(choice.label, choice.target);
-        return;
+        return true;
       }
       if (event.key === "Escape") {
         event.preventDefault();
         setMentionMatch(null);
-        return;
+        return true;
       }
     }
 
     if (event.key === "Backspace") {
-      const el = event.currentTarget;
-      const start = el.selectionStart;
-      const end = el.selectionEnd;
-      if (start !== null && end !== null && start === end) {
+      const { start, end, inCode } = context.selection;
+      if (!inCode && start === end) {
         const hit = draft.spans.find((span) => span.end === start);
         if (hit) {
           event.preventDefault();
           const nextText = `${draft.text.slice(0, hit.start)}${draft.text.slice(hit.end)}`;
           const nextSpans = reconcileMentionSpans(draft.text, nextText, draft.spans);
+          const editor = editorRef.current;
+          if (editor) {
+            editor.replaceRange(hit.start, hit.end, "", { silent: true });
+            if (editor.getText() !== nextText) {
+              editor.setDraft(nextText, { silent: true });
+            }
+          }
           updateDraft({ text: nextText, spans: nextSpans });
           setMentionMatch(detectActiveMention(nextText, hit.start, nextSpans));
-          requestAnimationFrame(() => {
-            el.setSelectionRange(hit.start, hit.start);
-          });
-          return;
+          editor?.setSelection(hit.start, hit.start);
+          return true;
         }
       }
     }
+    return false;
+  };
+
+  const syncMentionMatch = (
+    currentText: string,
+    selection: MarkdownEditorSelection,
+    spans: readonly ComposerMentionSpan[],
+  ): void => {
+    if (selection.inCode) {
+      setMentionMatch(null);
+      return;
+    }
+    setMentionMatch(detectActiveMention(currentText, selection.start, spans));
   };
 
   const replyTargetSender =
@@ -1629,63 +1588,45 @@ export const GroupComposer = memo(function GroupComposer({
             </div>
           )}
 
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            className={css.textarea}
-            placeholder={t("composer.placeholder")}
+          <GroupComposerEditor
+            ref={editorRef}
+            roomId={room.roomId}
             value={text}
-            readOnly={sending}
-            aria-disabled={sending || undefined}
+            placeholder={t("composer.placeholder")}
+            disabled={sending}
+            inputRef={inputRef}
             onPaste={handlePaste}
-            onChange={(e) => {
+            onChange={(nextVal, selection) => {
               if (draftStoreRef.current.getSnapshot(activeRoomRef.current).sending) return;
-              const nextVal = e.target.value;
               const nextSpans = reconcileMentionSpans(draft.text, nextVal, draft.spans);
               updateDraft({ text: nextVal, spans: nextSpans }, { clearError: true });
               setLocalError(null);
               if (!imeGuard.isActiveComposition()) {
-                setMentionMatch(
-                  detectActiveMention(
-                    nextVal,
-                    e.target.selectionStart ?? nextVal.length,
-                    nextSpans,
-                  ),
-                );
+                syncMentionMatch(nextVal, selection, nextSpans);
               }
             }}
-            onClick={(e) => {
+            onSelectionChange={(selection) => {
               if (draftStoreRef.current.getSnapshot(activeRoomRef.current).sending) return;
-              const target = e.currentTarget;
-              setMentionMatch(
-                detectActiveMention(
-                  target.value,
-                  target.selectionStart ?? target.value.length,
-                  draft.spans,
-                ),
-              );
+              if (!imeGuard.isActiveComposition()) {
+                syncMentionMatch(draft.text, selection, draft.spans);
+              }
+            }}
+            onClick={(selection) => {
+              if (draftStoreRef.current.getSnapshot(activeRoomRef.current).sending) return;
+              syncMentionMatch(draft.text, selection, draft.spans);
             }}
             onCompositionStart={imeGuard.onCompositionStart}
-            onCompositionEnd={(e) => {
+            onCompositionEnd={(committedVal, selection) => {
               imeGuard.onCompositionEnd();
               if (draftStoreRef.current.getSnapshot(activeRoomRef.current).sending) {
                 composerFocus.cancelPendingReplyFocus();
                 return;
               }
-              const target = e.currentTarget;
-              const committedVal = target.value;
               const nextSpans = reconcileMentionSpans(draft.text, committedVal, draft.spans);
               if (committedVal !== draft.text) {
                 updateDraft({ text: committedVal, spans: nextSpans });
               }
-              setMentionMatch(
-                detectActiveMention(
-                  committedVal,
-                  target.selectionStart ?? committedVal.length,
-                  nextSpans,
-                ),
-              );
-              syncTextareaHeight(target, committedVal, true);
+              syncMentionMatch(committedVal, selection, nextSpans);
               composerFocus.flushPendingReplyFocus();
             }}
             onBlur={() => {

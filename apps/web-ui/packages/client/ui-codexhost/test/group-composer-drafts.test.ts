@@ -29,6 +29,7 @@ import {
   GroupComposer,
   type GroupComposerSendPayload,
 } from "../src/client/groups/GroupComposer.tsx";
+import { GroupUserMessageBody } from "../src/client/groups/GroupUserMessageBody.tsx";
 import { setGroupRpcTransport } from "../src/client/groups/api.ts";
 import { GroupStore } from "../src/client/groups/store.ts";
 import groupsEn from "../src/client/groups/locales/en.json";
@@ -538,10 +539,55 @@ function createTranslator() {
   }) as unknown as Parameters<typeof GroupComposer>[0]["t"];
 }
 
-function setInputValue(textarea: HTMLTextAreaElement, value: string): void {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-  setter?.call(textarea, value);
-  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+function getComposerInput(scope: ParentNode): HTMLElement {
+  const input = scope.querySelector<HTMLElement>("[data-group-composer-input]");
+  if (!input) throw new Error("Expected group composer input");
+  return input;
+}
+
+function dispatchTextPaste(target: HTMLElement, text: string): ClipboardEvent {
+  const event = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      items: [],
+      getData: (type: string) => (type === "text/plain" ? text : ""),
+    },
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function setComposerValue(input: HTMLElement, value: string): void {
+  const isMac = /Mac|iP(hone|[oa]d)/u.test(navigator.platform);
+  dispatchKeyDown(input, { key: "a", metaKey: isMac, ctrlKey: !isMac });
+  if (value === "") {
+    dispatchKeyDown(input, { key: "Backspace" });
+    return;
+  }
+  dispatchTextPaste(input, value);
+}
+
+async function typeIntoCurrentBlock(input: HTMLElement, chars: string): Promise<void> {
+  const findTarget = (): HTMLElement =>
+    input.querySelector<HTMLElement>("pre code") ??
+    input.querySelector<HTMLElement>("p:last-of-type") ??
+    input;
+  for (const ch of chars) {
+    const block = findTarget();
+    const textNode = Array.from(block.childNodes).find(
+      (node): node is Text => node.nodeType === Node.TEXT_NODE,
+    );
+    if (textNode) {
+      textNode.data += ch;
+      window.getSelection()?.collapse(textNode, textNode.data.length);
+    } else {
+      const created = document.createTextNode(ch);
+      block.replaceChildren(created);
+      window.getSelection()?.collapse(created, created.data.length);
+    }
+    await Promise.resolve();
+    await Promise.resolve();
+  }
 }
 
 class FakeVoiceStreamTrack {
@@ -592,6 +638,8 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
   const originalNavigator = globalThis.navigator;
   const originalMediaRecorder = globalThis.MediaRecorder;
   const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  const originalRangeGetClientRects = Range.prototype.getClientRects;
+  const originalRangeGetBoundingClientRect = Range.prototype.getBoundingClientRect;
   let blobCounter = 0;
   let container: HTMLDivElement;
   let root: Root;
@@ -605,6 +653,19 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
     document.body.appendChild(container);
     root = createRoot(container);
     HTMLElement.prototype.scrollIntoView = vi.fn();
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
     if (typeof URL.createObjectURL !== "function") {
       Object.defineProperty(URL, "createObjectURL", {
         value: () => "",
@@ -635,6 +696,8 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
     });
     resetCachedVoiceStatusForTest();
     HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    Range.prototype.getClientRects = originalRangeGetClientRects;
+    Range.prototype.getBoundingClientRect = originalRangeGetBoundingClientRect;
     Object.defineProperty(globalThis, "navigator", {
       configurable: true,
       value: originalNavigator,
@@ -684,7 +747,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
 
     await renderComposer(roomA);
     await act(async () => {
-      setInputValue(container.querySelector("textarea")!, "Must not lose this");
+      setComposerValue(getComposerInput(container), "Must not lose this");
       draftStore.enqueueFiles("room-a", [new File(["png"], "keep.png", { type: "image/png" })]);
       await Promise.resolve();
       await Promise.resolve();
@@ -695,7 +758,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
       container.querySelector<HTMLButtonElement>('[data-group-composer-action="send"]')!.click();
       await Promise.resolve();
     });
-    expect(container.querySelector("textarea")!.value).toBe("Must not lose this");
+    expect(getComposerInput(container).textContent).toBe("Must not lose this");
     expect(draftStore.getSnapshot("room-a").attachments.map((item) => item.name)).toEqual([
       "keep.png",
     ]);
@@ -715,7 +778,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
     });
     await renderComposer(roomB);
     await act(async () => {
-      setInputValue(container.querySelector("textarea")!, "Safe in B");
+      setComposerValue(getComposerInput(container), "Safe in B");
     });
 
     // Room A resolves while viewing Room B -> clears only Room A, preserves Room B draft.
@@ -725,10 +788,10 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
     });
     expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:composer-preview-1");
     expect(draftStore.hasRoomEntry("room-a")).toBe(false);
-    expect(container.querySelector("textarea")!.value).toBe("Safe in B");
+    expect(getComposerInput(container).textContent).toBe("Safe in B");
 
     await renderComposer(roomA);
-    expect(container.querySelector("textarea")!.value).toBe("");
+    expect(getComposerInput(container).textContent).toBe("");
     draftStore.dispose();
   });
 
@@ -774,9 +837,9 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
       );
     });
 
-    const textarea = container.querySelector("textarea")!;
+    const input = getComposerInput(container);
     await act(async () => {
-      setInputValue(textarea, "Keep ");
+      setComposerValue(input, "Keep ");
     });
 
     // 1. Manual stop -> transcribing: Enter must not send early; resolved text stays in draft.
@@ -788,7 +851,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
     });
     expect(voice.getSnapshot(voiceKey).phase).toBe("transcribing");
     await act(async () => {
-      const ev = dispatchKeyDown(textarea, { key: "Enter" });
+      const ev = dispatchKeyDown(input, { key: "Enter" });
       expect(ev.defaultPrevented).toBe(true);
       await Promise.resolve();
     });
@@ -799,14 +862,14 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
       await Promise.resolve();
     });
     expect(sentPayloads).toEqual([]);
-    expect(textarea.value).toBe("Keep draft ");
+    expect(input.textContent).toBe("Keep draft ");
 
     // 2. Enter while recording -> transcription failure preserves draft and never sends.
     await act(async () => {
       await voice.start(voiceKey);
     });
     await act(async () => {
-      dispatchKeyDown(textarea, { key: "Enter" });
+      dispatchKeyDown(input, { key: "Enter" });
       await Promise.resolve();
     });
     expect(voice.getSnapshot(voiceKey).phase).toBe("transcribing");
@@ -817,7 +880,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
     });
     expect(voice.getSnapshot(voiceKey).phase).toBe("failed");
     expect(sentPayloads).toEqual([]);
-    expect(textarea.value).toBe("Keep draft ");
+    expect(input.textContent).toBe("Keep draft ");
     await act(async () => {
       voice.discard(voiceKey);
     });
@@ -827,7 +890,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
       await voice.start(voiceKey);
     });
     await act(async () => {
-      dispatchKeyDown(textarea, { key: "Enter" });
+      dispatchKeyDown(input, { key: "Enter" });
       await Promise.resolve();
     });
     expect(voice.getSnapshot(voiceKey).phase).toBe("transcribing");
@@ -837,7 +900,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
     });
     expect(voice.getSnapshot(voiceKey).phase).toBe("idle");
     expect(sentPayloads).toEqual([]);
-    expect(textarea.value).toBe("Keep draft ");
+    expect(input.textContent).toBe("Keep draft ");
 
     voice.dispose();
     draftStore.dispose();
@@ -880,10 +943,9 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
       );
     });
 
-    const textarea = container.querySelector("textarea")!;
+    const input = getComposerInput(container);
     await act(async () => {
-      setInputValue(textarea, "@");
-      textarea.setSelectionRange(1, 1);
+      setComposerValue(input, "@");
     });
 
     const hint = container.querySelector("[data-group-mention-steer-hint]");
@@ -891,8 +953,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
     expect(container.querySelector("[data-group-mention-mode]")).toBeNull();
 
     await act(async () => {
-      setInputValue(textarea, "@!");
-      textarea.setSelectionRange(2, 2);
+      setComposerValue(input, "@!");
     });
 
     expect(container.querySelector("[data-group-mention-steer-hint]")).toBeNull();
@@ -911,7 +972,120 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
     await act(async () => {
       options[1]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     });
-    expect(textarea.value).toBe("@!Bob ");
+    expect(input.textContent).toBe("@!Bob ");
     draftStore.dispose();
+  });
+
+  it("converts typed triple backticks into live code blocks, suppresses @mentions inside code, and restores fenced drafts across room switches", async () => {
+    const roomA = makeRoom("room-md-a");
+    const roomB = makeRoom("room-md-b");
+    const t = createTranslator();
+    const draftStore = new GroupComposerDraftStore({ persist: false });
+    const sentPayloads: GroupComposerSendPayload[] = [];
+
+    const renderRoom = async (room: GroupRoom) => {
+      await act(async () => {
+        root.render(
+          createElement(GroupComposer, {
+            key: room.roomId,
+            room,
+            draftStore,
+            onClearReply: () => {},
+            onSend: async (payload) => {
+              sentPayloads.push(payload);
+            },
+            onChangePolicy: async () => {},
+            t,
+          }),
+        );
+      });
+    };
+
+    await renderRoom(roomA);
+    const input = getComposerInput(container);
+    input.focus();
+
+    // Typing ``` converts immediately into a live code block and hides the placeholder.
+    await act(async () => {
+      await typeIntoCurrentBlock(input, "```");
+    });
+    expect(input.querySelector("pre code")).not.toBeNull();
+    expect(container.querySelector("[data-group-composer-placeholder]")).toBeNull();
+
+    // Typing @Alice inside the code block must NOT open the @mention popover.
+    await act(async () => {
+      await typeIntoCurrentBlock(input, "const who = '@Alice';");
+    });
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+
+    // Shift+Enter inserts a newline inside the code block; ArrowDown exits to a paragraph below.
+    await act(async () => {
+      const nl = dispatchKeyDown(input, { key: "Enter", shiftKey: true });
+      expect(nl.defaultPrevented).toBe(true);
+    });
+    await act(async () => {
+      const exit = dispatchKeyDown(input, { key: "ArrowDown" });
+      expect(exit.defaultPrevented).toBe(true);
+    });
+
+    // @mention autocomplete works in the paragraph below the code block and keeps the code block intact.
+    await act(async () => {
+      dispatchTextPaste(input, "@Al");
+    });
+    const aliceOption = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ).find((opt) => opt.textContent?.includes("Alice"));
+    expect(aliceOption).toBeDefined();
+    await act(async () => {
+      aliceOption!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    });
+    expect(input.querySelector("pre code")).not.toBeNull();
+
+    // Switching rooms away and back restores the fenced code block as a live <pre><code>.
+    await renderRoom(roomB);
+    await renderRoom(roomA);
+    const restoredInput = getComposerInput(container);
+    expect(restoredInput.querySelector("pre code")?.textContent).toBe("const who = '@Alice';\n");
+
+    // Sending serializes the fenced code block literally while encoding the outside @Alice mention.
+    await act(async () => {
+      dispatchKeyDown(restoredInput, { key: "Enter" });
+      await Promise.resolve();
+    });
+    expect(sentPayloads).toHaveLength(1);
+    expect(sentPayloads[0]!.content).toBe(
+      "```\nconst who = '@Alice';\n\n```\n\n[@Alice](group-member://m-alice)",
+    );
+    draftStore.dispose();
+  });
+
+  it("renders fenced code blocks in user group messages while keeping @mention chips outside code and literal inside code", async () => {
+    await act(async () => {
+      root.render(
+        createElement(GroupUserMessageBody, {
+          text: 'Check with [@Alice](group-member://m-alice)\n\n```ts\nconst ping = "@Alice";\n```\n\nThanks [@all](group-member://all)',
+          mentionChipClassName: "chip",
+          mentionChipAllClassName: "chip-all",
+        }),
+      );
+    });
+
+    const codeCard = container.querySelector<HTMLElement>("[data-user-code-block]");
+    expect(codeCard).not.toBeNull();
+    expect(codeCard?.getAttribute("data-language")).toBe("ts");
+    expect(codeCard?.querySelector("code")?.textContent).toBe('const ping = "@Alice";');
+    expect(codeCard?.querySelector("[data-group-mention]")).toBeNull();
+
+    const mentions = Array.from(container.querySelectorAll<HTMLElement>("[data-group-mention]"));
+    expect(mentions.map((el) => el.getAttribute("data-group-mention"))).toEqual(["m-alice", "all"]);
+    expect(mentions.map((el) => el.textContent)).toEqual(["@Alice", "@all"]);
+
+    // Structural Markdown block breaks (\n\n) adjacent to fenced code blocks are trimmed cleanly.
+    const children = Array.from(container.firstElementChild?.children ?? []);
+    expect(children.map((el) => el.textContent)).toEqual([
+      "Check with @Alice",
+      'tsconst ping = "@Alice";',
+      "Thanks @all",
+    ]);
   });
 });

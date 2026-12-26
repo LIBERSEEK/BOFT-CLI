@@ -19,10 +19,14 @@ import {
 import { composerSchema as schema } from "../src/client/input/editor/schema.ts";
 import {
   looksLikeMarkdown,
+  mapMarkdownOffsetToPmPos,
+  mapPmPosToMarkdownOffset,
   parseMarkdownToDoc,
   serializeDocToMarkdown,
+  serializeDocToMarkdownWithMap,
   serializeSliceToText,
 } from "../src/client/input/editor/markdown-codec.ts";
+import { MarkdownComposerEditor } from "../src/client/input/editor/composer-markdown.ts";
 import { projectComposer } from "../src/client/input/editor/projection.ts";
 import { DraftEditorRuntime } from "../src/client/input/editor/runtime.ts";
 import { SessionInputShell } from "../src/client/input/facade.ts";
@@ -652,6 +656,95 @@ describe("composer Markdown runtime integration", () => {
     } finally {
       platform.mockRestore();
       runtime.dispose();
+      root.remove();
+    }
+  });
+
+  it("maps ProseMirror positions to exact serialized Markdown offsets and powers MarkdownComposerEditor", () => {
+    const doc = parse("intro\n\n```ts\nconst a = 1;\n```\n\n@Al");
+    const { text, segments } = serializeDocToMarkdownWithMap(doc);
+    expect(text).toBe("intro\n\n```ts\nconst a = 1;\n```\n\n@Al");
+    const mentionStart = text.indexOf("@Al");
+    const pmStart = mapMarkdownOffsetToPmPos(segments, mentionStart, doc.content.size);
+    const pmEnd = mapMarkdownOffsetToPmPos(segments, text.length, doc.content.size);
+    expect(doc.textBetween(pmStart, pmEnd)).toBe("@Al");
+    expect(mapPmPosToMarkdownOffset(segments, pmStart, text.length)).toBe(mentionStart);
+    expect(mapPmPosToMarkdownOffset(segments, pmEnd, text.length)).toBe(text.length);
+
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    const changes: string[] = [];
+    const editor = new MarkdownComposerEditor({
+      onChange: (next) => changes.push(next),
+    });
+    const root = document.createElement("div");
+    root.tabIndex = 0;
+    document.body.append(root);
+    editor.mount(root);
+    const typeChars = (chars: string) => {
+      const view = (
+        editor as unknown as {
+          view: {
+            state: EditorState;
+            dispatch: (tr: ReturnType<EditorState["tr"]["insertText"]>) => void;
+          };
+        }
+      ).view;
+      for (const ch of chars) {
+        view.dispatch(view.state.tr.insertText(ch));
+      }
+    };
+    try {
+      typeChars("```");
+      expect(root.querySelector("pre code")).not.toBeNull();
+      expect(editor.getSelection().inCodeBlock).toBe(true);
+      expect(editor.getSelection().inCode).toBe(true);
+      expect(editor.getText()).toBe("```\n```");
+
+      typeChars("const x = 1;");
+      root.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      typeChars("return x;");
+      expect(editor.getText()).toBe("```\nconst x = 1;\nreturn x;\n```");
+
+      root.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+      );
+      expect(editor.getSelection().inCodeBlock).toBe(false);
+      expect(editor.getSelection().inCode).toBe(false);
+
+      typeChars("@Al");
+      const sel = editor.getSelection();
+      expect(sel.start).toBe(editor.getText().length);
+      const atStart = editor.getText().lastIndexOf("@Al");
+      expect(editor.replaceRange(atStart, sel.start, "@Alice ", { silent: true })).toBe(true);
+      expect(root.querySelector("pre code")?.textContent).toBe("const x = 1;\nreturn x;");
+      expect(editor.getText()).toBe("```\nconst x = 1;\nreturn x;\n```\n\n@Alice ");
+
+      // setEditable(false) keeps focus on the mounted element and rejects edits.
+      root.focus();
+      expect(document.activeElement).toBe(root);
+      editor.setEditable(false);
+      expect(document.activeElement).toBe(root);
+      expect(root.getAttribute("contenteditable")).toBe("false");
+      const beforeLock = editor.getText();
+      typeChars("blocked");
+      expect(editor.getText()).toBe(beforeLock);
+
+      // Unlocking restores editability and setDraft restores fenced code blocks cleanly.
+      editor.setEditable(true);
+      editor.setDraft("```py\nprint(1)\n```\n\ndone", { silent: true, resetHistory: true });
+      expect(root.querySelector("pre code.language-py")?.textContent).toBe("print(1)");
+      expect(editor.getText()).toBe("```py\nprint(1)\n```\n\ndone");
+      expect(changes.length).toBeGreaterThan(0);
+    } finally {
+      platform.mockRestore();
+      editor.destroy();
       root.remove();
     }
   });

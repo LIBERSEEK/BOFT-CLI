@@ -1,0 +1,62 @@
+/* Compact recessed fenced code cards for user-sent Group Chat bubbles, matching
+ * ui-primitives/src/user-text.module.css and compliant with DESIGN.md tokens. */
+
+.proseBlock {
+  min-width: 0;
+}
+
+.codeBlock {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 6px 0;
+  padding: 6px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--dsw-specific-bubble));
+  box-shadow: inset 0 0 0 var(--dsh-hairline-width, var(--dsw-hairline-width))
+    var(--dsw-alias-border-l1);
+}
+
+:global(body[data-ds-dark-theme]) .codeBlock {
+  background: var(--dsw-alias-markdown-code-block);
+}
+
+:global(body[data-codexhost-wallpaper]) .codeBlock {
+  background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 78%, transparent);
+}
+
+.codeBlock:first-child {
+  margin-top: 0;
+}
+
+.codeBlock:last-child {
+  margin-bottom: 0;
+}
+
+.codeLang {
+  margin-bottom: 2px;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--ds-font-family-code, var(--dsw-font-mono));
+  font-size: var(--dsw-font-xxxs-11-font-size);
+  line-height: 16px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.codePre {
+  margin: 0;
+  min-width: 0;
+  min-height: calc(20px + var(--dsh-content-font-delta, 0px));
+  font-family: var(--ds-font-family-code, var(--dsw-font-mono));
+  font-size: calc(var(--dsh-content-font-size, var(--dsw-font-s-14-font-size)) - 1px);
+  line-height: calc(20px + var(--dsh-content-font-delta, 0px));
+  font-variant-ligatures: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary);
+}
+
+.codeContent {
+  font: inherit;
+  font-variant-ligatures: none;
+}

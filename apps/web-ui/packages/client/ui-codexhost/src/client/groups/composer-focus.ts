@@ -1,4 +1,4 @@
-/** Focus preservation, sending-state input guards, and DOM helpers for GroupComposer textarea. */
+/** Focus preservation, sending-state input guards, and DOM helpers for GroupComposer input. */
 import { useCallback, useEffect, useMemo, useRef, type MouseEvent, type RefObject } from "react";
 import {
   foregroundModals,
@@ -14,7 +14,7 @@ export type GroupComposerSendFocusSource = "enter" | "button" | "programmatic";
 export interface GroupComposerSendFocusGuard {
   /** Detach in-flight focus listeners without changing focus. */
   dispose(): void;
-  /** Detach listeners and restore textarea focus when the send still owns focus safely. */
+  /** Detach listeners and restore composer input focus when the send still owns focus safely. */
   finish(options: { readonly stillActiveRoom: boolean }): void;
 }
 
@@ -29,22 +29,17 @@ export interface GroupComposerImeStateLike {
 
 export interface UseGroupComposerFocusOptions {
   readonly roomId: string;
-  readonly text: string;
   readonly replyTarget: unknown;
   readonly hasExternalDraftStore: boolean;
   readonly replyFocusRequest: GroupComposerReplyFocusLike | null;
   readonly imeGuard: GroupComposerImeStateLike;
+  readonly onFocusInputEnd?: () => void;
 }
 
 export interface GroupComposerFocusController {
   readonly composerBoxRef: RefObject<HTMLDivElement | null>;
   readonly sendBtnRef: RefObject<HTMLButtonElement | null>;
-  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
-  readonly syncTextareaHeight: (
-    el: HTMLTextAreaElement,
-    currentText: string,
-    allowShrink: boolean,
-  ) => void;
+  readonly inputRef: RefObject<HTMLElement | null>;
   readonly flushPendingReplyFocus: () => void;
   readonly cancelPendingReplyFocus: () => void;
   readonly handleSendButtonMouseDown: (
@@ -73,6 +68,11 @@ function deepActiveElement(doc: Document): Element | null {
   return active;
 }
 
+function isInputOrDescendant(input: HTMLElement | null, target: EventTarget | null): boolean {
+  if (input === null || target === null) return false;
+  return target === input || (isDomNode(target) && input.contains(target));
+}
+
 /** Return the true originating target across open Shadow DOM boundaries. */
 function eventOriginTarget(event: Event): EventTarget | null {
   const path = typeof event.composedPath === "function" ? event.composedPath() : [];
@@ -96,7 +96,7 @@ export function allowsDesktopComposerAutoFocus(): boolean {
 
 /**
  * Prevent a desktop primary-button mousedown on the Send button from pulling focus away from the
- * focused composer textarea. Skips when IME composition is active (so clicking Send blurs and
+ * focused composer input. Skips when IME composition is active (so clicking Send blurs and
  * commits the composition cleanly before click) and on touch/coarse-pointer surfaces.
  */
 export function shouldKeepComposerFocusOnSendMouseDown(options: {
@@ -104,14 +104,14 @@ export function shouldKeepComposerFocusOnSendMouseDown(options: {
   readonly showStopAll: boolean;
   readonly disabled: boolean;
   readonly isComposing?: boolean;
-  readonly textarea: HTMLTextAreaElement | null;
+  readonly input: HTMLElement | null;
 }): boolean {
   if (options.button !== 0 || options.showStopAll || options.disabled || options.isComposing) {
     return false;
   }
   if (!allowsDesktopComposerAutoFocus()) return false;
-  const textarea = options.textarea;
-  return textarea !== null && deepActiveElement(textarea.ownerDocument) === textarea;
+  const input = options.input;
+  return input !== null && isInputOrDescendant(input, deepActiveElement(input.ownerDocument));
 }
 
 /** Keys that must not submit, repeat-send, or delete mention tokens while a send is in flight. */
@@ -126,39 +126,39 @@ export function shouldBlockSendingKeyDown(event: {
   );
 }
 
-function isBlockedByForegroundModal(doc: Document, textarea: HTMLTextAreaElement): boolean {
-  if (isBehindModal(textarea)) return true;
+function isBlockedByForegroundModal(doc: Document, input: HTMLElement): boolean {
+  if (isBehindModal(input)) return true;
   const docModal = topModal(doc);
-  if (docModal !== undefined && !docModal.contains(textarea)) return true;
-  const rootNode = textarea.getRootNode();
+  if (docModal !== undefined && !docModal.contains(input)) return true;
+  const rootNode = input.getRootNode();
   if (isOpenShadowRoot(rootNode)) {
     const shadowModal = foregroundModals(
       doc,
       rootNode.querySelectorAll<HTMLElement>(modalSelector),
     ).at(-1);
-    if (shadowModal !== undefined && !shadowModal.contains(textarea)) return true;
+    if (shadowModal !== undefined && !shadowModal.contains(input)) return true;
   }
   return false;
 }
 
 /**
- * Track user focus movement during an in-flight group send and restore focus to the textarea
+ * Track user focus movement during an in-flight group send and restore focus to the composer input
  * once the send settles, unless the user focused another control, dismissed focus outside the
  * composer, switched rooms, opened a modal, or is on a coarse-pointer / mobile device.
  */
 export function createGroupComposerSendFocusGuard(options: {
   readonly source: GroupComposerSendFocusSource;
-  readonly textarea: HTMLTextAreaElement | null;
+  readonly input: HTMLElement | null;
   readonly composerBox: HTMLElement | null;
   readonly sendButton: HTMLButtonElement | null;
 }): GroupComposerSendFocusGuard {
-  const { source, textarea, composerBox, sendButton } = options;
-  if (textarea === null) {
+  const { source, input, composerBox, sendButton } = options;
+  if (input === null) {
     return { dispose() {}, finish() {} };
   }
 
-  const doc = textarea.ownerDocument;
-  const rootNode = textarea.getRootNode();
+  const doc = input.ownerDocument;
+  const rootNode = input.getRootNode();
   const shadowHost = isOpenShadowRoot(rootNode) ? rootNode.host : null;
   const isNeutralContainer = (el: EventTarget | null): boolean =>
     el === null ||
@@ -167,16 +167,15 @@ export function createGroupComposerSendFocusGuard(options: {
     (shadowHost !== null && el === shadowHost);
 
   const initialActive = deepActiveElement(doc);
-  const startedInTextarea = initialActive === textarea;
+  const startedInInput = isInputOrDescendant(input, initialActive);
   const startedInComposer =
     initialActive !== null && (composerBox?.contains(initialActive) ?? false);
   const startedNeutral = isNeutralContainer(initialActive);
 
   const eligible =
     source === "button"
-      ? allowsDesktopComposerAutoFocus() &&
-        (startedInTextarea || startedInComposer || startedNeutral)
-      : startedInTextarea;
+      ? allowsDesktopComposerAutoFocus() && (startedInInput || startedInComposer || startedNeutral)
+      : startedInInput;
 
   if (!eligible) {
     return { dispose() {}, finish() {} };
@@ -185,15 +184,19 @@ export function createGroupComposerSendFocusGuard(options: {
   let disposed = false;
   let userMovedFocus = false;
 
-  const onTextareaBlur = (event: FocusEvent): void => {
-    if (event.relatedTarget !== sendButton) {
+  const onInputBlur = (event: FocusEvent): void => {
+    if (event.relatedTarget !== sendButton && !isInputOrDescendant(input, event.relatedTarget)) {
       userMovedFocus = true;
     }
   };
 
   const onDocFocusIn = (event: FocusEvent): void => {
     const target = eventOriginTarget(event);
-    if (target !== textarea && target !== sendButton && !isNeutralContainer(target)) {
+    if (
+      !isInputOrDescendant(input, target) &&
+      target !== sendButton &&
+      !isNeutralContainer(target)
+    ) {
       userMovedFocus = true;
     }
   };
@@ -207,7 +210,7 @@ export function createGroupComposerSendFocusGuard(options: {
     }
   };
 
-  textarea.addEventListener("blur", onTextareaBlur);
+  input.addEventListener("blur", onInputBlur);
   doc.addEventListener("focusin", onDocFocusIn, true);
   doc.addEventListener("pointerdown", onDocPointerDown, true);
   doc.addEventListener("mousedown", onDocPointerDown, true);
@@ -215,7 +218,7 @@ export function createGroupComposerSendFocusGuard(options: {
   const detach = (): void => {
     if (disposed) return;
     disposed = true;
-    textarea.removeEventListener("blur", onTextareaBlur);
+    input.removeEventListener("blur", onInputBlur);
     doc.removeEventListener("focusin", onDocFocusIn, true);
     doc.removeEventListener("pointerdown", onDocPointerDown, true);
     doc.removeEventListener("mousedown", onDocPointerDown, true);
@@ -226,40 +229,39 @@ export function createGroupComposerSendFocusGuard(options: {
     finish({ stillActiveRoom }): void {
       const wasDisposed = disposed;
       detach();
-      if (wasDisposed || !stillActiveRoom || userMovedFocus || !textarea.isConnected) return;
-      if (isBlockedByForegroundModal(doc, textarea)) return;
+      if (wasDisposed || !stillActiveRoom || userMovedFocus || !input.isConnected) return;
+      if (isBlockedByForegroundModal(doc, input)) return;
       const currentActive = deepActiveElement(doc);
-      if (currentActive === textarea) return;
+      if (isInputOrDescendant(input, currentActive)) return;
       const focusStillOwnedOrDropped =
         isNeutralContainer(currentActive) || currentActive === sendButton;
       if (!focusStillOwnedOrDropped) return;
       if (!allowsDesktopComposerAutoFocus()) return;
-      textarea.focus({ preventScroll: true });
+      input.focus({ preventScroll: true });
     },
   };
 }
 
-/** Own GroupComposer textarea refs, height sizing, reply focus, and in-flight send focus guards. */
+/** Own GroupComposer input refs, reply focus, and in-flight send focus guards. */
 export function useGroupComposerFocus({
   roomId,
-  text,
   replyTarget,
   hasExternalDraftStore,
   replyFocusRequest,
   imeGuard,
+  onFocusInputEnd,
 }: UseGroupComposerFocusOptions): GroupComposerFocusController {
   const composerBoxRef = useRef<HTMLDivElement>(null);
   const sendBtnRef = useRef<HTMLButtonElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const textareaHeightDirtyRef = useRef(false);
+  const inputRef = useRef<HTMLElement>(null);
   const prevRoomIdRef = useRef(roomId);
   const lastHandledReplySeqRef = useRef(0);
   const pendingReplyFocusRef = useRef(false);
   const activeSendFocusRef = useRef<GroupComposerSendFocusGuard | null>(null);
   const imeGuardRef = useRef(imeGuard);
   imeGuardRef.current = imeGuard;
-  const textRef = useRef(text);
-  textRef.current = text;
+  const onFocusInputEndRef = useRef(onFocusInputEnd);
+  onFocusInputEndRef.current = onFocusInputEnd;
 
   const disposeSendFocus = useCallback((): void => {
     activeSendFocusRef.current?.dispose();
@@ -274,10 +276,11 @@ export function useGroupComposerFocus({
 
   const scheduleReplyFocus = useCallback((): void => {
     requestAnimationFrame(() => {
-      const el = textareaRef.current;
-      if (el && !imeGuardRef.current.isActiveComposition()) {
-        el.focus();
-        el.setSelectionRange(el.value.length, el.value.length);
+      if (imeGuardRef.current.isActiveComposition()) return;
+      if (onFocusInputEndRef.current) {
+        onFocusInputEndRef.current();
+      } else {
+        inputRef.current?.focus();
       }
     });
   }, []);
@@ -288,42 +291,12 @@ export function useGroupComposerFocus({
     scheduleReplyFocus();
   }, [scheduleReplyFocus]);
 
-  const syncTextareaHeight = useCallback(
-    (el: HTMLTextAreaElement, currentText: string, allowShrink: boolean): void => {
-      if (currentText === "" && !textareaHeightDirtyRef.current) return;
-      if (currentText === "") {
-        textareaHeightDirtyRef.current = false;
-        el.style.height = "";
-        return;
-      }
-      textareaHeightDirtyRef.current = true;
-      if (allowShrink) {
-        el.style.height = "auto";
-        el.style.height = `${Math.min(168, Math.max(36, el.scrollHeight))}px`;
-        return;
-      }
-      const nextHeight = Math.min(168, Math.max(36, el.scrollHeight));
-      if (nextHeight > el.clientHeight) {
-        el.style.height = `${nextHeight}px`;
-      }
-    },
-    [],
-  );
-
-  // Reset per-room focus/height state BEFORE reply focus and auto-resize effects run so reusing
-  // GroupComposer across rooms without a React key measures the new room's draft height cleanly.
   useEffect(() => {
     if (prevRoomIdRef.current === roomId) return;
     prevRoomIdRef.current = roomId;
     pendingReplyFocusRef.current = false;
     disposeSendFocus();
-    textareaHeightDirtyRef.current = false;
-    const el = textareaRef.current;
-    if (el) {
-      el.style.height = "";
-      syncTextareaHeight(el, textRef.current, !imeGuardRef.current.isActiveComposition());
-    }
-  }, [roomId, disposeSendFocus, syncTextareaHeight]);
+  }, [roomId, disposeSendFocus]);
 
   // Focus the composer when user clicks Reply without mutating the draft text.
   // Reply wake is controlled explicitly via the quote bar toggle instead of auto-inserting `@member`.
@@ -350,14 +323,6 @@ export function useGroupComposerFocus({
     scheduleReplyFocus();
   }, [replyTarget, hasExternalDraftStore, replyFocusRequest, roomId, imeGuard, scheduleReplyFocus]);
 
-  // Auto-resize textarea height cleanly without forcing layout on an empty mount or collapsing
-  // `height: auto` mid-composition.
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    syncTextareaHeight(el, text, !imeGuard.isActiveComposition());
-  }, [text, imeGuard, syncTextareaHeight]);
-
   const handleSendButtonMouseDown = useCallback(
     (
       event: Pick<MouseEvent<HTMLButtonElement>, "button" | "preventDefault">,
@@ -369,7 +334,7 @@ export function useGroupComposerFocus({
           showStopAll: state.showStopAll,
           disabled: state.disabled,
           isComposing: imeGuardRef.current.isActiveComposition(),
-          textarea: textareaRef.current,
+          input: inputRef.current,
         })
       ) {
         event.preventDefault();
@@ -382,7 +347,7 @@ export function useGroupComposerFocus({
     (source: GroupComposerSendFocusSource): GroupComposerSendFocusGuard =>
       createGroupComposerSendFocusGuard({
         source,
-        textarea: textareaRef.current,
+        input: inputRef.current,
         composerBox: composerBoxRef.current,
         sendButton: sendBtnRef.current,
       }),
@@ -406,8 +371,7 @@ export function useGroupComposerFocus({
     () => ({
       composerBoxRef,
       sendBtnRef,
-      textareaRef,
-      syncTextareaHeight,
+      inputRef,
       flushPendingReplyFocus,
       cancelPendingReplyFocus,
       handleSendButtonMouseDown,
@@ -416,7 +380,6 @@ export function useGroupComposerFocus({
       finishSendGuard,
     }),
     [
-      syncTextareaHeight,
       flushPendingReplyFocus,
       cancelPendingReplyFocus,
       handleSendButtonMouseDown,

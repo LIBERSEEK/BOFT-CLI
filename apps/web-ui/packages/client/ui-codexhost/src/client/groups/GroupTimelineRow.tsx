@@ -12,11 +12,7 @@ import {
 } from "react";
 import clsx from "clsx";
 import { Clock04Icon, TaskDone01Icon } from "@hugeicons/core-free-icons";
-import {
-  GROUP_MEMBER_MENTION_ALL_TARGET,
-  splitGroupMentionSegments,
-  stripGroupMentionLinks,
-} from "@codexhost/shared-contracts/group-chat";
+import { stripGroupMentionLinks } from "@codexhost/shared-contracts/group-chat";
 import { resolveRemotePeerColor } from "@codexhost/shared-contracts/remote-peers";
 import type {
   GroupAttachment,
@@ -55,6 +51,7 @@ import {
 import { useGroupAttachmentImage, type GroupAttachmentImageSource } from "./attachment-images.ts";
 import type { GroupComposerDraftStore } from "./composer-drafts.ts";
 import { MemberAvatar } from "./GroupAvatarStack.tsx";
+import { GroupUserMessageBody } from "./GroupUserMessageBody.tsx";
 import type {
   FormattedGroupSystemNotice,
   InlineSteerReceiptSummary,
@@ -404,10 +401,6 @@ export const GroupTimelineRow = memo(function GroupTimelineRow({
     () => (msg.senderType === "user" ? parseGroupAnnotatedContent(msg.content) : null),
     [msg.senderType, msg.content],
   );
-  const userSegments = useMemo(
-    () => (userParsed !== null ? splitGroupMentionSegments(userParsed.body) : null),
-    [userParsed],
-  );
   const replyCitations = useMemo<MarkdownResponseAnnotations | undefined>(
     () =>
       replyAnnotations.length === 0
@@ -541,7 +534,6 @@ export const GroupTimelineRow = memo(function GroupTimelineRow({
     ) : null;
 
   if (msg.senderType === "user") {
-    const segments = userSegments ?? [];
     const userAnnotations = userParsed?.annotations ?? EMPTY_GROUP_ANNOTATIONS;
     const msgAttachments = msg.attachments ?? [];
     const imageAttachments = msgAttachments.filter(
@@ -765,25 +757,11 @@ export const GroupTimelineRow = memo(function GroupTimelineRow({
             <div className={clsx(css.userBubble, isPrivate && css.userBubblePrivate)}>
               {replyQuoteNode}
               {hasText && (
-                <div>
-                  {segments.map((segment, index) =>
-                    segment.kind === "mention" ? (
-                      <span
-                        key={index}
-                        className={clsx(
-                          css.mentionChip,
-                          segment.target.toLowerCase() === GROUP_MEMBER_MENTION_ALL_TARGET &&
-                            css.mentionChipAll,
-                        )}
-                        data-group-mention={segment.target}
-                      >
-                        @{segment.label}
-                      </span>
-                    ) : (
-                      <span key={index}>{segment.text}</span>
-                    ),
-                  )}
-                </div>
+                <GroupUserMessageBody
+                  text={userParsed?.body ?? ""}
+                  mentionChipClassName={css.mentionChip}
+                  mentionChipAllClassName={css.mentionChipAll}
+                />
               )}
             </div>
           )
