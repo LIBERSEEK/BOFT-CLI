@@ -241,7 +241,7 @@ export function partitionGroupMosaicRows<T>(members: readonly T[]): readonly (re
   ];
 }
 
-/** Group Chat avatar supporting square-grid 1–4 mosaic (default), classic overlapping stack, curated presets, and custom images. */
+/** Group Chat avatar supporting classic overlapping stack (default), square-grid 1–4 mosaic, curated presets, and custom images. */
 export function GroupAvatarStack({
   members,
   avatar,
@@ -294,7 +294,7 @@ export function GroupAvatarStack({
     return (
       <span
         className={clsx(css.emptyStack, css[size], className)}
-        data-group-avatar-mode={resolvedMode === "stack" ? "stack" : "mosaic"}
+        data-group-avatar-mode={resolvedMode === "mosaic" ? "mosaic" : "stack"}
         aria-hidden="true"
       >
         <svg viewBox="0 0 16 16" width={iconPx} height={iconPx} fill="none">
@@ -317,56 +317,56 @@ export function GroupAvatarStack({
     );
   }
 
-  if (resolvedMode === "stack") {
-    const shown = active.slice(0, 3);
-    const px = STACK_ITEM_PIXEL_SIZE[size];
+  if (resolvedMode === "mosaic") {
+    const rows = partitionGroupMosaicRows(active);
+    const shownCount = Math.min(active.length, 4);
+    const tilePx = shownCount === 1 ? metrics.singleTile : metrics.gridTile;
+
     return (
       <span
-        className={clsx(css.stack, css[size], className)}
-        data-group-avatar-mode="stack"
+        className={clsx(css.mosaic, css[size], className)}
+        style={
+          {
+            ["--group-mosaic-gap" as string]: `${metrics.gap}px`,
+          } as CSSProperties
+        }
+        data-group-avatar-mode="mosaic"
+        data-group-mosaic-count={String(shownCount)}
         aria-hidden="true"
       >
-        {shown.map((member, index) => (
-          <span
-            key={member.memberId}
-            className={css.item}
-            style={
-              {
-                zIndex: shown.length - index,
-                ["--group-accent" as string]: resolveMemberAccent(member),
-              } as CSSProperties
-            }
-          >
-            <MemberAvatar member={member} size={px} shape="squircle" />
+        {rows.map((row, rowIndex) => (
+          <span key={rowIndex} className={css.mosaicRow}>
+            {row.map((member) => (
+              <span key={member.memberId} className={css.mosaicTile}>
+                <MemberAvatar member={member} size={tilePx} shape="squircle" />
+              </span>
+            ))}
           </span>
         ))}
       </span>
     );
   }
 
-  const rows = partitionGroupMosaicRows(active);
-  const shownCount = Math.min(active.length, 4);
-  const tilePx = shownCount === 1 ? metrics.singleTile : metrics.gridTile;
-
+  const shown = active.slice(0, 3);
+  const px = STACK_ITEM_PIXEL_SIZE[size];
   return (
     <span
-      className={clsx(css.mosaic, css[size], className)}
-      style={
-        {
-          ["--group-mosaic-gap" as string]: `${metrics.gap}px`,
-        } as CSSProperties
-      }
-      data-group-avatar-mode="mosaic"
-      data-group-mosaic-count={String(shownCount)}
+      className={clsx(css.stack, css[size], className)}
+      data-group-avatar-mode="stack"
       aria-hidden="true"
     >
-      {rows.map((row, rowIndex) => (
-        <span key={rowIndex} className={css.mosaicRow}>
-          {row.map((member) => (
-            <span key={member.memberId} className={css.mosaicTile}>
-              <MemberAvatar member={member} size={tilePx} shape="squircle" />
-            </span>
-          ))}
+      {shown.map((member, index) => (
+        <span
+          key={member.memberId}
+          className={css.item}
+          style={
+            {
+              zIndex: shown.length - index,
+              ["--group-accent" as string]: resolveMemberAccent(member),
+            } as CSSProperties
+          }
+        >
+          <MemberAvatar member={member} size={px} shape="squircle" />
         </span>
       ))}
     </span>

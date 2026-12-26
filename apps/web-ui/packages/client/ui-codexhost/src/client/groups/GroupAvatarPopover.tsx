@@ -843,7 +843,7 @@ function GroupAvatarPickerBody({
                     type="button"
                     className={css.secondaryBtn}
                     data-group-avatar-reset=""
-                    onClick={() => selectAvatarAndCancelUpload("mosaic")}
+                    onClick={() => selectAvatarAndCancelUpload("stack")}
                   >
                     {t("settings.avatar.custom.reset")}
                   </button>
@@ -932,32 +932,6 @@ function GroupAvatarPickerBody({
           >
             <button
               type="button"
-              className={clsx(css.modeCard, selectedAvatar === "mosaic" && css.modeCardActive)}
-              aria-pressed={selectedAvatar === "mosaic"}
-              data-group-avatar-option="mosaic"
-              onClick={() => selectAvatarAndCancelUpload("mosaic")}
-            >
-              <span className={css.modePreview}>
-                <GroupAvatarStack
-                  members={members}
-                  avatar="mosaic"
-                  hostId={room.remote?.hostId}
-                  size="lg"
-                />
-              </span>
-              <span className={css.modeCopy}>
-                <span className={css.modeTitle}>{t("settings.avatar.mode.mosaic")}</span>
-                <span className={css.modeDesc}>{t("settings.avatar.mode.mosaicDesc")}</span>
-              </span>
-              {selectedAvatar === "mosaic" && (
-                <span className={css.modeCheck} aria-hidden="true">
-                  <IconCheckOutlineRegular size={12} />
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
               className={clsx(css.modeCard, selectedAvatar === "stack" && css.modeCardActive)}
               aria-pressed={selectedAvatar === "stack"}
               data-group-avatar-option="stack"
@@ -976,6 +950,32 @@ function GroupAvatarPickerBody({
                 <span className={css.modeDesc}>{t("settings.avatar.mode.stackDesc")}</span>
               </span>
               {selectedAvatar === "stack" && (
+                <span className={css.modeCheck} aria-hidden="true">
+                  <IconCheckOutlineRegular size={12} />
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={clsx(css.modeCard, selectedAvatar === "mosaic" && css.modeCardActive)}
+              aria-pressed={selectedAvatar === "mosaic"}
+              data-group-avatar-option="mosaic"
+              onClick={() => selectAvatarAndCancelUpload("mosaic")}
+            >
+              <span className={css.modePreview}>
+                <GroupAvatarStack
+                  members={members}
+                  avatar="mosaic"
+                  hostId={room.remote?.hostId}
+                  size="lg"
+                />
+              </span>
+              <span className={css.modeCopy}>
+                <span className={css.modeTitle}>{t("settings.avatar.mode.mosaic")}</span>
+                <span className={css.modeDesc}>{t("settings.avatar.mode.mosaicDesc")}</span>
+              </span>
+              {selectedAvatar === "mosaic" && (
                 <span className={css.modeCheck} aria-hidden="true">
                   <IconCheckOutlineRegular size={12} />
                 </span>

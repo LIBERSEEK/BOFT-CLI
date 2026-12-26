@@ -1080,15 +1080,16 @@ describe("Group Chat contracts", () => {
     expect(contracts.groupRoomAvatarSchema.safeParse("custom:../escape.png").success).toBe(false);
     expect(contracts.groupRoomAvatarSchema.safeParse("custom:vector.svg").success).toBe(false);
 
-    expect(contracts.resolveGroupRoomAvatar(undefined)).toBe("mosaic");
-    expect(contracts.resolveGroupRoomAvatar(null)).toBe("mosaic");
+    expect(contracts.resolveGroupRoomAvatar(undefined)).toBe("stack");
+    expect(contracts.resolveGroupRoomAvatar(null)).toBe("stack");
+    expect(contracts.resolveGroupRoomAvatar("mosaic")).toBe("mosaic");
     expect(contracts.resolveGroupRoomAvatar("stack")).toBe("stack");
     expect(contracts.resolveGroupRoomAvatar("builtin:otter-research")).toBe(
       "builtin:otter-research",
     );
     expect(contracts.resolveGroupRoomAvatar("custom:team_01.webp")).toBe("custom:team_01.webp");
-    expect(contracts.resolveGroupRoomAvatar("custom:bad.svg")).toBe("mosaic");
-    expect(contracts.resolveGroupRoomAvatar("builtin:unknown-future")).toBe("mosaic");
+    expect(contracts.resolveGroupRoomAvatar("custom:bad.svg")).toBe("stack");
+    expect(contracts.resolveGroupRoomAvatar("builtin:unknown-future")).toBe("stack");
 
     expect(
       contracts.groupsCreateParamsSchema.parse({
@@ -1116,7 +1117,7 @@ describe("Group Chat contracts", () => {
       }).success,
     ).toBe(false);
 
-    // Read schemas stay forward-compatible: unknown preset IDs degrade to "mosaic".
+    // Read schemas stay forward-compatible: unknown preset IDs degrade to "stack".
     const baseRoom = {
       roomId,
       title: "Future Peer Room",
@@ -1138,14 +1139,14 @@ describe("Group Chat contracts", () => {
       contracts.groupsListResultSchema.parse({
         rooms: [{ ...baseRoom, avatar: "builtin:otter-future" }],
       }).rooms[0]?.avatar,
-    ).toBe("mosaic");
+    ).toBe("stack");
     expect(
       contracts.groupsGetResultSchema.parse({
         room: { ...baseRoom, avatar: "builtin:studio-future" },
         messages: [],
         hasMore: false,
       }).room?.avatar,
-    ).toBe("mosaic");
+    ).toBe("stack");
     expect(contracts.groupRoomSchema.parse(baseRoom).avatar).toBeUndefined();
 
     expect(

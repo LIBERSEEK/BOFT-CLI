@@ -97,9 +97,9 @@ export function isGroupRoomAvatar(value: unknown): value is GroupRoomAvatar {
   );
 }
 
-/** Resolve an optional or unrecognized room avatar into a valid display mode (`"mosaic"` by default). */
+/** Resolve an optional or unrecognized room avatar into a valid display mode (`"stack"` by default). */
 export function resolveGroupRoomAvatar(avatar: string | null | undefined): GroupRoomAvatar {
-  return isGroupRoomAvatar(avatar) ? avatar : "mosaic";
+  return isGroupRoomAvatar(avatar) ? avatar : "stack";
 }
 
 export function normalizeGroupFormerThreadIds<T extends string>(ids: readonly T[]): T[] {

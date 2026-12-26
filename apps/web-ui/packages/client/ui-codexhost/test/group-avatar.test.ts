@@ -63,7 +63,7 @@ describe("GroupAvatarStack modes & presets", () => {
     ]);
   });
 
-  it("renders mosaic by default, stack when selected, preset webp for built-in IDs, and falls back to mosaic on unknown ID or broken image", () => {
+  it("renders stack by default, mosaic when selected, preset webp for built-in IDs, and falls back to stack on unknown ID or broken image", () => {
     const members = [makeMember(1), makeMember(2), makeMember(3), makeMember(4), makeMember(5)];
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -76,17 +76,17 @@ describe("GroupAvatarStack modes & presets", () => {
     };
 
     try {
-      // Default (undefined) -> 4-tile mosaic
+      // Default (undefined) -> classic overlapping stack
       render(createElement(GroupAvatarStack, { members, size: "xs" }));
       let rootEl = host.firstElementChild as HTMLElement;
-      expect(rootEl.dataset.groupAvatarMode).toBe("mosaic");
-      expect(rootEl.dataset.groupMosaicCount).toBe("4");
-
-      // Explicit stack -> classic overlapping stack
-      render(createElement(GroupAvatarStack, { members, avatar: "stack", size: "xs" }));
-      rootEl = host.firstElementChild as HTMLElement;
       expect(rootEl.dataset.groupAvatarMode).toBe("stack");
       expect(rootEl.children).toHaveLength(3);
+
+      // Explicit mosaic -> 4-tile mosaic
+      render(createElement(GroupAvatarStack, { members, avatar: "mosaic", size: "xs" }));
+      rootEl = host.firstElementChild as HTMLElement;
+      expect(rootEl.dataset.groupAvatarMode).toBe("mosaic");
+      expect(rootEl.dataset.groupMosaicCount).toBe("4");
 
       // Curated built-in preset -> <img> with resolved webp URL
       render(
@@ -102,14 +102,14 @@ describe("GroupAvatarStack modes & presets", () => {
       const img = rootEl.querySelector("img");
       expect(img?.getAttribute("src")).toBe("group-avatars/builtin/otter-core-dev.webp?v=1");
 
-      // Broken preset image falls back cleanly to mosaic
+      // Broken preset image falls back cleanly to stack
       act(() => {
         img?.dispatchEvent(new Event("error"));
       });
       rootEl = host.firstElementChild as HTMLElement;
-      expect(rootEl.dataset.groupAvatarMode).toBe("mosaic");
+      expect(rootEl.dataset.groupAvatarMode).toBe("stack");
 
-      // Unknown preset ID falls back directly to mosaic without emitting a preset group-avatar <img>
+      // Unknown preset ID falls back directly to stack without emitting a preset group-avatar <img>
       render(
         createElement(GroupAvatarStack, {
           members,
@@ -118,7 +118,7 @@ describe("GroupAvatarStack modes & presets", () => {
         }),
       );
       rootEl = host.firstElementChild as HTMLElement;
-      expect(rootEl.dataset.groupAvatarMode).toBe("mosaic");
+      expect(rootEl.dataset.groupAvatarMode).toBe("stack");
       expect(rootEl.querySelector('img[src*="group-avatars"]')).toBeNull();
     } finally {
       act(() => {
@@ -158,7 +158,7 @@ describe("GroupAvatarStack modes & presets", () => {
     expect(tabForGroupAvatar("custom:team-q.webp", false)).toBe("auto");
   });
 
-  it("renders uploaded custom group avatars, blocks local custom lookup for remote hosts, and falls back to mosaic on error", () => {
+  it("renders uploaded custom group avatars, blocks local custom lookup for remote hosts, and falls back to stack on error", () => {
     const members = [makeMember(1), makeMember(2)];
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -184,12 +184,12 @@ describe("GroupAvatarStack modes & presets", () => {
       const img = rootEl.querySelector("img");
       expect(img?.getAttribute("src")).toBe("group-avatars/custom/team-avatar.webp");
 
-      // Broken custom image falls back cleanly to mosaic
+      // Broken custom image falls back cleanly to stack
       act(() => {
         img?.dispatchEvent(new Event("error"));
       });
       rootEl = host.firstElementChild as HTMLElement;
-      expect(rootEl.dataset.groupAvatarMode).toBe("mosaic");
+      expect(rootEl.dataset.groupAvatarMode).toBe("stack");
 
       // Remote-peer room must never fetch local /group-avatars/custom/<file>
       render(
@@ -201,7 +201,7 @@ describe("GroupAvatarStack modes & presets", () => {
         }),
       );
       rootEl = host.firstElementChild as HTMLElement;
-      expect(rootEl.dataset.groupAvatarMode).toBe("mosaic");
+      expect(rootEl.dataset.groupAvatarMode).toBe("stack");
       expect(rootEl.querySelector('img[src*="group-avatars/custom"]')).toBeNull();
     } finally {
       act(() => {
@@ -309,7 +309,7 @@ describe("GroupAvatarStack modes & presets", () => {
       act(() => {
         resetBtn?.click();
       });
-      expect(updates).toEqual([{ roomId: baseRoom.roomId, avatar: "mosaic" }]);
+      expect(updates).toEqual([{ roomId: baseRoom.roomId, avatar: "stack" }]);
 
       // Remote room hides the Custom tab and stays on the 3-tab picker.
       act(() => {
