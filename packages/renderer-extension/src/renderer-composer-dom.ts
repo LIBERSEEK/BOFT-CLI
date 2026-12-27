@@ -11,6 +11,7 @@ import type {
   CodexAccountSummary,
   HarnessPluginDescriptor,
   ThreadUsageSnapshot,
+  ThreadUsageSubagentRollup,
 } from "@codexhost/shared-contracts";
 import type { SidebarThreadRole } from "./renderer-sidebar-role-badge.js";
 import {
@@ -1006,6 +1007,7 @@ export function renderComposerAgentControl(
   accountBalance: AccountBalanceSnapshot | null = null,
   handoffAvailable = false,
   role?: SidebarThreadRole,
+  subagentRollup: ThreadUsageSubagentRollup | null = null,
 ): boolean {
   if (control.usage === null) {
     control.usage = mountRendererUsageControl(control.composerId, locale);
@@ -1088,7 +1090,7 @@ export function renderComposerAgentControl(
     locale,
   );
   if (control.usage) {
-    renderRendererUsageControl(control.usage, usage, locale);
+    renderRendererUsageControl(control.usage, usage, locale, subagentRollup);
   }
   control.harnessCommands.setLocale(locale);
   control.harnessCommands.root.hidden = state.agent === "codex";

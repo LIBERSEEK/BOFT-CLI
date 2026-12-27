@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   CODEXHOST_BROWSER_SKILL,
+  PREVIOUS_MANAGED_DIGESTS,
   SIDEBAR_BROWSER_SKILL_NAME,
   installSidebarBrowserSkill,
   sidebarBrowserSkillPath,
@@ -64,7 +65,16 @@ describe("sidebar-browser-skill", () => {
       previousManagedDigests: [oldDigest],
     });
     expect(updated.status).toBe("updated");
+    expect(updated.version).toBe(8);
     expect(await readFile(target, "utf8")).toBe(CODEXHOST_BROWSER_SKILL);
+
+    // Previous v6 and v7 managed digests are recorded for automatic migration.
+    expect(PREVIOUS_MANAGED_DIGESTS).toContain(
+      "c67da95df5d9295f0bb1165d36b4b797dbdadd4239bf9d87fd0d439603d47ea6",
+    );
+    expect(PREVIOUS_MANAGED_DIGESTS).toContain(
+      "e1ccf041c563e9e109a8386528aa3aa6e4db35f295c41679ba2b0d104e5501b5",
+    );
 
     const userCustom = "---\nname: codexhost-browser\nversion: 99\n---\nCustom user edits\n";
     await writeFile(target, userCustom, "utf8");
@@ -108,16 +118,25 @@ describe("sidebar-browser-skill", () => {
     expect(CODEXHOST_BROWSER_SKILL).toContain('"urlIncludes"');
     expect(CODEXHOST_BROWSER_SKILL).toContain("dragTo(target, opts?)");
     expect(CODEXHOST_BROWSER_SKILL).toContain("run-code");
+    expect(CODEXHOST_BROWSER_SKILL).toContain("--no-snapshot");
+    expect(CODEXHOST_BROWSER_SKILL).toContain("screenshot(opts?)");
+    expect(CODEXHOST_BROWSER_SKILL).toContain("setViewport");
+    expect(CODEXHOST_BROWSER_SKILL).toContain("waitForFunction");
+    expect(CODEXHOST_BROWSER_SKILL).toContain("allInnerTexts");
+    expect(CODEXHOST_BROWSER_SKILL).toContain("allTextContents");
+    expect(CODEXHOST_BROWSER_SKILL).toContain("6s fast-fail");
     expect(CODEXHOST_BROWSER_SKILL).toContain("--timeout-ms");
     expect(CODEXHOST_BROWSER_SKILL).toContain("120000");
     expect(CODEXHOST_BROWSER_SKILL).toContain("USER_TOOK_OVER");
     expect(CODEXHOST_BROWSER_SKILL).toContain("USER_IN_CONTROL");
     expect(CODEXHOST_BROWSER_SKILL).toContain("STALE_AFTER_HANDOFF");
     expect(CODEXHOST_BROWSER_SKILL).toContain("automatically releases the takeover lock");
-    expect(CODEXHOST_BROWSER_SKILL).toContain("version: 6");
+    expect(CODEXHOST_BROWSER_SKILL).toContain("version: 8");
     expect(CODEXHOST_BROWSER_SKILL).toContain("hasErrors === true");
     expect(CODEXHOST_BROWSER_SKILL).toContain("When the User Must Act");
     expect(CODEXHOST_BROWSER_SKILL).toContain("two-factor authentication (2FA)");
+    expect(CODEXHOST_BROWSER_SKILL).toContain("browser handoff --reason");
+    expect(CODEXHOST_BROWSER_SKILL).toContain("awaiting_user");
     expect(CODEXHOST_BROWSER_SKILL).toContain("Never guess credentials");
     expect(CODEXHOST_BROWSER_SKILL).toContain("keep the collaborative tab open");
   });

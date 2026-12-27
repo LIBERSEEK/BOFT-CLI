@@ -51,6 +51,10 @@ export function groupMarkdownLabels(t: TranslateNS<"codexhostGroups">): Markdown
       source: t("markdown.mermaid.source"),
       failed: t("markdown.mermaid.failed"),
     },
+    table: {
+      fitWidthLabel: t("markdown.table.fitWidth"),
+      restoreWidthLabel: t("markdown.table.restoreWidth"),
+    },
   };
 }
 
@@ -87,6 +91,8 @@ export function groupAnnotationTrayLabels(
     regionAria: t("annotation.rail"),
     count: (count) => t("annotation.trayCount", { count: String(count) }),
     clearAll: t("annotation.clearAll"),
+    collapse: t("annotation.collapse"),
+    expand: t("annotation.expand"),
     emptyComment: t("annotation.emptyComment"),
     editHint: (index) => t("annotation.editHint", { index: String(index) }),
     revealHint: (index) => t("annotation.revealHint", { index: String(index) }),

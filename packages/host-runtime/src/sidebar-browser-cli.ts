@@ -10,6 +10,7 @@ import {
   sidebarBrowserConsoleParamsSchema,
   sidebarBrowserDevicePresetSchema,
   sidebarBrowserDialogParamsSchema,
+  sidebarBrowserHandoffParamsSchema,
   sidebarBrowserInlineFileSchema,
   sidebarBrowserNetworkParamsSchema,
   sidebarBrowserOpenParamsSchema,
@@ -44,6 +45,7 @@ const BROWSER_BOOLEAN_SWITCHES: ReadonlySet<string> = new Set([
   "--since-open",
   "--all-navigations",
   "--full-page",
+  "--no-snapshot",
   "--force",
 ]);
 
@@ -52,6 +54,7 @@ const BROWSER_FREE_TEXT_OPTIONS: ReadonlySet<string> = new Set([
   "--code",
   "--grep",
   "--text",
+  "--reason",
 ]);
 
 const BROWSER_COMMAND_HELP: Readonly<Record<SidebarBrowserBridgeCommand, string>> = {
@@ -82,17 +85,21 @@ Inspect console messages and uncaught page errors (default: --since-open current
 Inspect network requests and HTTP/network failures (default: --since-open current navigation window).`,
   screenshot: `usage: codexhost browser screenshot [--tab <key>] [--full-page] [--out <path>] [--format compact|json]
 Capture a screenshot of the sidebar browser tab and return a local readable absolute file path.`,
-  "run-code": `usage: codexhost browser run-code [--tab <key>] (--code '<js>' | --file <path|->) [--timeout-ms <n>] [--format compact|json]
+  "run-code": `usage: codexhost browser run-code [--tab <key>] (--code '<js>' | --file <path|->) [--timeout-ms <n>] [--no-snapshot] [--format compact|json]
 Escape hatch executing allowlisted Playwright code with (page, signal) on the bound collaborative tab.
 --timeout-ms accepts an integer in 1..120000 ms (default: 15000).
+--no-snapshot skips the trailing accessibility snapshot while keeping settle and error diagnostics ([ERRORS DETECTED]).
+Action and read/state calls default to a 6000ms fast-fail timeout unless an explicit { timeout } is passed; navigations and explicit waits keep their longer timeout.
 
 Common allowlisted methods:
-  page:    goto, reload, goBack, goForward, url, title, content, evaluate, locator, getByRole/Text/Label/Placeholder/TestId/Ref, frameLocator, mouse, keyboard, waitForSelector, waitForTimeout, waitForLoadState, waitForURL
-  locator: click, dblclick, dragTo(target, opts?), fill, type, pressSequentially, press, hover, check, uncheck, setChecked, selectOption, waitFor, count, innerText, textContent, inputValue, getAttribute, isVisible, boundingBox, evaluate`,
+  page:    goto, reload, goBack, goForward, url, title, content, screenshot(opts?), setViewport("phone"|"desktop"|"auto"|{width,height}), evaluate, locator, getByRole/Text/Label/Placeholder/TestId/Ref, frameLocator, mouse, keyboard, waitForSelector, waitForFunction, waitForTimeout, waitForLoadState, waitForURL
+  locator: click, dblclick, dragTo(target, opts?), fill, type, pressSequentially, press, hover, check, uncheck, setChecked, selectOption, or(other), and(other), all(), allInnerTexts(), allTextContents(), waitFor, count, innerText, textContent, inputValue, getAttribute, isVisible, boundingBox, evaluate`,
+  handoff: `usage: codexhost browser handoff --reason <text> [--tab <key>] [--format compact|json]
+Request the user to complete a manual step (login, 2FA, CAPTCHA, payment, etc.) in the sidebar browser, then end the current turn and wait for automatic resume on handback.`,
   close: `usage: codexhost browser close [--tab <key>] [--force] [--format compact|json]
 Close the bound collaborative sidebar browser tab (pass --force to close an unbound user tab).`,
   status: `usage: codexhost browser status [--tab <key>] [--format compact|json]
-Read the tab's controlMode (idle|agent_driving|user_control), snapshot revision, actionSeq, pending dialog, and error counts.`,
+Read the tab's controlMode (idle|agent_driving|awaiting_user|user_control), snapshot revision, actionSeq, pending dialog, and error counts.`,
 };
 
 export const SIDEBAR_BROWSER_HELP = `usage:
@@ -104,7 +111,8 @@ export const SIDEBAR_BROWSER_HELP = `usage:
   codexhost browser console [--tab <key>] [--level error|warn|all] [--since-open | --all-navigations] [--since-action <seq>] [--grep <re>] [--limit <n>] [--format compact|json]
   codexhost browser network [--tab <key>] [--status 4xx|5xx|failed|all] [--type <csv>] [--since-open | --all-navigations] [--since-action <seq>] [--grep <re>] [--limit <n>] [--format compact|json]
   codexhost browser screenshot [--tab <key>] [--full-page] [--out <path>] [--format compact|json]
-  codexhost browser run-code [--tab <key>] (--code '<js>' | --file <path|->) [--timeout-ms <n>] [--format compact|json]
+  codexhost browser run-code [--tab <key>] (--code '<js>' | --file <path|->) [--timeout-ms <n>] [--no-snapshot] [--format compact|json]
+  codexhost browser handoff --reason <text> [--tab <key>] [--format compact|json]
   codexhost browser close [--tab <key>] [--force] [--format compact|json]
   codexhost browser status [--tab <key>] [--format compact|json]
 
@@ -646,7 +654,7 @@ export async function parseSidebarBrowserCommand(input: {
       return { command, params: params as JsonObject, format };
     }
     case "run-code": {
-      rejectUnknownOptions(parsed, ["--tab", "--code", "--file", "--timeout-ms"]);
+      rejectUnknownOptions(parsed, ["--tab", "--code", "--file", "--timeout-ms", "--no-snapshot"]);
       if (parsed.positionals.length > 0) {
         throw invalidArg("browser run-code accepts no positional arguments");
       }
@@ -663,10 +671,12 @@ export async function parseSidebarBrowserCommand(input: {
           ? await readBoundedFileOrStdin(file, "--file", MAX_CODE_FILE_BYTES, input.stdin)
           : inlineCode!;
       const timeoutMs = parseIntOption(parsed, "--timeout-ms", 1, 120_000);
+      const noSnapshot = parseBooleanSwitch(parsed, "--no-snapshot");
       const params = validateSchema(sidebarBrowserRunCodeParamsSchema, {
         ...(tabKey !== undefined ? { tabKey } : {}),
         code,
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        ...(noSnapshot !== undefined ? { noSnapshot } : {}),
       });
       return {
         command,
@@ -674,6 +684,21 @@ export async function parseSidebarBrowserCommand(input: {
         format,
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       };
+    }
+    case "handoff": {
+      rejectUnknownOptions(parsed, ["--tab", "--reason"]);
+      if (parsed.positionals.length > 0) {
+        throw invalidArg("browser handoff accepts no positional arguments");
+      }
+      const reason = parsed.options.get("--reason");
+      if (reason === undefined || !reason.trim()) {
+        throw invalidArg("browser handoff requires --reason <text>");
+      }
+      const params = validateSchema(sidebarBrowserHandoffParamsSchema, {
+        ...(tabKey !== undefined ? { tabKey } : {}),
+        reason,
+      });
+      return { command, params: params as JsonObject, format };
     }
     case "close": {
       rejectUnknownOptions(parsed, ["--tab", "--force"]);
@@ -1169,6 +1194,23 @@ export function formatSidebarBrowserCompactOutput(
     if (typeof data.fullPage === "boolean") meta.push(`fullPage=${String(data.fullPage)}`);
     const suffix = meta.length > 0 ? ` (${meta.join(", ")})` : "";
     return `screenshot: ${file}${suffix}\n`;
+  }
+
+  if (command === "handoff") {
+    const parts: string[] = [];
+    if (typeof data.tabKey === "string") parts.push(`tab=${data.tabKey}`);
+    parts.push(`mode=${typeof data.controlMode === "string" ? data.controlMode : "awaiting_user"}`);
+    if (typeof data.reason === "string" && data.reason.trim()) {
+      parts.push(`reason=${JSON.stringify(clip(data.reason, 160))}`);
+    }
+    const url =
+      typeof data.displayUrl === "string"
+        ? data.displayUrl
+        : typeof data.url === "string"
+          ? data.url
+          : undefined;
+    if (url) parts.push(`url=${url}`);
+    return `handoff ${parts.join(" ")} — end this turn and wait for the user to hand control back\n`;
   }
 
   if (command === "close") {

@@ -1,7 +1,6 @@
 import {
   accountCreditsWindowLabel,
   formatAccountCreditBalance,
-  localizeHarnessPresentation,
   type AccountCreditsSnapshot,
 } from "@codexhost/shared-contracts";
 
@@ -75,8 +74,6 @@ export function resetCreditDetailLine(
     .replace("{time}", formatAccountCreditsReset(expiresAt, messages.locale, now));
 }
 
-type AccountUsagePeriod = Exclude<AccountCreditsSnapshot["periodType"], "unknown">;
-
 const quotaPeriodOrder: Record<AccountCreditsSnapshot["periodType"], number> = {
   five_hour: 0,
   daily: 1,
@@ -94,16 +91,10 @@ interface AccountUsageAmount {
 
 interface AccountUsageWindow {
   readonly label: string;
-  readonly periodType: AccountCreditsSnapshot["periodType"];
   readonly usedPercent: number;
   readonly resetsAt: string | undefined;
   readonly scoped: boolean;
   readonly amount?: AccountUsageAmount;
-}
-
-interface AccountUsageRow {
-  readonly scope?: string;
-  readonly columns: Partial<Record<AccountUsagePeriod, AccountUsageWindow>>;
 }
 
 export function accountUsageColumnLabel(
@@ -115,111 +106,45 @@ export function accountUsageColumnLabel(
     : messages.accountCreditsUsedQuota;
 }
 
-function comparisonPeriod(
-  periodType: AccountCreditsSnapshot["periodType"],
-): AccountUsagePeriod | null {
-  return periodType === "unknown" ? null : periodType;
-}
-
-/** Generic limits occupy the first row; related scoped limits add aligned quota-only rows. */
-function splitUsageWindows(
+/** Sort by native period, and align shared scopes consistently across a group when provided. */
+function orderedUsageWindows(
   credits: AccountCreditsSnapshot,
   messages: RendererSettingsMessages,
   filter: AccountUsageWindowFilter,
-): { rows: AccountUsageRow[]; additional: AccountUsageWindow[] } {
-  const generic: AccountUsageRow = { columns: {} };
-  const scopedRows = new Map<string, AccountUsageRow[]>();
-  const additional: AccountUsageWindow[] = [];
-  const addScoped = (
-    scope: NonNullable<AccountCreditsSnapshot["scope"]>,
-    period: AccountUsagePeriod,
-    window: AccountUsageWindow,
-  ): void => {
-    const scopeLabel = localizeHarnessPresentation(scope, messages.locale).label;
-    const rows = scopedRows.get(scope.id) ?? [];
-    let row = rows.find((candidate) => !candidate.columns[period]);
-    if (!row) {
-      row = { scope: scopeLabel, columns: {} };
-      rows.push(row);
-      scopedRows.set(scope.id, rows);
-    }
-    row.columns[period] = {
-      ...window,
-      label: window.label,
-      scoped: true,
-    };
-  };
-  const addWindow = (
-    window: AccountUsageWindow,
-    period: AccountUsagePeriod | null,
-    scope?: AccountCreditsSnapshot["scope"],
-  ): void => {
-    if (
-      filter === "weekly-only" &&
-      window.periodType !== "weekly" &&
-      window.periodType !== "seven_day"
-    ) {
-      return;
-    }
-    if (scope && period) addScoped(scope, period, window);
-    else if (!scope && period && !generic.columns[period]) generic.columns[period] = window;
-    else additional.push(window);
-  };
-
-  const primary: AccountUsageWindow = {
-    label: accountCreditsWindowLabel(credits, messages.locale, (period) =>
-      creditsPeriodLabel(period, messages),
-    ),
-    periodType: credits.periodType,
-    usedPercent: credits.usedPercent ?? 0,
-    amount: credits,
-    resetsAt: credits.resetsAt,
-    scoped: Boolean(credits.scope),
-  };
-  addWindow(primary, comparisonPeriod(credits.periodType), credits.scope);
-
-  for (const product of credits.productUsage ?? []) {
-    const window: AccountUsageWindow = {
-      label: accountCreditsWindowLabel(product, messages.locale, (period) =>
+  scopeOrder?: ReadonlyMap<string, number>,
+): AccountUsageWindow[] {
+  const windows = [
+    ...(credits.usedPercent !== undefined
+      ? [{ source: credits, usedPercent: credits.usedPercent }]
+      : []),
+    ...(credits.productUsage ?? []).map((source) => ({ source, usedPercent: source.usagePercent })),
+  ];
+  return windows
+    .filter(
+      ({ source }) =>
+        filter === "all" || source.periodType === "weekly" || source.periodType === "seven_day",
+    )
+    .sort((a, b) => {
+      const periodDiff =
+        quotaPeriodOrder[a.source.periodType ?? "unknown"] -
+        quotaPeriodOrder[b.source.periodType ?? "unknown"];
+      if (periodDiff !== 0) return periodDiff;
+      if (!scopeOrder) return 0;
+      const aScope = a.source.scope?.id.toLowerCase();
+      const bScope = b.source.scope?.id.toLowerCase();
+      const aRank = aScope === undefined ? -1 : (scopeOrder.get(aScope) ?? Number.MAX_SAFE_INTEGER);
+      const bRank = bScope === undefined ? -1 : (scopeOrder.get(bScope) ?? Number.MAX_SAFE_INTEGER);
+      return aRank - bRank;
+    })
+    .map(({ source, usedPercent }) => ({
+      label: accountCreditsWindowLabel(source, messages.locale, (period) =>
         creditsPeriodLabel(period, messages),
       ),
-      periodType: product.periodType ?? "unknown",
-      usedPercent: product.usagePercent,
-      amount: product,
-      resetsAt: product.resetsAt,
-      scoped: Boolean(product.scope),
-    };
-    addWindow(window, comparisonPeriod(product.periodType ?? "unknown"), product.scope);
-  }
-
-  const structured = [...scopedRows.values()].flat();
-  let rows = Object.keys(generic.columns).length > 0 ? [generic, ...structured] : structured;
-  if (rows.length === 0) rows = [generic];
-  if (filter === "weekly-only") {
-    rows = rows
-      .map((row) => ({
-        ...row,
-        columns: {
-          ...(row.columns.weekly ? { weekly: row.columns.weekly } : {}),
-          ...(row.columns.seven_day ? { seven_day: row.columns.seven_day } : {}),
-        },
-      }))
-      .filter((row) => row.columns.weekly || row.columns.seven_day);
-    if (rows.length === 0) rows = [{ columns: {} }];
-    return { rows, additional: [] };
-  }
-  return { rows, additional };
-}
-
-function orderUsageWindows(windows: AccountUsageWindow[]): AccountUsageWindow[] {
-  return windows
-    .map((window, index) => ({ window, index }))
-    .sort(
-      (a, b) =>
-        quotaPeriodOrder[a.window.periodType] - quotaPeriodOrder[b.window.periodType] ||
-        a.index - b.index,
-    )
-    .map(({ window }) => window);
+      usedPercent,
+      resetsAt: source.resetsAt,
+      scoped: Boolean(source.scope),
+      amount: source,
+    }));
 }
 
 function renderUsageWindow(
@@ -299,6 +224,7 @@ export function renderAccountUsage(
   onRetry: () => void,
   options:
     { usageColumns?: 1 | 2; filter?: AccountUsageWindowFilter } | AccountUsageWindowFilter = {},
+  scopeOrder?: ReadonlyMap<string, number>,
 ): {
   cells: HTMLTableCellElement[];
   continuationCells: HTMLTableCellElement[][];
@@ -374,18 +300,7 @@ export function renderAccountUsage(
     cell.append(usage);
     return { cells: [cell], continuationCells: [] };
   }
-  const { rows, additional } = splitUsageWindows(credits, messages, filter);
-  // Pack actual windows, rather than reserving empty slots for a period or scope.
-  // This keeps Kimi's weekly and scoped 5-hour windows in the same Account row.
-  const windows = [
-    ...rows.flatMap((row) =>
-      (["five_hour", "daily", "weekly", "seven_day", "monthly"] as const).flatMap((period) =>
-        row.columns[period] ? [row.columns[period]] : [],
-      ),
-    ),
-    ...additional,
-  ];
-  const orderedWindows = orderUsageWindows(windows);
+  const orderedWindows = orderedUsageWindows(credits, messages, filter, scopeOrder);
   const packed: HTMLTableCellElement[][] = [];
   for (let index = 0; index < orderedWindows.length; index += 2) {
     const pair = orderedWindows.slice(index, index + 2);
@@ -428,6 +343,7 @@ export function renderAccountUsageGrid(
   display: AccountUsageDisplay,
   onRetry: () => void,
   filter: AccountUsageWindowFilter = "all",
+  scopeOrder?: ReadonlyMap<string, number>,
 ): HTMLElement {
   const container = document.createElement("div");
   container.className = "settings-account-quotas";
@@ -456,15 +372,7 @@ export function renderAccountUsageGrid(
     return container;
   }
 
-  const { rows, additional } = splitUsageWindows(state.credits, messages, filter);
-  const windows = orderUsageWindows([
-    ...rows.flatMap((row) =>
-      (["five_hour", "daily", "weekly", "seven_day", "monthly"] as const).flatMap((period) =>
-        row.columns[period] ? [row.columns[period]] : [],
-      ),
-    ),
-    ...additional,
-  ]);
+  const windows = orderedUsageWindows(state.credits, messages, filter, scopeOrder);
   if (windows.length === 0) {
     const creditBalanceText = formatAccountCreditBalance(
       state.credits.creditBalance,

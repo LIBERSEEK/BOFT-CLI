@@ -57,7 +57,11 @@ export const GroupUserMessageBody = memo(function GroupUserMessageBody({
   const hasCodeBlock = useMemo(() => parts.some((part) => part.kind === "code"), [parts]);
 
   if (!hasCodeBlock) {
-    return <div>{renderMentionSegments(text, mentionChipClassName, mentionChipAllClassName)}</div>;
+    return (
+      <div data-group-msg-body="">
+        {renderMentionSegments(text, mentionChipClassName, mentionChipAllClassName)}
+      </div>
+    );
   }
 
   const nodes: ReactNode[] = [];
@@ -94,5 +98,5 @@ export const GroupUserMessageBody = memo(function GroupUserMessageBody({
       </div>,
     );
   }
-  return <div>{nodes}</div>;
+  return <div data-group-msg-body="">{nodes}</div>;
 });

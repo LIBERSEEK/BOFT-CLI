@@ -58,7 +58,8 @@ export function useGroupUsage({
   const prevRoomIdRef = useRef<string | undefined>(roomId);
   const reqSeqRef = useRef(0);
   const compactingRef = useRef<Set<string>>(new Set());
-  const prevBusySignatureRef = useRef("");
+  const prevBusyMemberIdsRef = useRef<ReadonlySet<string> | null>(null);
+  const usageRefreshTimerRef = useRef<number | undefined>(undefined);
   const translateRef = useRef(t);
   translateRef.current = t;
   const onNoticeRef = useRef(onNotice);
@@ -74,7 +75,7 @@ export function useGroupUsage({
     compactingRef.current.clear();
     setCompactingMemberIds(new Set());
     setMemberCompactErrors(new Map());
-    prevBusySignatureRef.current = "";
+    prevBusyMemberIdsRef.current = null;
   }, [roomId]);
 
   const members = useMemo<readonly GroupMember[]>(
@@ -126,27 +127,26 @@ export function useGroupUsage({
     refresh();
   }, [refresh, memberIdentitySignature]);
 
+  // One inspection covers the room. Keep it pending across unrelated renders
+  // and members starting work, even when the busy set is rebuilt.
+  const scheduleUsageRefresh = useCallback(
+    (delay: number) => {
+      window.clearTimeout(usageRefreshTimerRef.current);
+      usageRefreshTimerRef.current = window.setTimeout(refresh, delay);
+    },
+    [refresh],
+  );
+  useEffect(() => () => window.clearTimeout(usageRefreshTimerRef.current), [roomId]);
   useEffect(() => {
-    if (roomId === undefined || lastSeq === 0) return;
-    const timer = window.setTimeout(() => {
-      refresh();
-    }, 700);
-    return () => window.clearTimeout(timer);
-  }, [roomId, lastSeq, refresh]);
-
-  const busySignature = [...busyMemberIds].sort().join(",");
+    if (roomId !== undefined && lastSeq > 0) scheduleUsageRefresh(700);
+  }, [roomId, lastSeq, scheduleUsageRefresh]);
   useEffect(() => {
-    const prev = prevBusySignatureRef.current;
-    prevBusySignatureRef.current = busySignature;
-    if (!prev) return;
-    const prevIds = prev.split(",").filter(Boolean);
-    const anySettled = prevIds.some((id) => !busyMemberIds.has(id));
-    if (!anySettled) return;
-    const timer = window.setTimeout(() => {
-      refresh();
-    }, 600);
-    return () => window.clearTimeout(timer);
-  }, [busySignature, busyMemberIds, refresh]);
+    const prev = prevBusyMemberIdsRef.current;
+    prevBusyMemberIdsRef.current = busyMemberIds;
+    if (prev && [...prev].some((id) => !busyMemberIds.has(id))) {
+      scheduleUsageRefresh(600);
+    }
+  }, [busyMemberIds, scheduleUsageRefresh]);
 
   const summary = useMemo(
     () => summarizeGroupUsage(members, snapshotsByMemberId),

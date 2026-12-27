@@ -3,6 +3,7 @@ import {
   CLIENT_CHANNEL_METHODS,
   SIDEBAR_BROWSER_BRIDGE_COMMANDS,
   SIDEBAR_BROWSER_BRIDGE_DESCRIPTOR_FILE,
+  SIDEBAR_BROWSER_BRIDGE_DIR,
   SIDEBAR_BROWSER_BRIDGE_ROUTE,
   SIDEBAR_BROWSER_COLLAB_CHANGED_CAPABILITY,
   SIDEBAR_BROWSER_CONTROL_METHOD,
@@ -19,6 +20,7 @@ import {
   sidebarBrowserControlParamsSchema,
   sidebarBrowserControlResultSchema,
   sidebarBrowserDialogParamsSchema,
+  sidebarBrowserHandoffParamsSchema,
   sidebarBrowserOpenParamsSchema,
   sidebarBrowserOpenedTabSchema,
   sidebarBrowserPendingDialogSchema,
@@ -63,16 +65,36 @@ describe("sidebar browser bridge and client-channel contracts", () => {
       action: "takeover",
     });
     expect(
+      sidebarBrowserControlParamsSchema.parse({
+        tabKey: "collab:tab-1",
+        action: "dismiss",
+      }),
+    ).toEqual({
+      tabKey: "collab:tab-1",
+      action: "dismiss",
+    });
+    expect(
       sidebarBrowserControlResultSchema.parse({
         ok: true,
         tabKey: "collab:tab-1",
-        controlMode: "user_control",
+        controlMode: "awaiting_user",
         revision: 4,
       }),
-    ).toMatchObject({ ok: true, controlMode: "user_control" });
+    ).toMatchObject({ ok: true, controlMode: "awaiting_user" });
+    expect(
+      sidebarBrowserHandoffParamsSchema.parse({
+        tabKey: "collab:tab-1",
+        reason: "  Complete 2FA  ",
+      }),
+    ).toEqual({
+      tabKey: "collab:tab-1",
+      reason: "Complete 2FA",
+    });
+    expect(sidebarBrowserHandoffParamsSchema.safeParse({ reason: "   " }).success).toBe(false);
   });
 
   it("validates bridge descriptors, action steps, observations, and envelopes", () => {
+    expect(SIDEBAR_BROWSER_BRIDGE_DIR).toBe("sidebar-browser-bridges");
     expect(SIDEBAR_BROWSER_BRIDGE_DESCRIPTOR_FILE).toBe("sidebar-browser-bridge.json");
     expect(SIDEBAR_BROWSER_BRIDGE_ROUTE).toBe("/v1/sidebar-browser/command");
     expect(SIDEBAR_BROWSER_BRIDGE_COMMANDS).toEqual([
@@ -85,6 +107,7 @@ describe("sidebar browser bridge and client-channel contracts", () => {
       "network",
       "screenshot",
       "run-code",
+      "handoff",
       "close",
       "status",
     ]);
@@ -173,13 +196,20 @@ describe("sidebar browser bridge and client-channel contracts", () => {
       );
     }
 
-    // run-code timeoutMs bounds (1..120000) and openedTabs summary schema
+    // run-code timeoutMs bounds (1..120000), optional noSnapshot flag, and openedTabs summary schema
     expect(
       sidebarBrowserRunCodeParamsSchema.parse({
         code: "return await page.title();",
         timeoutMs: 120_000,
+        noSnapshot: true,
       }),
-    ).toMatchObject({ timeoutMs: 120_000 });
+    ).toMatchObject({ timeoutMs: 120_000, noSnapshot: true });
+    expect(
+      sidebarBrowserRunCodeParamsSchema.safeParse({
+        code: "return 1;",
+        noSnapshot: "yes",
+      }).success,
+    ).toBe(false);
     expect(
       sidebarBrowserRunCodeParamsSchema.safeParse({
         code: "return 1;",
@@ -308,6 +338,11 @@ describe("sidebar browser bridge and client-channel contracts", () => {
       },
     };
     expect(sidebarBrowserActionObservationSchema.parse(observation)).toEqual(observation);
+
+    const { snapshot: _omittedSnapshot, ...observationWithoutSnapshot } = observation;
+    expect(sidebarBrowserActionObservationSchema.parse(observationWithoutSnapshot)).toEqual(
+      observationWithoutSnapshot,
+    );
 
     const request = {
       requestId: "req-1",

@@ -984,11 +984,24 @@ describe("Host update coordinator", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("recovers a stale active-update-v1.lock from a crashed run during background cycles", async () => {
+  it("recovers a stale active-update-v1.lock and cleans expired operations during background cycles", async () => {
     vi.useFakeTimers();
     const fixture = await macFixture();
     const stateDirectory = defaultUpdateStateDirectory("darwin", fixture.environment);
     const staleStatusPath = path.join(stateDirectory, "update-1.2.2-stale", "status-v1.json");
+    const expired = path.join(stateDirectory, "update-1.2.1-old");
+    await mkdir(expired, { recursive: true });
+    await writeFile(
+      path.join(expired, "status-v1.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        version: "1.2.1",
+        installation: "macos-dmg",
+        phase: "succeeded",
+        updatedAt: 1,
+      }),
+    );
+    await writeFile(path.join(expired, "update.dmg"), "old");
     await mkdir(path.dirname(staleStatusPath), { recursive: true });
     await writeFile(
       staleStatusPath,
@@ -1044,6 +1057,10 @@ describe("Host update coordinator", () => {
       await vi.advanceTimersByTimeAsync(500);
       await waitForDisk(async () => {
         expect(download).toHaveBeenCalledTimes(1);
+        // The silent cycle must clean up even if nobody opens the update page.
+        await expect(readFile(path.join(expired, "update.dmg"))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
         expect((await coordinator.check()).backgroundPhase).toBe("ready");
       });
     } finally {
@@ -1341,6 +1358,73 @@ describe("Host update coordinator", () => {
 
       const cached = await coordinator.releases!({ limit: 8 });
       expect(cached.releases.map((entry) => entry.version)).toEqual(["1.2.3", "1.2.2"]);
+      expect(fetchRecentReleases).toHaveBeenCalledTimes(2);
+    } finally {
+      coordinator.dispose?.();
+    }
+  });
+
+  it("deduplicates in-flight releases(), isolates caller aborts, and bypasses TTL on force: true", async () => {
+    const fixture = await npmFixture();
+    let clockMs = 1_700_000_000_000;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let callCount = 0;
+
+    const fetchRecentReleases = vi.fn(async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        await firstGate;
+      }
+      return [
+        {
+          version: callCount === 1 ? "1.2.3" : "1.2.4",
+          tagName: callCount === 1 ? "v1.2.3" : "v1.2.4",
+          publishedAt: "2026-12-23T00:00:00Z",
+          releaseNotes: `Release #${callCount}`,
+          releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.3",
+        },
+      ];
+    });
+
+    const coordinator = createHostUpdateCoordinator({
+      ...fixture,
+      platform: "darwin",
+      architecture: "arm64",
+      fetchLatest: async () => release("1.2.3"),
+      fetchRecentReleases,
+      releaseHistoryTtlMs: 60_000,
+      now: () => clockMs,
+    });
+
+    try {
+      const abort1 = new AbortController();
+      const abort2 = new AbortController();
+      const p1 = coordinator.releases!({ limit: 8, signal: abort1.signal });
+      const p2 = coordinator.releases!({ limit: 8, signal: abort2.signal });
+
+      // Aborting caller 1 must not cancel the shared fetch for caller 2.
+      abort1.abort();
+      const r1 = await p1;
+      expect(r1.degraded).toBe(true);
+
+      releaseFirst();
+      const r2 = await p2;
+      expect(r2.degraded).toBeUndefined();
+      expect(r2.releases.map((entry) => entry.version)).toEqual(["1.2.3"]);
+      expect(fetchRecentReleases).toHaveBeenCalledTimes(1);
+
+      // Within TTL, non-force returns cached result.
+      clockMs += 10_000;
+      const cached = await coordinator.releases!({ limit: 8 });
+      expect(cached.releases.map((entry) => entry.version)).toEqual(["1.2.3"]);
+      expect(fetchRecentReleases).toHaveBeenCalledTimes(1);
+
+      // force: true bypasses TTL and fetches fresh release history.
+      const forced = await coordinator.releases!({ limit: 8, force: true });
+      expect(forced.releases.map((entry) => entry.version)).toEqual(["1.2.4"]);
       expect(fetchRecentReleases).toHaveBeenCalledTimes(2);
     } finally {
       coordinator.dispose?.();
