@@ -25,7 +25,7 @@ describe("release targets", () => {
     expect(supportedReleaseTargets()).toEqual(expectedTargets);
     expect(UNIVERSAL_MACOS_INSTALLER_TARGET).toBe("macos-universal");
     expect(supportedReleaseTargets()).not.toContain(UNIVERSAL_MACOS_INSTALLER_TARGET);
-    expect(NODE_VERSION).toBe("24.22.1");
+    expect(NODE_VERSION).toBe("24.24.0");
     expect(Object.values(RELEASE_TARGETS).map((target) => target.rustTarget)).toEqual([
       "aarch64-apple-darwin",
       "x86_64-apple-darwin",

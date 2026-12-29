@@ -5,6 +5,7 @@ import type {
   HarnessAccountListResult,
   HarnessAccountSourceListResult,
   HarnessAccountsChanged,
+  HarnessAuthParams,
   HarnessAuthStatus,
   HarnessId,
 } from "@codexhost/shared-contracts";
@@ -20,6 +21,32 @@ export function hasHarnessActiveIdentityChanged(
   return (
     next.authenticated !== (previous?.authenticated ?? false) ||
     (next.activeAccountId ?? null) !== (previous?.activeAccountId ?? null)
+  );
+}
+
+function isStandbySlot(status: HarnessAuthStatus | undefined, accountId: string): boolean {
+  return (
+    status?.mode === "single-slot" &&
+    status.activeAccountId !== accountId &&
+    status.accounts.some((account) => account.id === accountId && !account.active)
+  );
+}
+
+/** A targeted standby quota snapshot is already in the auth reply; don't probe other accounts. */
+export function shouldSyncExternalAuth(
+  params: HarnessAuthParams,
+  previous: HarnessAuthStatus | undefined,
+  next: HarnessAuthStatus,
+): boolean {
+  if (params.harnessId === "codex") return false;
+  return !(
+    params.action === "status" &&
+    params.refresh === true &&
+    params.accountId &&
+    isStandbySlot(previous, params.accountId) &&
+    isStandbySlot(next, params.accountId) &&
+    previous?.authenticated === next.authenticated &&
+    previous?.activeAccountId === next.activeAccountId
   );
 }
 
@@ -132,28 +159,33 @@ export function createHarnessAccounts(
     }
     onChange();
     let hadFailure = false;
-    await runWithConcurrencyLimit(sources.sources, ACCOUNTS_PROBE_CONCURRENCY, async (source) => {
-      if (initial?.shouldSkipHarness?.(source.harnessId)) return;
-      const generation = harnessGenerations.get(source.harnessId) ?? 0;
-      const isFresh = (): boolean =>
-        isCurrent() && (harnessGenerations.get(source.harnessId) ?? 0) === generation;
-      try {
-        const result = await client.inspectHarnessAccount({
-          harnessId: source.harnessId,
-          ...(force ? { refresh: true } : {}),
-          ...(silent ? { allowCredentialRefresh: false } : {}),
-        });
-        if (!isFresh() || result.harnessId !== source.harnessId) return;
-        replaceHarnessRows(result.harnessId, result);
-      } catch {
-        if (!isFresh()) return;
-        hadFailure = true;
-        accounts = accounts.filter((account) => account.harnessId !== source.harnessId);
-      }
-      if (isFresh()) {
-        onChange();
-      }
-    });
+    await runWithConcurrencyLimit(
+      sources.sources,
+      ACCOUNTS_PROBE_CONCURRENCY,
+      async (source) => {
+        if (!isCurrent() || initial?.shouldSkipHarness?.(source.harnessId)) return;
+        const generation = harnessGenerations.get(source.harnessId) ?? 0;
+        const isFresh = (): boolean =>
+          isCurrent() && (harnessGenerations.get(source.harnessId) ?? 0) === generation;
+        try {
+          const result = await client.inspectHarnessAccount({
+            harnessId: source.harnessId,
+            ...(force ? { refresh: true } : {}),
+            ...(silent ? { allowCredentialRefresh: false } : {}),
+          });
+          if (!isFresh() || result.harnessId !== source.harnessId) return;
+          replaceHarnessRows(result.harnessId, result);
+        } catch {
+          if (!isFresh()) return;
+          hadFailure = true;
+          accounts = accounts.filter((account) => account.harnessId !== source.harnessId);
+        }
+        if (isFresh()) {
+          onChange();
+        }
+      },
+      () => !isCurrent(),
+    );
     if (isCurrent()) {
       const pruned = accounts.filter((row) => sourceHarnessIds.has(row.harnessId));
       if (pruned.length !== accounts.length) {

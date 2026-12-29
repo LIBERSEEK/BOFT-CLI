@@ -18,7 +18,6 @@ import { formatStagedRelayV2PairingUrl } from "./migration.ts";
 import {
   OFFICIAL_RELAY_V2_URL,
   OFFICIAL_RELAY_V2_WEB_ENTRY_URL,
-  mergeRelaySetSettings,
   projectRelayAccess,
   relayHost,
   relayKind,
@@ -80,6 +79,8 @@ import {
   classifyOfficialV2Fallbacks,
   isOfficialV2DirectoryAllowedForConfig,
   isOfficialV2SavedConfig,
+  prepareOfficialRelayToken,
+  prepareRelaySetOptions,
   recordOfficialV2ProbeResults,
   shouldEmitOfficialV2StateChange,
   syncOfficialV2ChannelAuth,
@@ -167,7 +168,7 @@ export class RemoteRelay {
       ...this.officialAccountConnectOpts(),
       ...this.accountPairConnectOpts(),
       isOfficialActive: () => this.authenticated && this.isOfficialV2DirectoryAllowed(),
-      getConnectV2: () => this.v2Options?.connectV2 ?? connectRelayV2,
+      getConnectV2: () => this.connectV2,
     };
     this.v2PinnedChannel = new OfficialV2PinnedChannel({
       ...sharedChannelDeps,
@@ -282,8 +283,16 @@ export class RemoteRelay {
 
   private resolvePskCandidates = (): readonly string[] => {
     if (this.v2Options?.getPskCandidates) return this.v2Options.getPskCandidates();
-    const secret = this.v2Options?.accessTokens?.current().secret;
-    return secret ? [secret] : [];
+    return this.v2Options?.accessTokens?.relaySecrets() ?? [];
+  };
+
+  private readonly connectV2: typeof connectRelayV2 = (options) => {
+    const connect = this.v2Options?.connectV2 ?? connectRelayV2;
+    const tokens = this.v2Options?.accessTokens;
+    return connect({
+      ...options,
+      onAuthenticated: tokens?.recordRelayProjectConnection.bind(tokens),
+    });
   };
 
   private resolveOfficialRelayToken = (): string | undefined =>
@@ -667,7 +676,10 @@ export class RemoteRelay {
     readonly allQuotaDraining: boolean;
   }> {
     const session = this.v2Session;
-    const catalog = await this.refreshV2Nodes(options.forceRefresh === true);
+    const [catalog] = await Promise.all([
+      this.refreshV2Nodes(options.forceRefresh === true),
+      prepareOfficialRelayToken(this.v2Options?.ensureRelayToken),
+    ]);
     const candidates = filterRelayV2CandidateNodes(catalog);
     if (candidates.length === 0) {
       return { ranked: [], fallbackCandidates: [], allQuotaDraining: false };
@@ -1037,7 +1049,6 @@ export class RemoteRelay {
     transport?: RelayV2TransportMode,
     initialProbeScore?: number,
   ): Promise<boolean> {
-    const connectV2 = this.v2Options?.connectV2 ?? connectRelayV2;
     const cutoverTimeoutMs = this.v2Options?.cutoverTimeoutMs ?? DEFAULT_V2_CUTOVER_TIMEOUT_MS;
     const failureThreshold =
       this.v2Options?.failoverFailureThreshold ?? DEFAULT_V2_FAILOVER_FAILURE_THRESHOLD;
@@ -1078,7 +1089,7 @@ export class RemoteRelay {
         },
       };
 
-      const handle = connectV2({
+      const handle = this.connectV2({
         relayUrl: candidate.url,
         identity: relayIdentity(this.data),
         appVersion: this.v2Options?.appVersion ?? "0.0.0",
@@ -1280,7 +1291,6 @@ export class RemoteRelay {
       onRegisteredQuotaDraining,
       onAttemptFailed,
     } = params;
-    const connectV2 = this.v2Options?.connectV2 ?? connectRelayV2;
     this.v2SupportsCompactLink = false;
     this.selfHostedUpdater.clearLiveInfo();
     let detached = false;
@@ -1299,7 +1309,7 @@ export class RemoteRelay {
       },
     };
 
-    const handle = connectV2({
+    const handle = this.connectV2({
       relayUrl,
       ...(dialUrl && dialUrl !== relayUrl ? { dialUrl } : {}),
       identity: relayIdentity(this.data),
@@ -1550,7 +1560,6 @@ export class RemoteRelay {
     };
     this.pendingV2Migration = pending;
 
-    const connectV2 = this.v2Options?.connectV2 ?? connectRelayV2;
     const timeoutMs = options.timeoutMs ?? DEFAULT_V2_MIGRATION_TIMEOUT_MS;
     const failureThreshold =
       this.v2Options?.failoverFailureThreshold ?? DEFAULT_V2_FAILOVER_FAILURE_THRESHOLD;
@@ -1581,7 +1590,7 @@ export class RemoteRelay {
       this.v2Handle === handleRef.current;
 
     const handleRef: { current?: RelayV2ClientHandle } = {};
-    const handle = connectV2({
+    const handle = this.connectV2({
       relayUrl: targetRelayUrl,
       ...(targetDialUrl && targetDialUrl !== targetRelayUrl ? { dialUrl: targetDialUrl } : {}),
       identity: relayIdentity(this.data),
@@ -1866,6 +1875,12 @@ export class RemoteRelay {
     };
     if (pending.kind === "official") {
       this.setOfficialV2State(pending.state);
+      const relayToken = this.v2Options?.getRelayToken?.();
+      if (relayToken) {
+        handle.refreshAuth?.(relayToken);
+        this.v2PinnedChannel.refreshAuth(relayToken);
+        this.v2AuxiliaryPool.refreshAuth(relayToken);
+      }
       this.scheduleOfficialV2Optimize(promotedSession);
       void this.v2PinnedChannel.syncCatalog(promotedSession, this.v2CatalogCache.pinnedNodes);
       this.v2AuxiliaryPool.sync(promotedSession, pending.relayUrl, this.v2CatalogCache.nodes);
@@ -2093,34 +2108,16 @@ export class RemoteRelay {
         {},
       );
     }
-    const saved = readServiceOptions(this.data);
-    const { next, nextProtocol, configChanged } = mergeRelaySetSettings(
-      saved,
+    const { next, nextProtocol } = prepareRelaySetOptions(
+      readServiceOptions(this.data),
       enabled,
+      registration,
       configuration,
     );
-    if (saved.relayEnabled && configChanged)
-      throw new RpcError(
-        "relay/enabled",
-        "Turn off the active relay before switching or changing its address",
-        {},
-      );
-    if (enabled && nextProtocol === "v2") {
-      if (!relayV2Url(next))
-        throw new RpcError("relay/not-configured", "Enter a self-hosted Relay v2 URL first", {});
-    } else if (enabled && !relayHost(next)) {
-      throw new RpcError("relay/not-configured", "Enter a self-hosted relay hostname first", {});
-    }
-    if (enabled && nextProtocol === "v1" && registration !== undefined) {
-      const host = relayHost(next) as string;
-      next.relayRegistrations[host] = {
-        ...next.relayRegistrations[host],
-        name: registration.name ?? "",
-        ...(next.relayKind === "official" ? { invite: registration.invite ?? "" } : {}),
-      };
-    }
+    const wasOfficialV2 = this.isOfficialV2Active();
     writeServiceOptions(this.data, next);
     this.close();
+    if (wasOfficialV2 !== this.isOfficialV2Active()) this.v2Options?.onStateChanged?.();
     if (enabled) {
       if (nextProtocol === "v1") this.certificates.enable();
       this.start();

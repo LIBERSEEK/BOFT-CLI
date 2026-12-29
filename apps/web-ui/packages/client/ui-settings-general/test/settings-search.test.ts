@@ -231,7 +231,6 @@ describe("settings navigation search", () => {
     ["额度", "codexhost-accounts"],
     ["更新", "codexhost-updates"],
     ["关于", "codexhost-about"],
-    ["赞助", "codexhost-sponsor"],
   ])("matches Chinese keyword %s to section %s", (query, expectedId) => {
     expect(matchedRowIds(zhGroups, query)).toContain(expectedId);
   });

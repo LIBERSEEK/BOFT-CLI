@@ -303,7 +303,7 @@ if [[ "$SIGN_IDENTITY" != "-" ]]; then
     exit 1
   fi
 fi
-"$RESOURCES/runtime/node" -e 'if (process.version !== "v24.22.1") process.exit(1)'
+"$RESOURCES/runtime/node" -e 'if (process.version !== "v24.24.0") process.exit(1)'
 node "$SCRIPT_DIR/create-dmg.mjs" "$APP_PATH" "$DMG_PATH"
 if [[ "$SIGN_IDENTITY" != "-" ]]; then
   /usr/bin/codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_PATH"

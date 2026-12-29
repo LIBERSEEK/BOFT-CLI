@@ -78,6 +78,8 @@ final class SessionWebViewController: UIViewController {
     private var registrationCancellable: AnyCancellable?
     private var lastDispatchedRegistrationJSON: String?
     private var pendingNotificationClick: PendingNotificationClick?
+    private var notificationClickAttempt: UUID?
+    private var relayResumeID: UUID?
     private var pendingUnregisterContinuations: [String: CheckedContinuation<Bool, Never>] = [:]
 
     private var currentNotificationHostId: String {
@@ -86,6 +88,8 @@ final class SessionWebViewController: UIViewController {
     private var enteredBackground = false
     private var connectGeneration: UInt64 = 0
     private var connectTask: Task<Void, Never>?
+    private var hardReloadTask: Task<Void, Never>?
+    private var lastEntryURL: URL?
     private var fallbackPillTask: Task<Void, Never>?
     private struct PendingDownloadShareSheet {
         let fileURL: URL
@@ -124,6 +128,9 @@ final class SessionWebViewController: UIViewController {
     private let headerChromeModel = NativeHeaderChromeModel()
     private let headerChromeOverlayContainer = PassThroughHeaderChromeContainerView()
     private var headerChromeHostingController: UIHostingController<NativeHeaderChromeOverlayView>?
+    private var headerChromeTransitionCount = 0
+    private var lastHeaderChromeState: NativeHeaderChromeState = .hidden
+    private var headerChromeTransitionRestoreTask: Task<Void, Never>?
     private let fallbackPillButton = UIButton(type: .system)
     private let pillDotView = UIView()
     private let pillTitleLabel = UILabel()
@@ -177,6 +184,17 @@ final class SessionWebViewController: UIViewController {
         connect()
     }
 
+    override func viewWillTransition(
+        to size: CGSize,
+        with coordinator: UIViewControllerTransitionCoordinator
+    ) {
+        super.viewWillTransition(to: size, with: coordinator)
+        beginHeaderChromeTransitionSuspension()
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            self?.endHeaderChromeTransitionSuspension()
+        }
+    }
+
     func setStagedPairing(_ pairing: AppState.StagedRelayV2Pairing?) {
         stagedPairing = pairing
     }
@@ -214,6 +232,7 @@ final class SessionWebViewController: UIViewController {
     }
 
     func setPendingNotificationClick(_ click: PendingNotificationClick?) {
+        if click?.id != pendingNotificationClick?.id { notificationClickAttempt = nil }
         pendingNotificationClick = click
         deliverPendingNotificationClickIfReady()
     }
@@ -308,20 +327,27 @@ final class SessionWebViewController: UIViewController {
     private func deliverPendingNotificationClickIfReady() {
         guard let click = pendingNotificationClick,
               click.hostProfileID == hostID,
+              notificationClickAttempt == nil, !enteredBackground, relayResumeID == nil,
+              UIApplication.shared.applicationState == .active,
               let webView,
               opened,
-              !failed else {
+              !failed, !revoked else {
             return
         }
-        pendingNotificationClick = nil
-        let clickID = click.id
-        Task { @MainActor [weak self] in
-            self?.onConsumeNotificationClick?(clickID)
-        }
+        // A document can buffer the tap and then disappear during reconnect. Keep
+        // the native destination until this attempt reports a terminal result.
+        let attempt = UUID()
+        notificationClickAttempt = attempt
         let script = NativeBridgeScript.makeNotificationClickDispatchScript(
-            payloadJSON: click.deepLink.clickEventJSON()
+            payloadJSON: click.deepLink.clickEventJSON(deliveryId: attempt)
         )
-        webView.evaluateJavaScript(script, completionHandler: nil)
+        webView.evaluateJavaScript(script) { [weak self, weak webView] result, error in
+            guard let self, let webView, self.webView === webView,
+                  self.notificationClickAttempt == attempt, self.hostID == click.hostProfileID else { return }
+            if error != nil || (result as? Bool) != true {
+                self.notificationClickAttempt = nil
+            }
+        }
     }
 
     // MARK: - Layout Setup
@@ -557,12 +583,28 @@ final class SessionWebViewController: UIViewController {
 
     @objc private func handleDidEnterBackground() {
         enteredBackground = true
+        if let seconds = voiceRecorder.finishForBackground() {
+            dispatchVoiceRecorderEvent(["type": "captureFinished", "seconds": seconds])
+        }
     }
 
     @objc private func handleDidBecomeActive() {
-        guard enteredBackground else { return }
+        let resuming = enteredBackground
         enteredBackground = false
-        relayTransport?.handleDidBecomeActiveAfterBackground()
+        guard resuming, let relayTransport else {
+            deliverPendingNotificationClickIfReady()
+            return
+        }
+        let resumeID = UUID()
+        relayResumeID = resumeID
+        relayTransport.handleDidBecomeActiveAfterBackground { [weak self] in
+            guard let self, self.relayResumeID == resumeID else { return }
+            self.flushRelayEvents { [weak self] in
+                guard let self, self.relayResumeID == resumeID else { return }
+                self.relayResumeID = nil
+                self.deliverPendingNotificationClickIfReady()
+            }
+        }
     }
 
     @objc private func handleWillEnterForeground() {
@@ -772,6 +814,7 @@ final class SessionWebViewController: UIViewController {
                 return
             }
 
+            self.lastEntryURL = destinationURL
             webView.load(URLRequest(url: destinationURL))
         }
     }
@@ -851,6 +894,11 @@ final class SessionWebViewController: UIViewController {
     }
 
     private func teardownWebView() {
+        relayResumeID = nil
+        notificationClickAttempt = nil
+        hardReloadTask?.cancel()
+        hardReloadTask = nil
+        lastEntryURL = nil
         voiceRecorder.cancelImmediately()
         mobileDownloadsBridge.cleanupAll()
         for fileURL in downloadDestinations.values {
@@ -1027,28 +1075,99 @@ final class SessionWebViewController: UIViewController {
         pendingRelayEventsWebView = nil
     }
 
-    private func flushRelayEvents() {
+    private func flushRelayEvents(completion: (() -> Void)? = nil) {
         relayEventFlushScheduled = false
         let events = pendingRelayEvents
         let target = pendingRelayEventsWebView
         clearPendingRelayEvents()
-        guard !events.isEmpty, let target, webView === target else { return }
+        guard !events.isEmpty, let target, webView === target else {
+            completion?()
+            return
+        }
         let script = events.count == 1
             ? NativeBridgeScript.makeRelayEventDispatchScript(payloadJSON: events[0])
             : NativeBridgeScript.makeRelayEventBatchDispatchScript(payloadJSONs: events)
-        target.evaluateJavaScript(script, completionHandler: nil)
+        if let completion {
+            target.evaluateJavaScript(script) { _, _ in completion() }
+        } else {
+            target.evaluateJavaScript(script, completionHandler: nil)
+        }
     }
 
     private func applyHeaderChromeState(_ state: NativeHeaderChromeState) {
+        lastHeaderChromeState = state
+        headerChromeTransitionRestoreTask?.cancel()
+        headerChromeTransitionRestoreTask = nil
+        if headerChromeTransitionCount > 0 {
+            return
+        }
+        renderHeaderChromeState(state)
+    }
+
+    private func renderHeaderChromeState(_ state: NativeHeaderChromeState) {
         headerChromeOverlayContainer.hitRects = state.hitRects()
         headerChromeOverlayContainer.isHidden = !state.visible
         headerChromeModel.update(state)
     }
 
     private func hideHeaderChromeImmediately() {
+        headerChromeTransitionRestoreTask?.cancel()
+        headerChromeTransitionRestoreTask = nil
+        lastHeaderChromeState = .hidden
         headerChromeOverlayContainer.hitRects = []
         headerChromeOverlayContainer.isHidden = true
         headerChromeModel.hideImmediately()
+    }
+
+    private func beginHeaderChromeTransitionSuspension() {
+        headerChromeTransitionRestoreTask?.cancel()
+        headerChromeTransitionRestoreTask = nil
+        headerChromeTransitionCount += 1
+        headerChromeOverlayContainer.hitRects = []
+        headerChromeOverlayContainer.isHidden = true
+        headerChromeModel.hideImmediately()
+    }
+
+    private func endHeaderChromeTransitionSuspension() {
+        guard headerChromeTransitionCount > 0 else { return }
+        headerChromeTransitionCount -= 1
+        guard headerChromeTransitionCount == 0 else { return }
+        guard !failed, !revoked, !coverActive else {
+            hideHeaderChromeImmediately()
+            return
+        }
+
+        guard opened, let webView else {
+            renderHeaderChromeState(lastHeaderChromeState)
+            return
+        }
+
+        // Re-sync native chrome coordinates once bounds and safe areas settle.
+        webView.evaluateJavaScript(
+            "window.dispatchEvent(new Event('resize'));",
+            completionHandler: nil
+        )
+
+        guard lastHeaderChromeState.visible else {
+            renderHeaderChromeState(.hidden)
+            return
+        }
+
+        // Wait briefly for a post-transition WebKit measurement before restoring
+        // unchanged geometry (e.g., 180° flips where rects stay identical).
+        headerChromeTransitionRestoreTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(60))
+            guard let self,
+                  !Task.isCancelled,
+                  self.headerChromeTransitionCount == 0,
+                  !self.failed,
+                  !self.revoked,
+                  !self.coverActive else {
+                return
+            }
+            self.headerChromeTransitionRestoreTask = nil
+            self.renderHeaderChromeState(self.lastHeaderChromeState)
+        }
     }
 
     private func handleHeaderChromeAction(_ action: NativeHeaderChromeAction) {
@@ -1108,7 +1227,12 @@ final class SessionWebViewController: UIViewController {
         let format: NativeVoiceRecorder.AudioFormat = (body["audioFormat"] as? String) == "wav" ? .wav : .native
         Task { @MainActor [weak self, weak webView] in
             guard let self, let webView else { return }
-            let result = await self.voiceRecorder.start(format: format)
+            let result: Result<Void, NativeVoiceRecorder.RecorderError>
+            if self.enteredBackground || UIApplication.shared.applicationState == .background {
+                result = .failure(.interrupted)
+            } else {
+                result = await self.voiceRecorder.start(format: format)
+            }
             guard self.webView === webView, self.opened, !self.failed, !self.revoked else {
                 if case .success = result {
                     self.voiceRecorder.cancelImmediately()
@@ -1468,6 +1592,8 @@ extension SessionWebViewController: WKScriptMessageHandler {
             fallbackPillButton.isHidden = true
         case "openHostSwitcher":
             onOpenHostSwitcher?()
+        case "hardReload":
+            handleHardReload(webView: webView)
         case "updateSystemBarsTheme":
             let rawColor = body["backgroundColor"] as? String
             let isDark = body["isDark"] as? Bool
@@ -1540,6 +1666,39 @@ extension SessionWebViewController: WKScriptMessageHandler {
         }
     }
 
+    private func handleHardReload(webView: WKWebView) {
+        guard hardReloadTask == nil else { return }
+        let dataStore = webView.configuration.websiteDataStore
+        // Remove HTTP caches only so cookies, LocalStorage, and IndexedDB login state stay intact.
+        let cacheTypes: Set<String> = [
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+            WKWebsiteDataTypeFetchCache,
+        ]
+        hardReloadTask = Task { @MainActor [weak self, weak webView] in
+            await dataStore.removeData(ofTypes: cacheTypes, modifiedSince: .distantPast)
+            guard let self else { return }
+            if !Task.isCancelled {
+                self.hardReloadTask = nil
+            }
+            guard !Task.isCancelled,
+                  let webView,
+                  self.webView === webView,
+                  !self.failed,
+                  !self.revoked else {
+                return
+            }
+            if webView.url != nil {
+                webView.reloadFromOrigin()
+            } else if let fallbackURL = self.lastEntryURL
+                ?? self.selectedOrigin.flatMap({ URL(string: "\($0.address)/") }) {
+                var request = URLRequest(url: fallbackURL)
+                request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+                webView.load(request)
+            }
+        }
+    }
+
     private func handleNotificationsMessage(action: String, body: [String: Any]) {
         switch action {
         case "openSettings":
@@ -1566,6 +1725,14 @@ extension SessionWebViewController: WKScriptMessageHandler {
                     onServerHostIdUpdated?(hostID)
                 }
             }
+        case "notificationClickReceipt":
+            guard let click = pendingNotificationClick, click.hostProfileID == hostID,
+                  let attempt = notificationClickAttempt,
+                  body["deliveryId"] as? String == attempt.uuidString,
+                  let result = body["result"] as? String, result == "opened" || result == "cancelled" else { return }
+            notificationClickAttempt = nil
+            pendingNotificationClick = nil
+            onConsumeNotificationClick?(click.id)
         case "updateForegroundState":
             let effectiveHostId = currentNotificationHostId
             pushManager.handleForegroundStateUpdate(
@@ -1703,6 +1870,7 @@ extension SessionWebViewController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         if self.webView === webView {
+            notificationClickAttempt = nil
             clearPendingRelayEvents()
         }
         guard webView === self.webView, !failed, let selectedOrigin else { return }
@@ -1745,6 +1913,7 @@ extension SessionWebViewController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === self.webView, !failed, opened else { return }
+        deliverPendingNotificationClickIfReady()
         if pageFinishedAtMs == nil {
             pageFinishedAtMs = Self.monotonicNowMs()
         }
@@ -1857,6 +2026,8 @@ extension SessionWebViewController: WKUIDelegate {
         guard webView === self.webView,
               !failed,
               !coverActive,
+              !enteredBackground,
+              UIApplication.shared.applicationState != .background,
               type == .microphone,
               let selectedOrigin,
               BrowserBoundary.matchesSecurityOrigin(origin, expected: selectedOrigin) else {

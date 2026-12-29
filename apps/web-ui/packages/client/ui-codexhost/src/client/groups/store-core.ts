@@ -34,10 +34,12 @@ import type {
   HarnessId,
   ThreadHandoffReboundGroup,
 } from "@codexhost/shared-contracts";
+import { copyGroupConfiguration, type GroupCreateSeed } from "./group-create-seed.ts";
 import { GroupRequestError, groupsApi } from "./api.ts";
 import type { GroupComposerDraftStore, GroupDraftAnnotationInput } from "./composer-drafts.ts";
 import { mergeSteerReceiptsForSeq, type GroupSteerReceiptRecord } from "./group-system-notice.ts";
 import {
+  canCopyGroupConfiguration,
   deriveSessionGroupPrefixes,
   deriveSidebarGroupRooms,
   roomTimestampMs,
@@ -61,7 +63,6 @@ const MAX_CACHED_INACTIVE_MESSAGE_ROOMS = 6;
 const GROUPS_CHANGED_COALESCE_MS = 50;
 const WAKE_SUPPRESS_TTL_MS = 30 * 60_000;
 const REPLY_SUPPRESS_GRACE_MS = 15_000;
-
 export interface GroupLeaderUpdateError {
   readonly seq: number;
   readonly message: string;
@@ -94,6 +95,7 @@ export interface GroupStoreState {
   readonly dismissedReturnKeys: readonly string[];
   /** Overlay modals driven from sidebar rows or group page header. */
   readonly createModalOpen: boolean;
+  readonly createSeed: GroupCreateSeed | null;
   readonly renameRoomId: string | null;
   readonly deleteRoomId: string | null;
   readonly manageMembersRoomId: string | null;
@@ -292,6 +294,7 @@ export class GroupStoreCore {
     returnToGroupThreadId: null,
     dismissedReturnKeys: [],
     createModalOpen: false,
+    createSeed: null,
     renameRoomId: null,
     deleteRoomId: null,
     manageMembersRoomId: null,
@@ -810,6 +813,7 @@ export class GroupStoreCore {
     this.upsertRoom(room);
     this.store.update((draft) => {
       draft.createModalOpen = false;
+      draft.createSeed = null;
       draft.messagesByRoom = { ...draft.messagesByRoom, [room.roomId]: [] };
       draft.hasMoreByRoom = { ...draft.hasMoreByRoom, [room.roomId]: false };
     });
@@ -1354,15 +1358,18 @@ export class GroupStoreCore {
     }
   }
 
-  openCreateModal(): void {
+  openCreateModal(source?: GroupRoom): void {
+    if (source && !canCopyGroupConfiguration(source)) return;
     this.store.update((draft) => {
       draft.createModalOpen = true;
+      draft.createSeed = source ? copyGroupConfiguration(source) : null;
     });
   }
 
   closeCreateModal(): void {
     this.store.update((draft) => {
       draft.createModalOpen = false;
+      draft.createSeed = null;
     });
   }
 

@@ -28,8 +28,14 @@ A lightweight SwiftUI + `WKWebView` iOS shell (iOS 17.0+, with native iOS 26 Liq
   - **Haptics bridge**: Exposes `window.__codexhostMobileHaptics` (v1) mapped to `UIImpactFeedbackGenerator`, `UISelectionFeedbackGenerator`, and `UINotificationFeedbackGenerator`, and triggers native haptic feedback on QR scan success and computer switches.
   - **APNs notifications & Live Activities**: Exposes `window.__codexhostMobileNotifications` (v1) to sync stable device ID, APNs alert token, iOS 17.2+ Live Activity push-to-start token, active activity push token, and notification preferences with the paired host, suppress foreground alerts for the currently viewed session, keep the app icon badge and single global Live Activity synchronized with foreground state, and route notification taps and `codexhost://open?...` deep links to the target host and session. Native notification settings are accessible from the `HostListView` bell button and from Web UI settings.
   - **Software keyboard alignment**: `WKWebView` pins its bottom edge to `view.keyboardLayoutGuide.topAnchor` with `contentInsetAdjustmentBehavior = .never`, `bounces = false`, and `contentOffset` locked to `.zero` so WebKit does not push the document out of view when focusing the composer.
-  - **Host switcher bridge**: Injects `window.__CODEXHOST_NATIVE_SHELL__ = true`, `window.__codexhostMobileHostSwitcher`, and a compatibility alias `window.__codexhostAndroidHostSwitcher` for older desktop servers. If `registerMounted()` is not called within 1800ms of commit, a native top switch-computer pill appears as fallback.
+  - **Host switcher bridge**: Injects `window.__CODEXHOST_NATIVE_SHELL__ = true`, `window.__codexhostMobileHostSwitcher`, and a compatibility alias `window.__codexhostAndroidHostSwitcher` for older desktop servers, including `hardReload()` which clears per-host HTTP disk/memory/fetch caches (preserving cookies and storage) and reloads from origin. If `registerMounted()` is not called within 1800ms of commit, a native top switch-computer pill appears as fallback.
   - **Auth & resilience**: Native `POST /api/auth/login` runs without redirects or an `Origin` header (15s timeout), accepts HTTP `codexhost_token` / `codexhost_token_<12-hex>` and HTTPS `__Host-codexhost_token` + `Secure` (host-only, `HttpOnly`, `Path=/`, unexpired), and enforces a 5-second post-commit circuit breaker on `401` refresh loops. `NWPathMonitor` retries cold-start offline launches automatically while keeping already-opened WebViews mounted across transient network switches; WebContent process evictions recover automatically with a 10-second foreground stability window.
+
+### Calls and notification taps in the background
+
+An ongoing WebRTC conversation uses WebKit's audio session and the app's background audio mode. Start the call in the foreground. Switching apps or locking the screen does not start a new recording. When the app goes into the background, a one-shot dictation stops capturing. The timer freezes at the recorded duration and the clip stays available to transcribe or discard. System interruptions, network loss and WebContent termination can still end a call.
+
+Text tasks continue on the paired computer. Enable notifications and task completion alerts to receive APNs updates. When the app resumes, the shell delivers Relay disconnect events before forwarding a tap. It keeps the latest destination for the selected computer across reconnects and page reloads until the Web UI confirms the conversation is visible, the related thread is open, or navigation was cancelled. A superseded page cannot acknowledge a newer tap. Older pages without click receipts can only confirm a session or room through foreground state. No background audio is needed for text delivery.
 
 ## Local unit tests
 
@@ -88,6 +94,9 @@ TestFlight building, signing, distribution, and 90-day build renewal are automat
 An App Store Connect app record with bundle ID `ai.bytepioneer.codexhost.ios` must exist before the first TestFlight upload. For APNs push and Live Activities, enable the **Push Notifications** capability on `ai.bytepioneer.codexhost.ios` and register the Widget Extension App ID `ai.bytepioneer.codexhost.ios.LiveActivity` in the Apple Developer Portal.
 
 ## Device verification checklist
+
+- Start a live call, switch apps, then lock the screen. Check both microphone input and remote audio in each state, including after unlocking. End the call and check that the microphone indicator turns off. Repeat with a short dictation. Confirm the elapsed time stops, there is no silence warning, and speech after backgrounding is absent from the clip. Try both finishing and cancelling.
+- On a push-enabled signed build, leave a text task running, switch apps and tap its completion alert. Verify the correct host and conversation open once, including on a cold launch and during reconnection.
 
 - QR scan pairing (`AVCaptureSession`) and manual address/token entry across direct HTTP/HTTPS and Relay v2 links; verify the privacy shield covers credentials when switching apps.
 - Direct login cookie persistence, token rotation / `401` re-authentication, and revocation prompt.

@@ -40,6 +40,13 @@ declare module "@deepseek-ai/cordis" {
   }
 }
 
+declare module "@deepseek-ai/dsh-session-projection/types" {
+  interface SessionProjectionMap {
+    harnessIdentity: { id: string; name: string } | null;
+    modelSelectionError: { harnessId?: string; message: string } | null;
+  }
+}
+
 /** Live mutable state in one holder (service methods run behind the caller-ctx tracker). */
 interface LiveState {
   /** Directories keyed by Client binding, removed by their scope disposer. */
@@ -165,6 +172,7 @@ export class ModelDirectoryResolver extends Service {
     });
     ctx.effect(() => {
       const refreshOnFocus = () => {
+        if (this.catalog.store.getSnapshot().status === "loading") return;
         const now = Date.now();
         if (
           now - this.lastFocusRefreshAt < FOCUS_REFRESH_COOLDOWN_MS ||
@@ -204,7 +212,13 @@ export class ModelDirectoryResolver extends Service {
         this.seededHostHome = undefined;
       }
       if (hostChanged) clearCatalogSnapshot();
-      const resetOptions = hostChanged ? { clear: true } : undefined;
+      const sameKnownHost =
+        !hostChanged && previousHostHome !== undefined && nextHostHome !== undefined;
+      const resetOptions = hostChanged
+        ? { clear: true }
+        : sameKnownHost
+          ? { preserveInflight: true }
+          : undefined;
       this.catalog.resetGeneration(resetOptions);
       if (this.roles.store.getSnapshot().status !== "idle")
         void this.roles.refresh().catch(() => undefined);
@@ -233,9 +247,16 @@ export class ModelDirectoryResolver extends Service {
     for (const catalog of this.sessionCatalogs.values()) catalog.refresh();
   }
   private async migrateLegacyFavorites() {
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem("codexhost:model-favorites:v1");
+    } catch {
+      /* No browser storage is also a valid starting point. */
+    }
+    if (raw === null) return;
     const grouped = new Map<string, string[]>();
     try {
-      const old: unknown = JSON.parse(localStorage.getItem("codexhost:model-favorites:v1") ?? "[]");
+      const old: unknown = JSON.parse(raw);
       if (Array.isArray(old))
         for (const key of old) {
           try {
@@ -251,11 +272,17 @@ export class ModelDirectoryResolver extends Service {
           }
         }
     } catch {
-      /* No browser storage is also a valid starting point. */
+      /* Malformed legacy value is ignored. */
     }
+    if (grouped.size === 0) return;
     await preferenceCall("migrate", {
       favorites: [...grouped].map(([provider, modelIds]) => ({ provider, modelIds })),
     });
+    try {
+      localStorage.removeItem("codexhost:model-favorites:v1");
+    } catch {
+      /* Ignore storage removal errors after migration. */
+    }
     this.refreshCatalogs();
   }
   async refreshModels(harnessId?: string, sessionId?: SessionId): Promise<void> {
@@ -333,6 +360,10 @@ export class ModelDirectoryResolver extends Service {
       binding.session.projections.faceOf("modelSelection"),
       () => binding.session.getSnapshot().blank,
       (name, attributes) => this.ctx.get("productAnalytics")?.track(name, attributes),
+      {
+        projectedError: binding.session.projections.faceOf("modelSelectionError"),
+        harnessIdentity: binding.session.projections.faceOf("harnessIdentity"),
+      },
     );
     live.directories.set(binding, directory);
     actx.effect(

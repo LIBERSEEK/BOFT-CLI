@@ -336,13 +336,15 @@ const THREAD_USAGE_REFRESH_METHODS = [
 ] as const;
 export {
   UPDATE_CHECK_METHOD,
+  UPDATE_PREFERENCES_GET_METHOD,
+  UPDATE_PREFERENCES_SET_METHOD,
   UPDATE_RELEASES_METHOD,
   UPDATE_START_METHOD,
   UPDATE_STATUS_METHOD,
 } from "./renderer-update-client.js";
 import {
   createRendererUpdateRpcMethods,
-  type RendererUpdateRpcMethods,
+  type RendererModelUpdateMethods,
 } from "./renderer-update-client.js";
 export const CODEX_ACCOUNT_LIST_METHOD = "codexhost/account/list";
 export const CODEX_ACCOUNT_REFRESH_METHOD = "codexhost/account/refresh";
@@ -392,7 +394,7 @@ function notificationTarget(manager: RequestManagerCandidate): RequestManagerCan
 export type NativeInferenceTarget = ThreadInspectionParams | { cwd: string };
 
 export interface RendererModelClient
-  extends Partial<RendererSessionImportClient>, Partial<RendererUpdateRpcMethods> {
+  extends Partial<RendererSessionImportClient>, RendererModelUpdateMethods {
   watchThreadTree?(receive: (snapshot: ThreadTreeSnapshot) => void): () => void;
   hasDesktopThread?(id: string): Promise<boolean>;
   readDesktopThreadRoute?(
@@ -518,10 +520,6 @@ export interface RendererModelClient
   readDelegationThread?(input: DelegationReadParams): Promise<unknown>;
   runtimeStatus?(): Promise<RuntimeStatus>;
   updateRemote?(version: string): Promise<RuntimeStatus>;
-  checkUpdate: RendererUpdateRpcMethods["checkUpdate"];
-  listReleaseHistory?: RendererUpdateRpcMethods["listReleaseHistory"];
-  startUpdate: RendererUpdateRpcMethods["startUpdate"];
-  readUpdateStatus: RendererUpdateRpcMethods["readUpdateStatus"];
   getGitHubStarStatus?(): Promise<GitHubStarState>;
   starGitHubRepository?(): Promise<GitHubStarState>;
   getGitHubStarPrompt?(): Promise<GitHubStarPromptState>;

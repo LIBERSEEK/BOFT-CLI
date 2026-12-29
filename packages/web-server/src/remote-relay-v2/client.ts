@@ -1,4 +1,5 @@
 import { sign } from "node:crypto";
+import { isIP } from "node:net";
 import { hostname as osHostname } from "node:os";
 import type { WebRelayConnectionErrorCode } from "@codexhost/shared-contracts";
 import { WebSocket, type RawData } from "ws";
@@ -110,6 +111,8 @@ export interface ConnectRelayV2Options {
   transport?: RelayV2TransportMode | undefined;
   localPort: () => number | undefined;
   getPskCandidates: () => readonly string[];
+  /** Called once per authenticated tunnel or successful resume, before loopback requests. */
+  onAuthenticated?: ((secret: string, lookup: () => Promise<string | null>) => void) | undefined;
   getRelayToken?: (() => string | undefined) | undefined;
   accountPresence?: RelayV2AccountPresenceHooks | undefined;
   handleAccountPairHello?: AccountConnectPairHandler | undefined;
@@ -252,6 +255,7 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
   let controlGeneration = 0;
   let sendRefreshAuth: ((relayToken: string) => void) | undefined;
   let sendUpdateProfile: ((profile: RelayV2AccountProfile) => void) | undefined;
+  let pendingRefreshAuth: string | undefined;
   let pendingProfile: RelayV2AccountProfile | undefined;
   let standbyEnabled = false;
   let standbyTarget = 0;
@@ -321,7 +325,46 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
     standbySockets.clear();
   };
 
-  const attachHandshakeHandler = (acceptWs: WebSocket): void => {
+  const supportsIpLookup = Boolean(options.accessKey && options.onAuthenticated);
+  let ipControl: WebSocket | undefined;
+  const lookups = new Map<string, (ip: unknown) => void>();
+  const clearLookups = () => {
+    ipControl = undefined;
+    for (const finish of lookups.values()) finish(null);
+  };
+  const attachHandshakeHandler = (acceptWs: WebSocket, ref: unknown): void => {
+    // Only the project credential owner requests display metadata, after authentication.
+    // A missing reply must never block or fail the tunnel.
+    const control = ipControl;
+    const lookup = async (): Promise<string | null> => {
+      if (
+        !control ||
+        control !== ipControl ||
+        control.readyState !== WebSocket.OPEN ||
+        typeof ref !== "string" ||
+        !/^[\w-]{22}$/u.test(ref) ||
+        lookups.has(ref) ||
+        lookups.size >= maxActivePairs
+      )
+        return null;
+      return new Promise((resolve) => {
+        const finish = (ip: unknown) => {
+          clearTimeout(timer);
+          lookups.delete(ref);
+          resolve(
+            typeof ip === "string" && ip.length <= 45 && !ip.includes("%") && isIP(ip) ? ip : null,
+          );
+        };
+        const timer = setTimeout(() => finish(null), 3000);
+        timer.unref();
+        lookups.set(ref, finish);
+        try {
+          control.send(JSON.stringify({ type: "get_client_ip", ref }));
+        } catch {
+          finish(null);
+        }
+      });
+    };
     pendingAccepts.add(acceptWs);
 
     let handshakeDone = false;
@@ -431,6 +474,7 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
           handshakeDone = true;
           finishHandshakeCleanup();
           acceptWs.off("message", onHandshakeMessage);
+          options.onAuthenticated?.(existingBridge.authToken, lookup);
           return;
         }
 
@@ -504,6 +548,7 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
       });
       activeBridges.add(bridge);
       bridgesBySessionId.set(tunnelSessionId, bridge);
+      options.onAuthenticated?.(matchedPsk, lookup);
     };
 
     acceptWs.on("message", onHandshakeMessage);
@@ -631,7 +676,7 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
         settled = true;
         detachStandbyListeners();
         standbySockets.delete(ws);
-        attachHandshakeHandler(ws);
+        attachHandshakeHandler(ws, msg.clientIpRef);
         ensureStandbyPool(gen);
         return;
       }
@@ -659,7 +704,7 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
     }
   };
 
-  const openAcceptSocket = (pairToken: string): void => {
+  const openAcceptSocket = (pairToken: string, clientIpRef: unknown): void => {
     if (closed) return;
     if (attachedBridgeCount() + pendingAccepts.size >= maxActivePairs) return;
 
@@ -675,7 +720,7 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
         transport: options.transport,
       }),
     );
-    attachHandshakeHandler(acceptWs);
+    attachHandshakeHandler(acceptWs, clientIpRef);
   };
 
   const attempt = (
@@ -688,6 +733,7 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
     let finished = false;
     let registered = false;
     let challenged = false;
+    let sentRegisterRelayToken: string | undefined;
     let draining = false;
     let drainDelayMs = INITIAL_BACKOFF_MS;
     let heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS * 3;
@@ -754,6 +800,7 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
       if (finished) return;
       finished = true;
       if (attemptGeneration === controlGeneration) {
+        clearLookups();
         sendRefreshAuth = undefined;
         sendUpdateProfile = undefined;
       }
@@ -784,6 +831,7 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
 
     disposeAttempt = () => {
       finished = true;
+      clearLookups();
       sendRefreshAuth = undefined;
       sendUpdateProfile = undefined;
       clearTimers();
@@ -880,8 +928,14 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
           appVersion: options.appVersion,
         };
         if (options.accessKey) payload.accessKey = options.accessKey;
+        if (supportsIpLookup) payload.supportsIpLookup = true;
         if (options.region) payload.region = options.region;
-        const relayToken = options.getRelayToken?.();
+        const relayToken =
+          pendingRefreshAuth !== undefined
+            ? pendingRefreshAuth || undefined
+            : options.getRelayToken?.();
+        pendingRefreshAuth = undefined;
+        sentRegisterRelayToken = relayToken;
         if (relayToken) payload.relayToken = relayToken;
         const profile = options.accountPresence?.getProfile();
         if (profile) {
@@ -899,6 +953,7 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
 
       if (type === "registered" && challenged && !registered) {
         registered = true;
+        if (supportsIpLookup) ipControl = ws;
         sendRefreshAuth = (nextRelayToken: string) => {
           if (!finished && !closed && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: "refresh_auth", relayToken: nextRelayToken }));
@@ -909,6 +964,13 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
             ws.send(JSON.stringify({ type: "update_profile", ...nextProfile }));
           }
         };
+        if (pendingRefreshAuth !== undefined) {
+          const queuedToken = pendingRefreshAuth;
+          pendingRefreshAuth = undefined;
+          if (queuedToken !== (sentRegisterRelayToken ?? "")) {
+            sendRefreshAuth(queuedToken);
+          }
+        }
         if (pendingProfile !== undefined) {
           const queued = pendingProfile;
           pendingProfile = undefined;
@@ -992,10 +1054,14 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
         return;
       }
 
+      if (type === "client_ip" && ws === ipControl && typeof message.ref === "string") {
+        lookups.get(message.ref)?.(message.clientIp);
+        return;
+      }
       if (type === "incoming" && registered) {
         const pairToken = message.pairToken;
         if (typeof pairToken === "string" && pairToken.length > 0 && pairToken.length <= 256) {
-          openAcceptSocket(pairToken);
+          openAcceptSocket(pairToken, message.clientIpRef);
         }
         return;
       }
@@ -1166,7 +1232,12 @@ export function connectRelayV2(options: ConnectRelayV2Options): RelayV2ClientHan
     },
     refreshAuth(relayToken: string): void {
       if (closed || drainingForCutover) return;
-      sendRefreshAuth?.(relayToken);
+      if (sendRefreshAuth) {
+        pendingRefreshAuth = undefined;
+        sendRefreshAuth(relayToken);
+      } else {
+        pendingRefreshAuth = relayToken;
+      }
     },
     updateProfile(profile: RelayV2AccountProfile): void {
       if (closed || drainingForCutover) return;

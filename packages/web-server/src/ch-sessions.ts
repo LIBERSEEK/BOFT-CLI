@@ -1,5 +1,13 @@
 import { registerRealtimeVoice } from "./codex-realtime-voice/realtime-voice.ts";
-import type { WorkspaceFileApplication } from "./workspace-file-actions.ts";
+import { isRemoteHostCaller, type WorkspaceFileApplication } from "./workspace-file-actions.ts";
+import {
+  extractStartedTurnId,
+  matchesLocalWorkspaceCatalogMember,
+  rememberAcceptedTurnHarness,
+  resolveSessionWorkspaceRoots,
+  runtimeWorkspaceRootsSpread,
+  turnStartWorkspaceRootsSpread,
+} from "./workspace-roots.ts";
 import {
   projectHarnessId as resolveProjectHarnessId,
   registerProjectHarnessDefault,
@@ -68,6 +76,7 @@ import type { ChHostClient, ChProjectSnapshot } from "./ch-host-client.ts";
 import { ChHarnessCatalog, type ModelSelection } from "./ch-harness-catalog.ts";
 import type { ChItemDeltaEvent, ChThread } from "./ch-thread-view.ts";
 import { EXTERNAL_RESUME_TEXT, NATIVE_RESUME_INPUT } from "./ch-resume.ts";
+import { ChUpdateRecoveryCache } from "./ch-update-recovery.ts";
 import type { Inspection } from "./harnesses.ts";
 import { nativePermissionView } from "./session-presentation.ts";
 import {
@@ -78,7 +87,7 @@ import {
 import { projectRootTitles } from "./workspaces.ts";
 import { threadListTitle } from "./ch-thread-title.ts";
 import { readThreadMarkdown } from "./ch-thread-markdown.ts";
-import { threadListMeta, threadRecencyMs } from "./ch-thread-time.ts";
+import { threadListMeta, threadRecencyMs, threadSidebar } from "./ch-thread-time.ts";
 import { ChThreadHistory, isInitialHistoryUnavailable } from "./ch-thread-history.ts";
 import {
   WebThreadStates,
@@ -91,7 +100,7 @@ import { ChNativeGoals, goalCommand, goalReceipt, parseGoalArguments } from "./c
 import { WebSkills } from "./skills.ts";
 import { hostThreadIdSchema } from "@codexhost/shared-contracts";
 import { ChThreadEditing, composerSuggestionsParam, suggestionSwitch } from "./ch-thread-edit.ts";
-import { ChThreadRewind } from "./ch-thread-rewind.ts";
+import { ChThreadRewind, type RewindMessageRequest } from "./ch-thread-rewind.ts";
 import { canEditQueuedInput, takeQueuedItemForEdit } from "./ch-queue-edit.ts";
 import { editedNativeInput } from "./native-user-input.ts";
 import { forkChThread, forkUnavailable } from "./ch-thread-fork.ts";
@@ -123,7 +132,11 @@ import { registerWorkspaceFileWrite } from "./workspace-file-write.ts";
 import { WebFileReferences, type RemoteFileReferencesSearch } from "./file-references.ts";
 import type { WorkspaceFileSearchCache } from "./workspace-file-search.ts";
 import { type WebFiles, WEB_FILE_INPUT } from "./web-files.ts";
-import { ChRealtime, type ChRealtimeThreadTrigger } from "./ch-realtime.ts";
+import {
+  ChRealtime,
+  type ChRealtimeDeltaOptions,
+  type ChRealtimeThreadTrigger,
+} from "./ch-realtime.ts";
 import { ChInteractions } from "./ch-interactions.ts";
 import { normalizeWebSelection, type WebHarnessPreferences } from "./harness-preferences.ts";
 import { requestOf } from "./store.ts";
@@ -154,9 +167,14 @@ import {
 } from "./thread-tree-counts.ts";
 import {
   activeFlagsOf,
+  applyOwnerConfiguration,
+  applyOwnerLoadFallback,
+  extractOwnerConfiguration,
+  reconcileRecoveredOwnerProjection,
   buildLocalThreadCountNodes,
   catalogOwnership,
   globalProjectionValues,
+  ownerModelSelection,
   type Draft,
   type OwnerConfigurationSnapshot,
   type WorkspaceCatalog,
@@ -209,6 +227,7 @@ export class ChSessions {
   private readonly ownerConfigurations = new Map<string, OwnerConfigurationSnapshot>();
   /** Loaded rows accumulate across partial official pages; drafts are not Host Threads. */
   private readonly threads: WebThreadStates;
+  private readonly updateRecovery: ChUpdateRecoveryCache;
   private readonly nativeGoals: ChNativeGoals;
   private drafts = new Map<string, Draft>();
   private readonly draftCalibrations = new WeakMap<Draft, DraftCwdCalibrationHandle>();
@@ -274,8 +293,9 @@ export class ChSessions {
     viewBudget?: ViewMemoryBudgetOptions,
   ) {
     this.threads = new WebThreadStates(viewBudget);
+    this.updateRecovery = new ChUpdateRecoveryCache(host);
     this.fileReferences = new WebFileReferences(
-      (id) => this.fileWorkspaceRoot(id),
+      (id) => this.fileWorkspaceRoots(id),
       undefined,
       fileSearchCache,
     );
@@ -300,8 +320,7 @@ export class ChSessions {
             id = this.id(id);
             if (this.closed) throw new RpcError("host/offline", "The Web connection is closed.");
             if (this.drafts.has(id)) return id;
-            await this.readOwnership(id);
-            if (!this.rows.has(id)) await this.refresh();
+            await this.ensureAttachmentThread(id);
             const error = this.attachmentThreadError(id);
             if (error) throw error;
             return id;
@@ -338,7 +357,7 @@ export class ChSessions {
       ? new ChRealtime(host.realtime, {
           thread: (id, trigger) => this.view(id, false, { trigger }),
           turnSeen: (id) => this.noteTurnSeen(id),
-          delta: (event) => this.applyRealtimeDelta(event),
+          delta: (event, options) => this.applyRealtimeDelta(event, options),
           interaction: (id) => this.reconcileBackgroundInteractions(id),
           status: (id) => this.reconcileBackgroundStatus(id),
           usage: (id) => {
@@ -404,6 +423,7 @@ export class ChSessions {
             if (full) this.syncedRunningInteractions.clear();
             if (full && this.hostEpoch === epoch) this.threads.forgetKnownTurns();
             if (this.hostEpoch && this.hostEpoch !== epoch) {
+              this.updateRecovery.reset();
               this.headCatalog = undefined;
               this.codexPlanModeSupport = undefined;
               this.publishedRunning.clear();
@@ -442,12 +462,12 @@ export class ChSessions {
     state.view?.log.invalidate(String(error.code), error.message);
   }
 
-  private applyRealtimeDelta(event: ChItemDeltaEvent): boolean {
+  private applyRealtimeDelta(event: ChItemDeltaEvent, options?: ChRealtimeDeltaOptions): boolean {
     if (this.closed || !this.hostOnline) return false;
     if (this.hostEpoch && event.cursor.epoch !== this.hostEpoch) return false;
     const state = this.threads.get(event.threadId);
     if (!state?.view || !state.view.isLoaded || state.reading) return false;
-    return state.view.applyItemDelta(event);
+    return state.view.applyItemDelta(event, options);
   }
 
   setHiddenGroupVisibilityProvider(
@@ -598,6 +618,27 @@ export class ChSessions {
 
   private id(id: string): string {
     return this.drafts.get(id)?.canonicalId ?? id;
+  }
+  private async ensureAttachmentThread(id: string): Promise<void> {
+    if (this.rows.has(id) && this.threads.hasHarness(id)) {
+      await this.readOwnership(id);
+      return;
+    }
+    const { thread, harnessId } = await this.readThread(id).catch((error: unknown) => {
+      if (this.closed) throw new RpcError("host/offline", "The Web connection is closed.");
+      if (
+        error instanceof RpcError
+          ? error.code === "host/rejected"
+          : error instanceof Error && /missing|not found|no rollout/iu.test(error.message)
+      )
+        throw new RpcError("session/not-found", "CH Thread not found.");
+      throw error;
+    });
+    if (this.closed) throw new RpcError("host/offline", "The Web connection is closed.");
+    if (thread.parentThreadId)
+      throw new RpcError("subagent/attachment-invalid", "Subagent file uploads are unavailable.");
+    this.setRow(thread.id, thread);
+    this.threads.setHarness(thread.id, harnessId);
   }
   private attachmentThreadError(id: string): RpcError | undefined {
     if (!this.threads.hasHarness(id))
@@ -865,6 +906,8 @@ export class ChSessions {
     ]);
     const target = this.workspaces.get(workspaceId);
     if (this.closed || !target) return;
+    const scopeRoots =
+      "projectId" in scope ? undefined : scope.rootPaths?.length ? scope.rootPaths : [scope.cwd];
     const candidates = page.threads.filter((row) =>
       "projectId" in scope
         ? row.projectId === scope.projectId ||
@@ -874,7 +917,7 @@ export class ChSessions {
               (root) => desktopProjectPathKey(root) === desktopProjectPathKey(row.cwd),
             ))
         : row.cwd &&
-          insideProjectFolder(scope.cwd, row.cwd) &&
+          scopeRoots!.some((root) => insideProjectFolder(root, row.cwd)) &&
           !scope.excludeCwds.some((root) => insideProjectFolder(root, row.cwd)),
     );
     if (candidates.length === 0) return { ...page, workspaceItems: [] };
@@ -884,6 +927,7 @@ export class ChSessions {
     const projectFor = this.nativeProjectResolver(projects);
     const indexed = new Map(page.threads.map((row) => [row.id, row]));
     const ownership = catalogOwnership(page, indexed);
+    const targetRoots = target.projectId ? [] : this.workspaces.rootPathsOf(target.workspaceId);
     const members = new Map<string, ChThread>();
     for (const row of candidates) {
       if (!ownership.has(row.id)) continue;
@@ -893,15 +937,8 @@ export class ChSessions {
         if (!projects.nativeProjects) continue;
         const projectId = projectFor(row);
         if (projectId !== target.projectId) continue;
-      } else {
-        if (
-          !row.cwd ||
-          (row.workspaceKind === "projectless" &&
-            !row.projectId &&
-            !projects.assignments[row.id]) ||
-          projectGroupRoot(projects, row.id, row.cwd) !== target.path
-        )
-          continue;
+      } else if (!matchesLocalWorkspaceCatalogMember({ row, target, projects, targetRoots })) {
+        continue;
       }
       members.set(row.id, row);
     }
@@ -1199,46 +1236,47 @@ export class ChSessions {
   }
   private async syncWorkspace(
     timing = new SessionListTiming(),
-    snapshot?: ChProjectSnapshot,
+    provided?: ChProjectSnapshot,
   ): Promise<void> {
-    const projects =
-      snapshot ??
+    const snapshot =
+      provided ??
       (await timing.measure("projects", () => this.host.projects([...this.rows.keys()])));
-    timing.count("projects", projects.projects.length);
+    const { projects, assignments, pinnedProjects } = snapshot;
+    timing.count("projects", projects.length);
     if (this.closed) return;
     timing.measureSync("workspace_sync", () => {
       const groups = new Map<string, string | undefined>();
-      if (projects.nativeProjects) {
-        const roots = nativeProjectRootOwners(projects.projects);
-        const projectFor = this.nativeProjectResolver(projects, roots);
+      if (snapshot.nativeProjects) {
+        const roots = nativeProjectRootOwners(projects);
+        const projectFor = this.nativeProjectResolver(snapshot, roots);
         for (const row of this.rows.values()) groups.set(row.id, projectFor(row));
         for (const draft of this.drafts.values())
           if (!draft.canonicalId) groups.set(draft.id, draft.projectId);
-        this.workspaces.syncNativeProjects(projects.projects, groups, projects.assignments, roots);
-        this.workspaces.setReferencePinnedProjects(projects.projects, projects.pinnedProjects);
+        this.workspaces.syncNativeProjects(projects, groups, assignments, roots);
+        this.workspaces.setReferencePinnedProjects(projects, pinnedProjects);
         return;
       }
       if (this.workspaces.usesNativeProjects) {
         // A confirmed empty catalog retires the old rows while keeping native mode active.
-        if (projects.nativeProjectsEmpty) {
+        if (snapshot.nativeProjectsEmpty) {
           this.workspaces.syncNativeProjects([], groups, {}, new Map());
           this.workspaces.setReferencePinnedProjects();
         }
         return;
       }
-      const references: Array<{ sessionId: string; cwd: string; title?: string }> = [];
-      const rootTitles = projectRootTitles(projects.projects);
+      const sessions: Array<{ sessionId: string; cwd: string; title?: string }> = [];
+      const rootTitles = projectRootTitles(projects);
       const knownProjectRoots = new Set<string>();
-      for (const project of projects.projects) {
+      for (const project of projects) {
         for (const rootPath of project.rootPaths) knownProjectRoots.add(rootPath);
       }
-      const projectless = new Set(projects.projectless.filter((id) => !projects.assignments[id]));
+      const projectless = new Set(snapshot.projectless.filter((id) => !assignments[id]));
       for (const row of this.rows.values()) {
-        if (row.workspaceKind === "projectless" && !row.projectId && !projects.assignments[row.id])
+        if (row.workspaceKind === "projectless" && !row.projectId && !assignments[row.id])
           projectless.add(row.id);
         const root =
           row.cwd && !projectless.has(row.id)
-            ? projectGroupRoot(projects, row.id, row.cwd)
+            ? projectGroupRoot(snapshot, row.id, row.cwd)
             : undefined;
         groups.set(row.id, root);
         if (root) {
@@ -1246,7 +1284,7 @@ export class ChSessions {
           // roots fall back to their folder name so titles never duplicate.
           // Conflicting titles fall back to the full path, matching Workspaces.
           const title = knownProjectRoots.has(root) ? rootTitles.get(resolve(root)) : undefined;
-          references.push({
+          sessions.push({
             sessionId: row.id,
             cwd: root,
             ...(title !== undefined ? { title } : {}),
@@ -1258,9 +1296,9 @@ export class ChSessions {
         groups.set(draft.id, draft.cwd);
         if (!draft.cwd) projectless.add(draft.id);
       }
-      timing.count("workspaceReferences", references.length);
-      this.workspaces.syncReferencedSessions(references, groups, projectless, projects.projects);
-      this.workspaces.setReferencePinnedProjects(projects.projects, projects.pinnedProjects);
+      timing.count("workspaceReferences", sessions.length);
+      this.workspaces.syncReferencedSessions(sessions, groups, projectless, projects, assignments);
+      this.workspaces.setReferencePinnedProjects(projects, pinnedProjects);
     });
   }
   private nativeProjectResolver(
@@ -1309,6 +1347,7 @@ export class ChSessions {
       row.codexhostImportSource ?? null,
       this.threads.harnessId(row.id),
       this.roleSnapshotOf(row),
+      threadSidebar.effective(row, this.hiddenGroupVisibilityProvider?.()) ?? null,
     ]);
   }
   private roleSnapshotOf(row: ChThread): ThreadRoleSnapshot | null {
@@ -1466,17 +1505,8 @@ export class ChSessions {
       await this.host.request("codexhost/thread/inspect", { threadId: resolved }),
     );
     this.handoffs.set(resolved, inspection.handoff ?? null);
-    if (
-      inspection.effectiveModel !== undefined ||
-      inspection.effectiveThinkingOptionId !== undefined ||
-      inspection.effectivePermissionModeId !== undefined
-    ) {
-      this.ownerConfigurations.set(resolved, {
-        effectiveModel: inspection.effectiveModel,
-        effectiveThinkingOptionId: inspection.effectiveThinkingOptionId,
-        effectivePermissionModeId: inspection.effectivePermissionModeId,
-      });
-    }
+    const ownerConfig = extractOwnerConfiguration(inspection);
+    if (ownerConfig) this.ownerConfigurations.set(resolved, ownerConfig);
     if (inspection.roleSnapshot) {
       this.roleSnapshots.set(resolved, inspection.roleSnapshot);
       const view = this.threads.view(resolved);
@@ -1687,18 +1717,7 @@ export class ChSessions {
       "nativeDiscovery",
       !view.thread.parentThreadId && view.thread.canAcceptDirectInput !== false,
     );
-    const lastTurn = view.thread.turns.at(-1);
-    view.log.setProjection(
-      "codexhostResumableTurnId",
-      !view.thread.parentThreadId &&
-        view.thread.canAcceptDirectInput !== false &&
-        !view.thread.archived &&
-        !view.ownerSnapshot?.activeTurnId &&
-        view.thread.status.type === "idle" &&
-        lastTurn?.status === "interrupted"
-        ? lastTurn.id
-        : null,
-    );
+    await this.updateRecovery.projectResumableTurn(view);
     view.log.setProjection("roleSnapshot", this.roleSnapshotOf(view.thread));
     if (view.ownerSnapshot) {
       this.handoffs.set(id, view.ownerSnapshot.handoff ?? null);
@@ -1734,7 +1753,7 @@ export class ChSessions {
             effectivePermissionModeId: ownerConfig.effectivePermissionModeId,
           });
         }
-        this.projectOwnerConfiguration(view, harnessId, ownerConfig);
+        applyOwnerConfiguration(view.log, harnessId, ownerConfig);
       }
     }
     if (view.ownerSnapshot && this.hostOnline && !this.closed) {
@@ -1864,23 +1883,6 @@ export class ChSessions {
       }
     })();
   }
-  private projectOwnerConfiguration(
-    view: ChThreadHistory,
-    harnessId: string,
-    owner: OwnerConfigurationSnapshot,
-  ): void {
-    view.log.setProjection("permissions", {
-      currentValue: owner.effectivePermissionModeId ?? "",
-    });
-    const selection = {
-      provider: harnessId,
-      model: owner.effectiveModel ? harnessModelRefKey(owner.effectiveModel) : "harness",
-      ...(owner.effectiveThinkingOptionId
-        ? { reasoningEffort: owner.effectiveThinkingOptionId }
-        : {}),
-    };
-    view.log.setProjection("modelSelection", { lastUsed: selection, next: selection });
-  }
   private loadControls(
     view: ChThreadHistory,
     harnessId: string,
@@ -1904,11 +1906,17 @@ export class ChSessions {
             .then((owner) => {
               if (!isCurrent()) return;
               view.log.setProjection(WEB_HANDOFF_PROJECTION, owner.handoff ?? null);
-              this.projectOwnerConfiguration(view, harnessId, owner);
+              applyOwnerConfiguration(view.log, harnessId, owner);
             })
-            .catch(() => {
-              // Preserve confirmed configuration on failure; later reads retry.
+            .catch((error: unknown) => {
               this.controlsLoadedGeneration.delete(view);
+              if (isCurrent())
+                applyOwnerLoadFallback(
+                  view.log,
+                  harnessId,
+                  this.ownerConfigurations.get(id),
+                  error,
+                );
             });
       const inspectTask = this.catalog
         .inspect(harnessId, view.thread.cwd)
@@ -1988,7 +1996,12 @@ export class ChSessions {
       activeFlags: activeFlagsOf(row.status),
       harnessIdentity: { id: harnessId, name: await this.catalog.name(harnessId) },
       worktreeInfo: readSessionWorktreeInfoSync(row.cwd),
-      sessionListMetadata: threadListMeta(row, false),
+      sessionListMetadata: threadListMeta(
+        row,
+        false,
+        undefined,
+        this.hiddenGroupVisibilityProvider?.(),
+      ),
     };
     return {
       sessionId: row.id,
@@ -2178,6 +2191,7 @@ export class ChSessions {
       !existing.creating &&
       !existing.started &&
       existing.cwd === cwd &&
+      existing.workspaceId === workspace?.workspaceId &&
       existing.projectId === projectId
     ) {
       // Reusing a blank candidate for a new draft must match the project default; restoring keeps its own.
@@ -2275,6 +2289,7 @@ export class ChSessions {
       );
     const draft: Draft = {
       id,
+      ...(workspace ? { workspaceId: workspace.workspaceId } : {}),
       ...(cwd ? { cwd } : {}),
       ...(projectId ? { projectId } : {}),
       ...(projectHarnessId ? { projectHarnessId } : {}),
@@ -2319,7 +2334,8 @@ export class ChSessions {
     if (this.workspaces.usesNativeProjects) {
       this.workspaces.updateNativeProjectMember(id, projectId);
     } else {
-      if (cwd) this.workspaces.attachReferencedSession(id, cwd);
+      if (workspace) this.workspaces.attachSession(id, workspace.workspaceId, cwd);
+      else if (cwd) this.workspaces.attachReferencedSession(id, cwd);
       this.workspaces.addDraftReference(id, cwd);
     }
     this.events.emit("api-session/added", await this.draftSummary(draft, false));
@@ -2387,7 +2403,12 @@ export class ChSessions {
         ...(draft.roleSlug ? { roleSlug: draft.roleSlug } : {}),
         ...(draft.projectId ? { projectId: draft.projectId } : {}),
         ...(targetCwd
-          ? { cwd: targetCwd }
+          ? {
+              cwd: targetCwd,
+              ...runtimeWorkspaceRootsSpread(
+                resolveSessionWorkspaceRoots(this.workspaces, targetCwd, draft.projectId, draft.id),
+              ),
+            }
           : { projectlessWorkspace: { prompt: prompt.slice(0, 16_384) } }),
         ...(draft.roleSlug && draft.thinkingCleared && !draft.selection.reasoningEffort
           ? { thinkingOptionId: null }
@@ -2461,11 +2482,15 @@ export class ChSessions {
     if (this.workspaces.usesNativeProjects) {
       this.workspaces.updateNativeProjectMember(thread.id, draft.projectId);
     } else if (draft.cwd) {
-      this.workspaces.selectReferenceWorkspace(draft.cwd);
-      this.workspaces.attachReferencedSession(
-        thread.id,
-        draft.createdWorktree ? draft.cwd : thread.cwd,
-      );
+      const owner = draft.workspaceId ? this.workspaces.get(draft.workspaceId) : undefined;
+      if (owner) this.workspaces.attachSession(thread.id, owner.workspaceId, draft.cwd);
+      else {
+        this.workspaces.selectReferenceWorkspace(draft.cwd);
+        this.workspaces.attachReferencedSession(
+          thread.id,
+          draft.createdWorktree ? draft.cwd : thread.cwd,
+        );
+      }
       this.workspaces.addDraftReference(thread.id, draft.cwd);
     } else {
       this.workspaces.addDraftReference(thread.id, undefined);
@@ -2572,7 +2597,6 @@ export class ChSessions {
   /** A browser-supplied Session ID alone must not grant a project-link exception. */
   markdownImageCwd(sessionId: string, path: string): string | undefined {
     const id = this.id(sessionId);
-    if (this.threads.harnessId(id) !== "codex") return undefined;
     const view = this.threads.view(id);
     return view?.isLoaded ? view.markdownImageCwd(path) : undefined;
   }
@@ -2581,6 +2605,14 @@ export class ChSessions {
   fileWorkspaceRoot(sessionId: string): string | undefined {
     const id = this.id(sessionId);
     return this.drafts.get(id)?.cwd ?? this.localWorkspaceRoot(id);
+  }
+
+  fileWorkspaceRoots(sessionId: string): string[] {
+    const id = this.id(sessionId);
+    const draft = this.drafts.get(id);
+    const cwd = draft?.cwd ?? this.localWorkspaceRoot(id);
+    const projectId = draft?.projectId ?? this.rows.get(id)?.projectId;
+    return resolveSessionWorkspaceRoots(this.workspaces, cwd, projectId, id);
   }
 
   setRemoteFileSearch(search: RemoteFileReferencesSearch | undefined): void {
@@ -2777,7 +2809,8 @@ export class ChSessions {
           }
           const previous = this.rows.get(threadId);
           if (!previous) return;
-          const thread = reply.thread;
+          const visibility = this.hiddenGroupVisibilityProvider?.();
+          const thread = threadSidebar.preserve(reply.thread, previous, visibility);
           this.setRow(threadId, thread);
           const running = thread.status.type === "active";
           const previousRunning =
@@ -3066,6 +3099,7 @@ export class ChSessions {
         this.fileWorkspaceRoot(id) ?? (await this.ensureLocalWorkspaceRoot(id, signal)),
     );
     this.fileInputs?.register(rpc);
+    this.updateRecovery.register(rpc, () => this.threads.views());
     registerRealtimeVoice(rpc, this.host, this.drafts, (draft) => this.commit(draft, ""));
     rpc.register("codexhost/turnDiffs", async (args) => {
       const parsed = webTurnDiffsRequestSchema.safeParse(requestOf(args));
@@ -3175,6 +3209,13 @@ export class ChSessions {
       if (view.log.projections.codexhostResumableTurnId !== turnId)
         throw new RpcError("session/turn-changed", "This Turn is no longer available to resume.");
       const threadId = view.thread.id;
+      if (await this.updateRecovery.isAutoResuming(threadId, true)) {
+        view.log.setProjection("codexhostResumableTurnId", null);
+        throw new RpcError(
+          "session/turn-changed",
+          "Auto-resume is already in progress for this Thread.",
+        );
+      }
       await this.host.request("turn/start", {
         threadId,
         turnTrigger: "resume_interrupted_task",
@@ -3184,6 +3225,7 @@ export class ChSessions {
             : { type: "text", text: EXTERNAL_RESUME_TEXT, text_elements: [] },
         ],
       });
+      this.updateRecovery.markManuallyResumed(threadId);
       if (view.log.projections.codexhostResumableTurnId === turnId)
         view.log.setProjection("codexhostResumableTurnId", null);
       if (!this.realtime) await this.view(threadId).catch(() => undefined);
@@ -3228,7 +3270,7 @@ export class ChSessions {
       });
     });
     rpc.register("codexhost/rewindMessage", async (args) => {
-      const request = requestOf<{ sessionId: string; atSeq: number } | null>(args);
+      const request = requestOf<RewindMessageRequest | null>(args);
       if (
         typeof request !== "object" ||
         request === null ||
@@ -3245,6 +3287,7 @@ export class ChSessions {
         host: this.host,
         threadId: id,
         seq: request.atSeq,
+        rangeId: request.rangeId,
         displayed: this.threads.view(id),
         read: () => this.view(id),
         reconcile: async (confirmedRewind, historyMayHaveChanged = confirmedRewind) => {
@@ -3825,7 +3868,19 @@ export class ChSessions {
       if (typeof request?.sessionId === "string" && request.sessionId.length > 0) {
         const draft = this.drafts.get(request.sessionId);
         if (!draft || draft.canonicalId) {
+          const resolvedId = this.id(request.sessionId);
+          const viewBefore = this.threads.view(resolvedId);
+          const revision = this.threads.get(resolvedId)?.configurationRevision ?? 0;
           const owner = await this.owner(request.sessionId).catch(() => undefined);
+          reconcileRecoveredOwnerProjection(
+            viewBefore,
+            owner,
+            WEB_HANDOFF_PROJECTION,
+            () =>
+              !this.closed &&
+              this.threads.view(resolvedId) === viewBefore &&
+              (this.threads.get(resolvedId)?.configurationRevision ?? 0) === revision,
+          );
           const targetHarnessId = request?.harnessId ?? (refresh ? owner?.harnessId : undefined);
           if (owner?.owner === "external" && owner.catalog && owner.catalog.models.length > 0) {
             return this.catalog.sessionModels(
@@ -3977,6 +4032,7 @@ export class ChSessions {
         );
       const id = this.id(request.sessionId);
       const hostEpoch = this.hostEpoch;
+      let confirmedSelection: ModelSelection | undefined;
       const publish = (value: unknown) => {
         const configuration = harnessModelSelectionStateSchema.parse(value);
         if (!configuration.effectiveModel)
@@ -3985,19 +4041,15 @@ export class ChSessions {
         const state = this.threads.ensure(id);
         // Reads started before this acknowledgement cannot replace its confirmed state.
         state.configurationRevision = (state.configurationRevision ?? 0) + 1;
-        const selection = {
-          provider: owner.harnessId,
-          model: harnessModelRefKey(configuration.effectiveModel),
-          ...(configuration.effectiveThinkingOptionId
-            ? { reasoningEffort: configuration.effectiveThinkingOptionId }
-            : {}),
-        };
+        const selection = ownerModelSelection(owner.harnessId, configuration);
         const previousConfig = this.ownerConfigurations.get(id);
         this.ownerConfigurations.set(id, {
           effectiveModel: configuration.effectiveModel,
           effectiveThinkingOptionId: configuration.effectiveThinkingOptionId,
           effectivePermissionModeId: previousConfig?.effectivePermissionModeId,
         });
+        confirmedSelection = selection;
+        state.view?.log.setProjection("modelSelectionError", null);
         state.view?.log.setProjection("modelSelection", { lastUsed: selection, next: selection });
         return configuration;
       };
@@ -4026,7 +4078,9 @@ export class ChSessions {
             }),
           ),
         });
-      return {};
+      return !this.closed && this.hostEpoch === hostEpoch && confirmedSelection
+        ? { selected: confirmedSelection }
+        : {};
     });
     rpc.register("session/prompt", async (args, context) => {
       const request = requestOf<{
@@ -4147,46 +4201,23 @@ export class ChSessions {
         const startedRaw = await this.host.request("turn/start", {
           threadId,
           input,
+          ...turnStartWorkspaceRootsSpread(owner.owner, this.fileWorkspaceRoots(threadId)),
           ...(request.mode === "queue"
             ? { delivery: "queue", presentationInput: presentation }
             : {}),
           ...(request.requestId ? { clientUserMessageId: request.requestId } : {}),
           ...composerSuggestionsParam(owner.owner, composerSuggestions),
         });
-        if (typeof startedRaw === "object" && startedRaw !== null) {
-          const rec = startedRaw as Record<string, unknown>;
-          const turn =
-            typeof rec.turn === "object" && rec.turn !== null
-              ? (rec.turn as Record<string, unknown>)
-              : undefined;
-          if (typeof turn?.id === "string" && turn.id.length > 0) {
-            startedTurnId = turn.id;
-          } else if (typeof rec.turnId === "string" && rec.turnId.length > 0) {
-            startedTurnId = rec.turnId;
-          }
-        }
+        startedTurnId = extractStartedTurnId(startedRaw);
       }
       if (startedTurnId) this.noteTurnSeen(threadId);
-      // Record only accepted user submissions, including continuations of existing Threads.
-      const row = this.rows.get(threadId);
-      const confirmedProjectId = row?.projectId;
-      const project =
-        row?.workspaceKind === "projectless"
-          ? undefined
-          : ((this.workspaces.usesNativeProjects && confirmedProjectId
-              ? this.workspaces.byProjectId(confirmedProjectId)
-              : undefined) ?? this.workspaces.ownerOf(threadId));
-      if (project) {
-        try {
-          this.workspaces.rememberHarness(project.workspaceId, owner.harnessId);
-        } catch {
-          // Sending already succeeded; a preference failure must not invite a duplicate send.
-          this.events.emit(
-            "codexhost/preferences-error",
-            "The project's last Harness could not be saved.",
-          );
-        }
-      }
+      rememberAcceptedTurnHarness({
+        row: this.rows.get(threadId),
+        threadId,
+        harnessId: owner.harnessId,
+        workspaces: this.workspaces,
+        onError: (m) => this.events.emit("codexhost/preferences-error", m),
+      });
       if (draft && !draft.started?.nativeAutoTitle && !draft.titleRequested) {
         draft.titleRequested = true;
         const row = this.rows.get(threadId);
@@ -4403,9 +4434,10 @@ export class ChSessions {
       this.messageSearch.updateSessionMetadata(id, { sessionTitle: request.title });
       return { title: request.title, seq: 0 };
     });
-    rpc.register("session/search", (args) =>
+    rpc.register("session/search", (args, { auth }) =>
       searchLocalSessions(
         {
+          projectSessions: auth?.project?.sessionIds(),
           isClosed: () => this.closed,
           messageSearch: this.messageSearch,
           fullyIndexedSessions: this.fullyIndexedSessions,
@@ -4470,14 +4502,6 @@ export class ChSessions {
         ),
       };
     });
-    const isRemoteHostCaller = (context: {
-      relay: boolean;
-      auth?: { local: boolean } | undefined;
-      loopback?: boolean | undefined;
-    }): boolean =>
-      context.relay ||
-      (context.auth !== undefined ? !context.auth.local : context.loopback === false);
-
     rpc.register("session/workspacePathApplications", async (args, context) => {
       // Like opening, the list describes the Host desktop; relayed and remote callers do not see it.
       if (isRemoteHostCaller(context) || !this.fileApplications) return [];

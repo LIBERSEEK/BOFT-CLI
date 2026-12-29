@@ -338,15 +338,21 @@ export const sidebarBrowserBridgeErrorSchema = z.strictObject({
 });
 export type SidebarBrowserBridgeError = z.infer<typeof sidebarBrowserBridgeErrorSchema>;
 
+export const SIDEBAR_BROWSER_TARGETS = ["sidebar", "chrome"] as const;
+export const sidebarBrowserTargetSchema = z.enum(SIDEBAR_BROWSER_TARGETS);
+export type SidebarBrowserTarget = z.infer<typeof sidebarBrowserTargetSchema>;
+
 export const sidebarBrowserOpenParamsSchema = z.strictObject({
   url: z.string().min(1).max(SIDEBAR_BROWSER_MAX_URL_LENGTH),
   tabKey: z.string().min(1).max(256).optional(),
+  target: sidebarBrowserTargetSchema.optional(),
   newTab: z.boolean().optional(),
   viewport: sidebarBrowserViewportSchema.optional(),
   viewportMode: sidebarBrowserViewportModeSchema.optional(),
   device: sidebarBrowserDevicePresetSchema.optional(),
   settleMs: z.number().int().min(0).max(30_000).optional(),
   timeoutMs: z.number().int().min(1).max(120_000).optional(),
+  noSnapshot: z.boolean().optional(),
 });
 export type SidebarBrowserOpenParams = z.infer<typeof sidebarBrowserOpenParamsSchema>;
 
@@ -413,6 +419,7 @@ export const sidebarBrowserRunCodeParamsSchema = z.strictObject({
     .string()
     .min(1)
     .max(64 * 1024),
+  settleMs: z.number().int().min(0).max(30_000).optional(),
   timeoutMs: z.number().int().min(1).max(120_000).optional(),
   noSnapshot: z.boolean().optional(),
 });

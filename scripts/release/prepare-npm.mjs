@@ -449,7 +449,7 @@ function printStarPrompt() {
 }
 if (
   userArguments.length === 1 &&
-  (userArguments[0] === "--version" || userArguments[0] === "-v")
+  (userArguments[0] === "--version" || userArguments[0] === "-v" || userArguments[0] === "-V")
 ) {
   console.log(version);
   process.exit(0);
@@ -654,8 +654,8 @@ if (userArguments.length === 0) {
 } else if (userArguments[0] === "web" || userArguments[0] === "stop") {
   launchArguments = [userArguments[0], "--node", process.execPath, "--host-runtime", hostRuntime,
     "--web-runtime", path.join(packageRoot, "app", "web-server.mjs"), ...userArguments.slice(1)];
-} else if (userArguments[0] === "host" && !["info", "--help", "-h", "help"].includes(userArguments[1])) {
-  if (userArguments[1] !== "ensure" && userArguments[1] !== "stop") fail("host expects info, ensure or stop");
+} else if (userArguments[0] === "host" && !["info", "list", "--help", "-h", "help"].includes(userArguments[1])) {
+  if (userArguments[1] !== "ensure" && userArguments[1] !== "stop") fail("host expects info, list, ensure or stop");
   launchArguments = ["host", userArguments[1], "--node", process.execPath, "--host-runtime", hostRuntime,
     "--data", updateEnvironment.CODEXHOST_DATA_DIR || path.join(homedir(), ".codexhost"), ...userArguments.slice(2)];
 } else if (userArguments[0] === "console" || userArguments[0] === "update") {
@@ -676,41 +676,51 @@ if (userArguments.length === 0) {
   userArguments[0] === "delegate" ||
   userArguments[0] === "thread" ||
   userArguments[0] === "group" ||
+  userArguments[0] === "schedule" ||
+  userArguments[0] === "browser" ||
+  userArguments[0] === "ui" ||
   userArguments[0] === "role" ||
   userArguments[0] === "client" ||
   userArguments[0] === "events"
 ) {
   launchArguments = null;
   delegationArguments = userArguments;
-} else if (userArguments[0] === "--help" || userArguments[0] === "-h") {
+} else if (userArguments[0] === "--help" || userArguments[0] === "-h" || userArguments[0] === "help") {
   console.log(
     [
       "usage:",
       "  boft",
-      "  boft --version",
-      "  boft app [--onboarding]",
-      "  boft launch-prefs get [--json] | set <native-shell|codex-desktop>",
-      "  boft inspect",
-      "  boft web [--host address] [--port port] [--public-url url] [--trusted-proxy addresses]",
+      "  boft --help|-h|help",
+      "  boft --version|-V|-v",
+      "  boft app [--onboarding | --install-runtime [--force]]",
+      "  boft launch-prefs get --json | set --surface <native-shell|codex-desktop> [--onboarding-completed true|false]",
+      "  boft inspect [--json] [--custom-install <dir>]",
+      "  boft web [--background] [--connect-devices] [--host <address>] [--port <port>] [--public-url <url>] [--trusted-proxy <addresses>] [--relay <control-host>]",
+      "  boft web pair [--lang <zh|en>] [--relay <control-host> | --lan | --public-url <url> [--trusted-proxy <addresses>]] [--json] [--yes] [--non-interactive]",
+      "  boft web ssh-handshake [--data <dir>] [--json]",
       "  boft stop",
       "  boft status",
       "  boft autostart on|off|status",
-      "  boft shortcut install|remove|status [--json]",
+      "  boft shortcut install|remove|status [--json] | install|remove --windows-taskbar",
       "  boft console",
       "  boft update",
       "  boft launch [launcher options]",
       "  boft remote install|start|stop|restart|status|uninstall",
-      "  boft broker install|status|stop|uninstall",
+      "  boft broker install|status|stop|uninstall [--harness <id>]",
       "  boft host ensure|stop [--data directory]",
+      "  boft host list",
       "  boft host info [--refresh true|false]",
       "  boft project list [--query text] [--refresh true|false]",
       "  boft delegate --help",
-      "  boft harness inspect ...",
+      "  boft harness list|inspect|recycle|account ...",
       "  boft delegate start ...",
-      "  boft thread send|cancel|read|wait|watch|watches|list|file ...",
-      "  boft group list|read|post|member|reset|memory ...",
+      "  boft thread send|cancel|rename|read|export|wait|answer|watch|unwatch|watch-all|unwatch-all|watches|list|file ...",
+      "  boft group list|create|delete|read|post|member|reset|memory ...",
+      "  boft schedule list|get|runs|create|update|pause|resume|delete|run|reset-binding ...",
+      "  boft browser tabs|open|snapshot|run|dialog|console|network|screenshot|run-code|handoff|close|status ...",
+      "  boft ui decide|render ...",
       "  boft role list|check ...",
-      "  boft client add|list|remove ...",
+      "  boft client add|list|set|remove ...",
       "  boft events [--after <id>] [--limit <n>] [--follow true|false]",
       "",
       "This npm package uses the current Node.js runtime and the packaged",
@@ -753,6 +763,13 @@ if (launchArguments?.[0] === "launch") {
 }
 
 if (consoleArguments !== null) {
+  if (
+    consoleArguments.length > 0 &&
+    (consoleArguments[0] === "--help" || consoleArguments[0] === "-h")
+  ) {
+    console.log(\`usage: boft \${userArguments[0]}\`);
+    process.exit(0);
+  }
   if (consoleArguments.length > 0) fail(userArguments[0] + " accepts no arguments");
   if (!existsSync(consoleServer)) fail(\`missing console: \${consoleServer}\`);
   const child = spawn(process.execPath, [consoleServer, userArguments[0] === "update" ? "update" : "open"], {
@@ -769,6 +786,10 @@ if (consoleArguments !== null) {
     {
       env: {
         ...updateEnvironment,
+        // Preserve the SSH data root for schedule without redirecting the local client registry.
+        ...(delegationArguments[0] === "schedule" && process.env.CODEXHOST_DATA_DIR
+          ? { CODEXHOST_DATA_DIR: process.env.CODEXHOST_DATA_DIR }
+          : {}),
         CODEXHOST_CLI_PATH: fileURLToPath(import.meta.url),
       },
       stdio: "inherit",
