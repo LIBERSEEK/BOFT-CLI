@@ -30,6 +30,7 @@
   "composer.attachImage": "Upload image",
   "composer.attachMenu": "Add files or images",
   "composer.attachmentLimit": "Up to {max} attachments per message",
+  "composer.mentionDragHint": "Drag the avatar to reorder or the name to scroll",
   "composer.mentionEmpty": "No matching active members",
   "composer.mentionModeQueue": "Queue",
   "composer.mentionModeSteer": "Steer",

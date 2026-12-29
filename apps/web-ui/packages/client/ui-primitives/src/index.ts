@@ -395,6 +395,10 @@ export type {
 export type { MarkdownLinkMenuTarget } from "./markdown/link-context-menu.ts";
 export { MarkdownText } from "./markdown/MarkdownText.tsx";
 export { MarkdownAnchor } from "./markdown/MarkdownAnchor.tsx";
+export { useDiagramZoom } from "./markdown/DiagramViewer.tsx";
+export { diagramPng } from "./markdown/diagram-png.ts";
+export { renderMermaid } from "./markdown/mermaid.ts";
+export type { MermaidImage } from "./markdown/mermaid.ts";
 export type {
   MarkdownCodeLabels,
   MarkdownFileMentions,
@@ -592,11 +596,9 @@ export {
 } from "./chat-scroll/virtual-helpers.ts";
 export type { VirtualRowMeasurerInstance } from "./chat-scroll/virtual-helpers.ts";
 export {
-  createShellResizeDeferrer,
-  isShellResizing,
-  observeShellResize,
-  observeVerticalScrollRect,
-  SHELL_APP_SELECTOR,
-  SHELL_RESIZE_SELECTOR,
-} from "./shell-resize.ts";
-export type { ShellResizeDeferrer } from "./shell-resize.ts";
+  acquireMotionLease,
+  createLayoutTask,
+  createVerticalViewportObserver,
+  layoutMotionFor,
+  replaceMotionLease,
+} from "./layout-motion-gate.ts";

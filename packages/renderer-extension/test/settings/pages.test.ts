@@ -42,6 +42,7 @@ import { rendererSettingsMessages } from "../../src/settings/localization.js";
 import {
   CODEXHOST_RELEASES_LATEST_URL,
   createDefaultRendererSettingsPages,
+  resolveLegacyRendererSettingsPageId,
 } from "../../src/settings/pages.js";
 import type { RendererConnectionDiagnostics } from "../../src/settings/pages.js";
 

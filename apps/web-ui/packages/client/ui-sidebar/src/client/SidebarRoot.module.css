@@ -469,7 +469,6 @@
   height: 36px;
   /* Rail hovers share the panel rows' and New Session's 12px rounding. */
   border-radius: var(--dsw-radius-md);
-  corner-shape: var(--dsw-corner-shape);
 }
 
 .toggle:has(.railMark):not(:hover, :focus-visible) .panelIcon,
@@ -790,7 +789,6 @@
 
 .collapsed .navGlidePill {
   border-radius: var(--dsw-radius-md);
-  corner-shape: var(--dsw-corner-shape);
 }
 
 @media (hover: none), (pointer: coarse) {

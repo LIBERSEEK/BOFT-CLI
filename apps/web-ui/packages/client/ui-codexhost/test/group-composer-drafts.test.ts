@@ -31,6 +31,7 @@ import {
 } from "../src/client/groups/GroupComposer.tsx";
 import { GroupUserMessageBody } from "../src/client/groups/GroupUserMessageBody.tsx";
 import { setGroupRpcTransport } from "../src/client/groups/api.ts";
+import { createMemberOrder } from "../src/client/groups/group-members.ts";
 import { GroupStore } from "../src/client/groups/store.ts";
 import groupsEn from "../src/client/groups/locales/en.json";
 
@@ -735,6 +736,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
           createElement(GroupComposer, {
             key: room.roomId,
             room,
+            memberOrder: createMemberOrder(room.roomId),
             draftStore,
             onClearReply: () => draftStore.setReplyTarget(room.roomId, null),
             onSend,
@@ -827,6 +829,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
         createElement(GroupComposer, {
           key: room.roomId,
           room,
+          memberOrder: createMemberOrder(room.roomId),
           draftStore,
           onClearReply: () => draftStore.setReplyTarget(room.roomId, null),
           onSend,
@@ -933,6 +936,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
         createElement(GroupComposer, {
           key: room.roomId,
           room,
+          memberOrder: createMemberOrder(room.roomId),
           draftStore,
           runningMemberIds: new Set(["m-alice"]),
           onClearReply: () => {},
@@ -989,6 +993,7 @@ describe("GroupComposer async send isolation and voice Enter guard", () => {
           createElement(GroupComposer, {
             key: room.roomId,
             room,
+            memberOrder: createMemberOrder(room.roomId),
             draftStore,
             onClearReply: () => {},
             onSend: async (payload) => {

@@ -250,6 +250,7 @@ import {
 } from "./role-threads.js";
 import { managedDelegationSkillReference } from "./delegation-skill.js";
 import { AccountRateLimits } from "./codex-runtime/account-rate-limits.js";
+import { OfficialRoleReplay, type RoleInsertion } from "./codex-runtime/official-role-replay.js";
 import { nativeQueuePauseReason } from "./native-queued-input.js";
 import { NativeAccountObserver } from "./native-account-observer.js";
 import { nativeThreadSupportsReferences } from "./native-thread-reference-capability.js";
@@ -615,6 +616,7 @@ type LocalThreadCatalog = {
   sharedOwners?: ReadonlyMap<string, string>;
 };
 
+import { isArtifactsMethod } from "./artifacts/index.js";
 import { ClientChannelEvents } from "./client-channel-events.js";
 import {
   ClientChannelHost,
@@ -675,7 +677,8 @@ import {
   type ClientChannelResponse,
 } from "@codexhost/shared-contracts";
 
-export type ConsoleHostReply = { result: JsonValue } | { error: { code: number; message: string } };
+export type ConsoleHostReply =
+  { result: JsonValue } | { error: { code: number; message: string; data?: JsonValue } };
 
 const SUBAGENT_TERMINAL_REFRESH_DELAYS_MS = [0, 50, 100, 150] as const;
 const THREAD_USAGE_UPDATED_METHOD = "codexhost/thread/usage/updated";
@@ -723,6 +726,7 @@ import {
 import { ModelPriceCatalog } from "./model-prices.js";
 import { UsageMeasurementsStore } from "./usage-measurements-store.js";
 import { ObservedSessionUsage } from "./observed-session-usage.js";
+import type { AnnualReportService } from "./annual-report.js";
 import type { UsageStatistics, UsageStatisticsSource } from "./usage-statistics.js";
 import {
   CodexTurnProjector,
@@ -816,6 +820,7 @@ export interface AppServerHostOptions {
   /** Shared schedule engine owned by the primary Remote Control Host in the same process. */
   sharedSchedules?: ScheduleEngine;
   sharedUiCards?: uiCardsBridge.UiCardsService;
+  sharedArtifacts?: uiCardsBridge.ArtifactsService;
   /** Defaults to true. A listener that shares one store across sessions owns closing it. */
   closeMappingStoreOnExit?: boolean;
   /** Optional override for the loopback remote group-member bridge (defaults to auto-discovery). */
@@ -869,6 +874,7 @@ export interface AppServerHostOptions {
   modelPrices?: ModelPriceCatalog;
   /** Machine-wide usage statistics; one per runtime, read from the loaded Harness plugins. */
   usageStatistics?: UsageStatistics;
+  annualReport?: AnnualReportService;
   /** Persistent SWR cache for `purpose: "availability"` Harness inspections. */
   availabilityCache?: HarnessAvailabilityCache;
   /** Shared Harness Account snapshot cache; every Host of one runtime may share it. */
@@ -912,6 +918,8 @@ interface PendingDesktopQuestion {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+type QueuedStart = ReturnType<ExternalThreadQueue["guardStart"]>;
 
 function isUnacceptedSessionBusyError(error: unknown): boolean {
   return (
@@ -1344,6 +1352,7 @@ export class AppServerHost {
   readonly #ownsSchedules: boolean;
   readonly #closeSchedules: () => void;
   readonly #uiCardsHost: uiCardsBridge.HostUiCardsBinding;
+  readonly #artifactsHost: uiCardsBridge.HostArtifactsBinding;
   readonly #remoteGroupMembers: RemoteGroupMemberCoordinator;
   readonly #unsubscribeGroupTurns: () => void;
   #unsubscribeRoleLookup?: () => void;
@@ -1879,6 +1888,7 @@ export class AppServerHost {
       }
     }
     const codexhostHome = codexhostDataDirectory(options.environment ?? process.env);
+    owner.roleReplay ??= new OfficialRoleReplay(codexhostHome, (error) => this.#diagnose(error));
     this.#roleCatalog = new RoleCatalogService({
       codexhostHome,
       diagnose: (message) => this.#diagnose(message),
@@ -1891,21 +1901,31 @@ export class AppServerHost {
         const preferred = (await this.#preferences.get("external").catch(() => null))?.values
           .newThread?.lastHarness;
         if (preferred === "codex") return "codex";
-        if (preferred) {
-          const adapter = this.#externalAdapters.get(preferred);
-          const inspection = await adapter?.inspect({ purpose: "availability" }).catch(() => null);
-          if (inspection?.status === "ready" && this.#externalAdapters.get(preferred) === adapter)
-            return preferred;
+        const ready = async (adapter: HarnessAdapter) => {
+          try {
+            return (await adapter.inspect({ purpose: "availability" })).status === "ready";
+          } catch {
+            return false;
+          }
+        };
+        const first = preferred ? this.#externalAdapters.get(preferred) : undefined;
+        if (
+          preferred &&
+          first &&
+          (await ready(first)) &&
+          this.#externalAdapters.get(preferred) === first
+        )
+          return preferred;
+
+        // Keep parallel discovery and registration order. A lower-priority adapter
+        // must not hold the Role seed lock after a usable one has been found.
+        const candidates = [...this.#externalAdapters.entries()]
+          .filter(([, adapter]) => adapter !== first)
+          .map(([id, adapter]) => ({ id, adapter, available: ready(adapter) }));
+        for (const { id, adapter, available } of candidates) {
+          if ((await available) && this.#externalAdapters.get(id) === adapter) return id;
         }
-        const adapters = [...this.#externalAdapters.values()];
-        const inspections = await Promise.all(
-          adapters.map((adapter) => adapter.inspect({ purpose: "availability" }).catch(() => null)),
-        );
-        return adapters.find(
-          (adapter, index) =>
-            inspections[index]?.status === "ready" &&
-            this.#externalAdapters.get(adapter.harnessId as ExternalHarnessId) === adapter,
-        )?.harnessId;
+        return undefined;
       },
     });
     this.#externalRuntime = new ExternalThreadRuntime({
@@ -2198,6 +2218,8 @@ export class AppServerHost {
     const aux = uiCardsBridge.createHostAuxiliaryEngines({
       sharedSchedules: options.sharedSchedules,
       sharedUiCards: options.sharedUiCards,
+      sharedArtifacts: options.sharedArtifacts,
+      environment: options.environment,
       repository: this.#repository,
       store: mappingStore,
       delegationCoordinator: this.#delegationCoordinator,
@@ -2213,6 +2235,17 @@ export class AppServerHost {
         this.#externalRuntime.get(id)?.activeTurnId ??
         this.#externalRuntime.get(id)?.admittingTurnId ??
         this.#liveActiveOfficialTurnId(id),
+      resolveThreadCwd: async (id) => {
+        const externalCwd = this.#externalRuntime.get(id)?.record.cwd;
+        if (externalCwd) return externalCwd;
+        const stored = await this.#repository.findSummary(id).catch(() => undefined);
+        if (stored?.cwd) return stored.cwd;
+        if (!options.externalOnly) {
+          const official = await this.#readThreadMetadata(id).catch(() => null);
+          if (official?.cwd) return official.cwd;
+        }
+        return undefined;
+      },
       clientEvents: this.clientEvents,
       writeNotification: (message) => this.#writer.json(message),
       diagnose: (error) => this.#diagnose(error),
@@ -2221,6 +2254,7 @@ export class AppServerHost {
     this.#ownsSchedules = aux.schedules.owns;
     this.#closeSchedules = aux.schedules.close;
     this.#uiCardsHost = aux.uiCards;
+    this.#artifactsHost = aux.artifacts;
     let suppressDelegationNotification: DelegationTurnNotificationFilter | undefined;
     this.clientEvents.setTurnNotificationClassifier((threadId, turnId, status) => {
       const group = this.#groups.classifyTurnNotification(threadId, turnId);
@@ -2341,6 +2375,7 @@ export class AppServerHost {
               waitForPlugins: () => this.#waitForPlugins(),
               schedules: this.#schedules,
               uiCards: this.#uiCardsHost.service,
+              artifacts: this.#artifactsHost.service,
               repository: this.#repository,
               delegationCoordinator: this.#delegationCoordinator,
               activeNativeThreadIds: () =>
@@ -2554,6 +2589,7 @@ export class AppServerHost {
         groups: this.#groups,
         schedules: this.#schedules,
         uiCards: this.#uiCardsHost.service,
+        artifacts: this.#artifactsHost.service,
         writeJson: (value) => this.#writer.json(value),
         diagnose: (error) => this.#diagnose(error),
       }),
@@ -2571,6 +2607,7 @@ export class AppServerHost {
       launchSettings: this.#launchSettings,
       modelPrices: this.#modelPrices,
       usageStatistics: this.#options.usageStatistics,
+      annualReport: this.#options.annualReport,
       externalAdapters: this.#externalAdapters,
       probeCache: this.#probeCache,
       invalidateAvailability: (harnessId) => {
@@ -2797,6 +2834,9 @@ export class AppServerHost {
   get uiCards(): uiCardsBridge.UiCardsService {
     return this.#uiCardsHost.service;
   }
+  get artifacts(): uiCardsBridge.ArtifactsService {
+    return this.#artifactsHost.service;
+  }
 
   /** True while a schedule-originated Turn is executing on `threadId`. */
   isScheduleOriginatedTurn(threadId: string): boolean {
@@ -2821,6 +2861,7 @@ export class AppServerHost {
     this.#remoteGroupMembers.close();
     this.#closeSchedules();
     this.#uiCardsHost.close();
+    this.#artifactsHost.close();
     this.#groups.close();
     this.#unsubscribeGroupTurns();
     this.#unsubscribeRoleLookup?.();
@@ -3517,6 +3558,7 @@ export class AppServerHost {
   async #forgetDeletedThread(threadId: string): Promise<void> {
     this.#announcedOfficialThreadIds.delete(threadId);
     this.#roleCompactions.delete(threadId);
+    await this.#officialRuntimeScope.owner.roleReplay?.forget(threadId);
     this.#groups.forgetThread(threadId);
     await uiCardsBridge.cleanupDeletedThreadPersistence({
       threadId,
@@ -3622,7 +3664,7 @@ export class AppServerHost {
           : handle(),
     );
     try {
-      return toConsoleHostReply(await reply);
+      return toConsoleHostReply(await reply, { includeErrorData: isArtifactsMethod(method) });
     } finally {
       abort.dispose();
       this.#consoleReplies.delete(id);
@@ -4772,6 +4814,7 @@ export class AppServerHost {
       const options = isRecord(request.params)
         ? this.#observedSessionUsage.requestOptions(request.method, request.params)
         : null;
+      let roleReceipt: RoleInsertion | undefined;
       let normalizedParams = normalizeDesktopMcp(request.method, request.params);
       if (normalizedParams) {
         const cwd =
@@ -4823,6 +4866,7 @@ export class AppServerHost {
               : (request.params as JsonObject);
           const preparedRole = await this.#prepareOfficialRoleTurn(request.method, currentParams);
           if (preparedRole?.params && isRecord(currentFrame)) {
+            roleReceipt = preparedRole.receipt;
             frame = encodeJsonFrame({ ...currentFrame, params: preparedRole.params });
           }
           if (preparedRole) {
@@ -4873,7 +4917,7 @@ export class AppServerHost {
         this.#unmaterializedOfficialRoleThreads.delete(request.params.threadId);
         this.#pendingOfficialDeletes.set(request.id, request.params.threadId);
       }
-      await this.#officialRuntime.sendFrame(frame);
+      await this.#officialRuntime.sendFrame(frame, roleReceipt);
       this.#markDesktopRequestAnswered(request.id);
     } catch (error) {
       this.#pendingOfficialDeletes.delete(request.id);
@@ -5173,6 +5217,7 @@ export class AppServerHost {
         options ? { ...sentParams, ...options } : sentParams,
         beforeSend,
         onRequestId,
+        preparedRole?.receipt,
       );
       if (preparedRole && !isRecord(response.error)) {
         this.#roleCompactions.clear(preparedRole.threadId, preparedRole.token);
@@ -10510,6 +10555,7 @@ export class AppServerHost {
     assertActive?: () => void,
     preserveGroupSticky = false,
     clientUserMessageId?: string,
+    queuedStart?: QueuedStart,
   ): Promise<{ turnId: HostTurnId; turn: JsonObject; gate: TurnProjectionGate }> {
     if (!this.#externalAdapters.has(thread.harnessId)) {
       throw new ExternalCommandError(-32070, "Harness is unavailable");
@@ -10554,6 +10600,7 @@ export class AppServerHost {
       if (thread.unsubmittedPrewarm && (await this.#externalRuntime.submitPrewarm(thread))) {
         await this.#notifyExternalThreadStarted(thread.thread);
       }
+      if (queuedStart) await queuedStart.prepare();
       await this.#drainPendingAutonomousOutputs(thread);
       if (
         (await this.#sharedHarnessDisabled(thread.harnessId)) ||
@@ -10579,6 +10626,7 @@ export class AppServerHost {
       if (!manualCompaction && !preserveGroupSticky) {
         this.#groups.clearStickyReply(thread.id);
       }
+      queuedStart?.dispatch();
       const result = await commands.execute({
         turnId,
         commandId: descriptor.id,
@@ -11884,6 +11932,7 @@ export class AppServerHost {
           repository: this.#repository,
           sourceThreadId: params.sourceThreadId,
           targetThreadId: execution.result.threadId,
+          targetHarnessId: execution.result.handoff.targetHarnessId,
           diagnose: (error) => this.#diagnose(error),
         });
       }
@@ -13072,7 +13121,9 @@ export class AppServerHost {
         return;
       }
       this.#diagnose(error, "Queued External Turn failed to start");
-      if (this.#externalQueue.pause(thread.id, "failed")) {
+      const reason =
+        error instanceof ExternalSteerOutcomeUnknownError ? "outcome-unknown" : "failed";
+      if (this.#externalQueue.pause(thread.id, reason)) {
         await this.#publishExternalQueue(thread.id);
       }
       if (!this.#externalThreadBusy(thread) && this.#externalQueue.isPaused(thread.id)) {
@@ -13254,6 +13305,7 @@ export class AppServerHost {
     const item = this.#externalQueue.find(thread.id, itemId);
     if (!item) throw new ExternalSteerError(-32072, "Queued message not found");
     const result = (async () => {
+      const guard = this.#externalQueue.guardStart(thread.id, itemId);
       const started = await this.#beginExternalInputTurn(
         thread,
         requestText({ input: item.input }),
@@ -13261,7 +13313,18 @@ export class AppServerHost {
         item.clientUserMessageId,
         true,
         item.sourceHostId,
-      );
+        false,
+        undefined,
+        guard,
+      ).catch(async (error: unknown) => {
+        const refused =
+          (error instanceof ExternalSteerError || error instanceof ExternalCommandError) &&
+          error.notStarted;
+        if (!(await guard.failed(refused))) throw error;
+        this.#externalQueue.pause(thread.id, "outcome-unknown");
+        await this.#publishExternalQueue(thread.id).catch((failure) => this.#diagnose(failure));
+        throw new ExternalSteerOutcomeUnknownError(error);
+      });
       this.#externalQueue.resume(thread.id);
       if (this.#externalQueue.delete(thread.id, item.id))
         await this.#publishExternalQueue(thread.id).catch((error) => this.#diagnose(error));
@@ -13288,12 +13351,23 @@ export class AppServerHost {
       await this.#writer.json(rpcError(request, -32072, "Queued message not found"));
       return;
     }
+    let queued: ReturnType<ExternalThreadQueue["takeSteered"]>;
+    const restore = () => {
+      if (!queued) return false;
+      this.#externalQueue.restore(thread.id, queued);
+      queued = undefined;
+      return true;
+    };
     try {
       this.#assertQueuedExternalItemUnclaimed(thread.id, itemId);
       if (thread.admittingTurnId !== null) {
         throw new ExternalQueueError(-32072, "External Thread is already starting a Turn");
       }
-      const started = this.#externalThreadBusy(thread)
+      if (this.#externalThreadBusy(thread)) {
+        queued = this.#externalQueue.takeSteered(thread.id, item.clientUserMessageId, item.input);
+        if (!queued) throw new ExternalQueueError(-32072, "Queued message not found");
+      }
+      const started = queued
         ? await this.#externalSteering.run(
             thread,
             {
@@ -13311,12 +13385,18 @@ export class AppServerHost {
                 item.sourceHostId ?? this.#executionHosts.get(thread),
               ),
             (input) => this.#insertExternalInput(thread, input),
+            () => {
+              if (restore())
+                void this.#publishExternalQueue(thread.id).catch((error) => this.#diagnose(error));
+            },
+            () => this.#externalQueue.flush(thread.id),
           )
         : await this.#startQueuedExternalTurn(thread, item.id);
-      if (this.#externalQueue.find(thread.id, item.id)) {
+      if (queued) {
+        this.#externalQueue.acceptSteered(thread.id, queued);
+        queued = undefined;
         this.#externalQueue.resume(thread.id);
-        this.#externalQueue.delete(thread.id, item.id);
-        await this.#publishExternalQueue(thread.id);
+        await this.#publishExternalQueue(thread.id).catch((error) => this.#diagnose(error));
       }
       try {
         await this.#writer.json(
@@ -13327,17 +13407,20 @@ export class AppServerHost {
       }
     } catch (error) {
       if (error instanceof ExternalSteerOutcomeUnknownError) {
-        this.#externalQueue.preventAutomaticStart(thread.id, item.id);
-        if (this.#externalQueue.pause(thread.id, "outcome-unknown"))
-          await this.#publishExternalQueue(thread.id);
-      } else if (
-        !(error instanceof ExternalQueueError) &&
-        !thread.running &&
-        !thread.activeTurnId &&
-        !thread.admittingTurnId &&
-        this.#externalQueue.pause(thread.id, "failed")
-      )
-        await this.#publishExternalQueue(thread.id);
+        if (queued) queued.automaticStartAllowed = false;
+        else this.#externalQueue.preventAutomaticStart(thread.id, item.id);
+      }
+      const restored = restore();
+      const paused =
+        error instanceof ExternalSteerOutcomeUnknownError
+          ? this.#externalQueue.pause(thread.id, "outcome-unknown")
+          : !(error instanceof ExternalQueueError) &&
+            !thread.running &&
+            !thread.activeTurnId &&
+            !thread.admittingTurnId &&
+            this.#externalQueue.pause(thread.id, "failed");
+      if (restored || paused)
+        await this.#publishExternalQueue(thread.id).catch((failure) => this.#diagnose(failure));
       await this.#writer.json(
         rpcError(
           request,
@@ -13589,6 +13672,7 @@ export class AppServerHost {
               };
             })()
           : undefined,
+        queued ? () => this.#externalQueue.flush(thread.id) : undefined,
       );
       accepted = true;
       if (queued) {
@@ -13680,6 +13764,7 @@ export class AppServerHost {
     sourceHostId?: unknown,
     preserveGroupSticky = false,
     origin?: HostRequestOrigin,
+    queuedStart?: QueuedStart,
   ): Promise<{ turnId: HostTurnId; turn: JsonObject; gate: TurnProjectionGate }> {
     if (!this.#externalAdapters.has(thread.harnessId))
       throw new ExternalSteerError(-32070, "Harness is unavailable");
@@ -13692,6 +13777,7 @@ export class AppServerHost {
       assertActive,
       preserveGroupSticky,
       origin,
+      queuedStart,
     };
     if (!commands || !isExternalCommandCandidate(text)) {
       assertActive?.();
@@ -13720,10 +13806,16 @@ export class AppServerHost {
         assertActive,
         preserveGroupSticky,
         clientUserMessageId,
+        queuedStart,
       );
     } catch (error) {
       busyRefusal = isUnacceptedSessionBusyError(error);
-      if (error instanceof ExternalCommandError || error instanceof ExternalSteerError) throw error;
+      if (
+        error instanceof ExternalCommandError ||
+        error instanceof ExternalSteerError ||
+        error instanceof ExternalQueueError
+      )
+        throw error;
       this.#diagnose(error);
       throw new ExternalCommandError(
         -32073,
@@ -13776,6 +13868,7 @@ export class AppServerHost {
       preserveGroupSticky,
       hideInput = false,
       origin,
+      queuedStart,
     }: {
       clientUserMessageId?: string | undefined;
       publishInput?: boolean;
@@ -13784,6 +13877,7 @@ export class AppServerHost {
       preserveGroupSticky?: boolean;
       hideInput?: boolean;
       origin?: HostRequestOrigin | undefined;
+      queuedStart?: QueuedStart | undefined;
     },
   ): Promise<{
     turnId: HostTurnId;
@@ -13843,6 +13937,7 @@ export class AppServerHost {
         roleCompactionPrefix: compactedRole.envelope,
         environment: this.#options.environment ?? process.env,
       });
+      if (queuedStart) await queuedStart.prepare();
       await this.#drainPendingAutonomousOutputs(thread);
       if (
         (await this.#sharedHarnessDisabled(thread.harnessId)) ||
@@ -13879,6 +13974,7 @@ export class AppServerHost {
       if (!preserveGroupSticky) {
         this.#groups.clearStickyReply(thread.id);
       }
+      queuedStart?.dispatch();
       const result = await thread.session.execute({
         type: "turn.start",
         turnId,

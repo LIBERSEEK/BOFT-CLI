@@ -235,6 +235,12 @@ describe("settings navigation search", () => {
     expect(matchedRowIds(zhGroups, query)).toContain(expectedId);
   });
 
+  it("omits a standalone sponsor entry in the system group", () => {
+    const allIds = zhGroups.flatMap((group) => group.rows.map((row) => row.id));
+    expect(allIds).not.toContain("codexhost-sponsor");
+    expect(allIds).toContain("codexhost-about");
+  });
+
   it.each([
     ["theme", "appearance"],
     ["THEME", "appearance"],
