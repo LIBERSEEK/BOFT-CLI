@@ -414,6 +414,7 @@ case "$1" in
     shell_pid=$!
     printf '%s\n' "$shell_pid" > "$HOME/shell.pid.tmp"
     mv "$HOME/shell.pid.tmp" "$HOME/shell.pid"
+    wait "$shell_pid"
     ;;
   *)
     exit 1
@@ -565,10 +566,6 @@ esac
     }
 }
 
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "macOS rejects copied system binaries used by this fixture"
-)]
 #[test]
 fn desktop_shell_update_relaunches_app_after_success_and_rollback_without_affecting_web() {
     run_service_update_relaunch_scenario(false, true);
