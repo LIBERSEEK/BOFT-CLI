@@ -486,8 +486,6 @@ const externalThreadInspectionSchema = z.object({
   history: harnessHistoryCapabilitiesSchema,
   nativeAutoTitle: z.literal(true).optional(),
   usage: threadUsageSnapshotSchema.optional(),
-  /** True when the thread is a read-only child thread materialized for a subagent. */
-  subagent: z.boolean().optional(),
   handoff: threadHandoffMetadataSchema.optional(),
   roleSnapshot: threadRoleSnapshotSchema.optional(),
   nativeSessionRef: z.never().optional(),

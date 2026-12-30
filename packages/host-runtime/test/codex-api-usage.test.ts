@@ -4,8 +4,7 @@ import { inspectCodexApiUsageSource } from "../src/account/codex-home-auth.js";
 import {
   codexApiUsageUrl,
   extractCodexApiUsage,
-  inspectCodexApiAccountCredits,
-  projectCodexApiUsageToCredits,
+  inspectCodexApiAccountUsage,
 } from "../src/account/codex-api-usage.js";
 
 describe("Codex API usage", () => {
@@ -16,19 +15,49 @@ describe("Codex API usage", () => {
     );
   });
 
-  it("extracts remaining, unit, and validity from the native usage payload", () => {
-    expect(
-      extractCodexApiUsage({
-        remaining: 12.5,
-        unit: "USD",
-        is_active: true,
-      }),
-    ).toEqual({ remaining: 12.5, unit: "USD" });
-    expect(extractCodexApiUsage({ quota: { remaining: "8", unit: "credits" } })).toEqual({
-      remaining: 8,
-      unit: "credits",
+  it.each([
+    [
+      { remaining: 12.5, unit: " usd ", is_active: true },
+      { amount: 12.5, currency: "USD" },
+    ],
+    [{ quota: { remaining: "8", unit: "CREDITS" } }, { amount: 8, currency: "credits" }],
+    [{ balance: 0 }, { amount: 0, currency: "USD" }],
+    [{ remaining: -1 }, { amount: 0, currency: "USD" }],
+    [
+      { remaining: -1, balance: -1 },
+      { amount: 0, currency: "USD" },
+    ],
+    [
+      { remaining: -1, subscription: {}, balance: null },
+      { amount: 0, currency: "USD" },
+    ],
+    [
+      { remaining: -2, unit: "cny", subscription: {} },
+      { amount: 0, currency: "CNY" },
+    ],
+    [
+      { remaining: 1, unit: "   " },
+      { amount: 1, currency: "USD" },
+    ],
+    [
+      { remaining: 1, unit: "too-long-unit" },
+      { amount: 1, currency: "credits" },
+    ],
+    [
+      { remaining: 1, unit: "requests" },
+      { amount: 1, currency: "requests" },
+    ],
+  ])("projects gateway usage %j as a balance", (payload, balance) => {
+    expect(extractCodexApiUsage(payload)).toEqual({ accountBalance: balance });
+  });
+
+  it("projects an uncapped subscription as unlimited credits", () => {
+    expect(extractCodexApiUsage({ remaining: -1, subscription: {} })).toEqual({
+      accountCredits: { periodType: "unknown", creditBalance: { unlimited: true } },
     });
-    expect(extractCodexApiUsage({ balance: 0 })).toEqual({ remaining: 0, unit: "USD" });
+  });
+
+  it("rejects inactive API usage", () => {
     expect(() => extractCodexApiUsage({ remaining: 1, isValid: false })).toThrow(/inactive/u);
   });
 
@@ -48,7 +77,7 @@ experimental_bearer_token = "sk-fixture-token"
     });
   });
 
-  it("queries GET /v1/usage with the bearer token and projects remaining credits", async () => {
+  it("queries GET /v1/usage with the bearer token and returns the account balance", async () => {
     const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       expect(url).toBe("https://example.invalid/v1/usage");
       expect(init.method).toBe("GET");
@@ -59,11 +88,11 @@ experimental_bearer_token = "sk-fixture-token"
       } as Response;
     });
     await expect(
-      inspectCodexApiAccountCredits("/tmp/unused", {
+      inspectCodexApiAccountUsage("/tmp/unused", {
         fetch: fetchImpl as typeof fetch,
         source: { baseUrl: "https://example.invalid", apiKey: "sk-fixture-token" },
       }),
-    ).resolves.toEqual(projectCodexApiUsageToCredits({ remaining: 42.125, unit: "USD" }));
+    ).resolves.toEqual({ accountBalance: { amount: 42.125, currency: "USD" } });
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 });

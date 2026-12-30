@@ -871,12 +871,6 @@ export interface HarnessAdapter {
   ): Promise<HarnessInstallationState>;
   /** Explicit first-time CLI installation using an Adapter-owned official source. */
   install?(): Promise<void>;
-  /**
-   * Host-local 1M context preference. Missing means the Adapter does not offer
-   * the switch. It must not start a Turn or change the stored Model Ref.
-   */
-  getLongContext?(): Promise<{ enabled: boolean }>;
-  setLongContext?(enabled: boolean): Promise<{ enabled: boolean }>;
   readonly credentialExport?: HarnessCredentialExport;
   readonly credentialImports?: HarnessCredentialImports;
   readonly auth?: HarnessAuthCapability;
