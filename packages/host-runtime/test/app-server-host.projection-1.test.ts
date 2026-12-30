@@ -41,12 +41,10 @@ import {
 } from "./app-server-host-fixture.js";
 
 describe("AppServerHost HarnessAdapter projection", () => {
-  it("lists the API Account and queries its Provider for the account balance", async () => {
+  it("lists the API Account and projects Provider balances and unlimited subscriptions", async () => {
     const fixture = createFixture({ environment: { FIXTURE_PROVIDER_KEY: "provider-key" } });
     const codexHome = path.join(fixture.mappingStoreDirectory, "codex-home");
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(Response.json({ remaining: 12.5, unit: "usd" }));
+    const fetch = vi.spyOn(globalThis, "fetch");
     try {
       mkdirSync(codexHome, { recursive: true });
       writeFileSync(path.join(codexHome, "auth.json"), JSON.stringify({ api_key: "openai-key" }));
@@ -74,19 +72,37 @@ env_key = "FIXTURE_PROVIDER_KEY"
           accounts: [{ authKind: "api", authIdentity: "Fixture Provider" }],
         },
       });
-      writeRequest(fixture.desktopInput, {
-        id: 904,
-        method: "codexhost/account/usage/inspect",
-        params: { accountId: "00000000-0000-4000-8000-000000000001" },
-      });
-      const usage = await fixture.collector.waitFor((message) => requestId(message, 904));
-      expect(usage.result).toMatchObject({
-        accountId: "00000000-0000-4000-8000-000000000001",
-        usage: null,
-        accountBalance: { amount: 12.5, currency: "USD" },
-        freshness: "live",
-      });
-      expect(usage.result).not.toHaveProperty("accountCredits");
+      const accountId = "00000000-0000-4000-8000-000000000001";
+      for (const [id, payload, expected] of [
+        [
+          904,
+          { remaining: 12.5, balance: 12.5 },
+          { accountBalance: { amount: 12.5, currency: "USD" } },
+        ],
+        [905, { remaining: -1, balance: -1 }, { accountBalance: { amount: 0, currency: "USD" } }],
+        [
+          906,
+          { remaining: -1, subscription: {} },
+          {
+            accountCredits: { periodType: "unknown", creditBalance: { unlimited: true } },
+          },
+        ],
+      ] as const) {
+        fetch.mockResolvedValueOnce(Response.json(payload));
+        writeRequest(fixture.desktopInput, {
+          id,
+          method: "codexhost/account/usage/inspect",
+          params: { accountId },
+        });
+        const usage = await fixture.collector.waitFor((message) => requestId(message, id));
+        expect(usage.result).toEqual({
+          accountId,
+          usage: null,
+          ...expected,
+          freshness: "live",
+          observedAt: expect.any(String),
+        });
+      }
       expect(fetch).toHaveBeenCalledWith(
         "https://provider.example/v1/usage",
         expect.objectContaining({

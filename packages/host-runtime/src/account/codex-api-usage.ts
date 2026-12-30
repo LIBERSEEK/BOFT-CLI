@@ -1,8 +1,11 @@
-import type { AccountBalanceSnapshot } from "@codexhost/shared-contracts";
+import type { AccountBalanceSnapshot, AccountCreditsSnapshot } from "@codexhost/shared-contracts";
 
 import { inspectCodexHomeApiUsageSource, type CodexApiUsageSource } from "./codex-home-auth.js";
 
 const REQUEST_TIMEOUT_MS = 15_000;
+
+type CodexApiUsage =
+  { accountBalance: AccountBalanceSnapshot } | { accountCredits: AccountCreditsSnapshot };
 
 export interface InspectCodexApiUsageInput {
   readonly fetch?: typeof fetch;
@@ -45,28 +48,29 @@ export function codexApiUsageUrl(baseUrl: string): string {
   return parsed.toString();
 }
 
-export function extractCodexApiUsage(response: unknown): AccountBalanceSnapshot | null {
+export function extractCodexApiUsage(response: unknown): CodexApiUsage | null {
   if (!isRecord(response)) return null;
   const quota = isRecord(response.quota) ? response.quota : undefined;
-  const amount =
-    finiteNumber(response.remaining) ??
-    finiteNumber(quota?.remaining) ??
-    finiteNumber(response.balance);
+  const remaining = finiteNumber(response.remaining);
+  const amount = remaining ?? finiteNumber(quota?.remaining) ?? finiteNumber(response.balance);
   if (amount === undefined) return null;
   const isValid = boolean(response.is_active) ?? boolean(response.isValid) ?? true;
   if (!isValid) throw new Error("Codex API usage is inactive");
-  const unit = text(response.unit) ?? text(quota?.unit);
+  if (remaining === -1 && isRecord(response.subscription) && !Object.hasOwn(response, "balance")) {
+    return { accountCredits: { periodType: "unknown", creditBalance: { unlimited: true } } };
+  }
+  const unit = text(response.unit) ?? text(quota?.unit) ?? "USD";
   let currency = "credits";
-  if (unit && unit.length <= 8 && unit.toLowerCase() !== "credits") {
+  if (unit.length <= 8 && unit.toLowerCase() !== "credits") {
     currency = /^[A-Za-z]{3}$/u.test(unit) ? unit.toUpperCase() : unit;
   }
-  return { amount: Math.max(0, amount), currency };
+  return { accountBalance: { amount: Math.max(0, amount), currency } };
 }
 
-export async function inspectCodexApiAccountBalance(
+export async function inspectCodexApiAccountUsage(
   codexHome: string,
   input: InspectCodexApiUsageInput = {},
-): Promise<AccountBalanceSnapshot | null> {
+): Promise<CodexApiUsage | null> {
   const source =
     input.source === undefined
       ? await inspectCodexHomeApiUsageSource(codexHome, input.env)

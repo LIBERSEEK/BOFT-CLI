@@ -4,7 +4,7 @@ import { inspectCodexApiUsageSource } from "../src/account/codex-home-auth.js";
 import {
   codexApiUsageUrl,
   extractCodexApiUsage,
-  inspectCodexApiAccountBalance,
+  inspectCodexApiAccountUsage,
 } from "../src/account/codex-api-usage.js";
 
 describe("Codex API usage", () => {
@@ -21,14 +21,23 @@ describe("Codex API usage", () => {
       { amount: 12.5, currency: "USD" },
     ],
     [{ quota: { remaining: "8", unit: "CREDITS" } }, { amount: 8, currency: "credits" }],
-    [{ balance: 0 }, { amount: 0, currency: "credits" }],
+    [{ balance: 0 }, { amount: 0, currency: "USD" }],
+    [{ remaining: -1 }, { amount: 0, currency: "USD" }],
     [
-      { remaining: -2, unit: "cny" },
+      { remaining: -1, balance: -1 },
+      { amount: 0, currency: "USD" },
+    ],
+    [
+      { remaining: -1, subscription: {}, balance: null },
+      { amount: 0, currency: "USD" },
+    ],
+    [
+      { remaining: -2, unit: "cny", subscription: {} },
       { amount: 0, currency: "CNY" },
     ],
     [
       { remaining: 1, unit: "   " },
-      { amount: 1, currency: "credits" },
+      { amount: 1, currency: "USD" },
     ],
     [
       { remaining: 1, unit: "too-long-unit" },
@@ -39,7 +48,13 @@ describe("Codex API usage", () => {
       { amount: 1, currency: "requests" },
     ],
   ])("projects gateway usage %j as a balance", (payload, balance) => {
-    expect(extractCodexApiUsage(payload)).toEqual(balance);
+    expect(extractCodexApiUsage(payload)).toEqual({ accountBalance: balance });
+  });
+
+  it("projects an uncapped subscription as unlimited credits", () => {
+    expect(extractCodexApiUsage({ remaining: -1, subscription: {} })).toEqual({
+      accountCredits: { periodType: "unknown", creditBalance: { unlimited: true } },
+    });
   });
 
   it("rejects inactive API usage", () => {
@@ -73,11 +88,11 @@ experimental_bearer_token = "sk-fixture-token"
       } as Response;
     });
     await expect(
-      inspectCodexApiAccountBalance("/tmp/unused", {
+      inspectCodexApiAccountUsage("/tmp/unused", {
         fetch: fetchImpl as typeof fetch,
         source: { baseUrl: "https://example.invalid", apiKey: "sk-fixture-token" },
       }),
-    ).resolves.toEqual({ amount: 42.125, currency: "USD" });
+    ).resolves.toEqual({ accountBalance: { amount: 42.125, currency: "USD" } });
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 });
