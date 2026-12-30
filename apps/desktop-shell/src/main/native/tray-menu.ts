@@ -475,21 +475,17 @@ export function createTrayAndMenuController(
   const loadTrayBase = () => {
     if (trayBase) return trayBase;
     const iconsDir = deps.iconsDir ?? resolveIconsDir(__dirname);
-    const resolveBoftTrayFilename = (
-      icon: AppIconPreset,
-      menuBarIcon: MenuBarIconPreset,
-    ): string => {
-      const filename = resolveTrayIconFilename(icon, isMac, menuBarIcon);
-      return filename === "tray-macos.png" ? "tray.png" : filename;
-    };
     const icon = currentAppIcon ?? DEFAULT_APP_ICON;
-    let file = path.join(iconsDir, resolveBoftTrayFilename(icon, currentMenuBarIcon));
+    let file = path.join(iconsDir, resolveTrayIconFilename(icon, isMac, currentMenuBarIcon));
     let image = electron.nativeImage.createFromPath(file);
     if (
       image.isEmpty() &&
       (icon !== DEFAULT_APP_ICON || currentMenuBarIcon !== DEFAULT_MENU_BAR_ICON)
     ) {
-      file = path.join(iconsDir, resolveBoftTrayFilename(DEFAULT_APP_ICON, DEFAULT_MENU_BAR_ICON));
+      file = path.join(
+        iconsDir,
+        resolveTrayIconFilename(DEFAULT_APP_ICON, isMac, DEFAULT_MENU_BAR_ICON),
+      );
       image = electron.nativeImage.createFromPath(file);
     }
     if (image.isEmpty()) {
