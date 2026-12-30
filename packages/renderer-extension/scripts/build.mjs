@@ -45,7 +45,7 @@ for (const { entry, format, outfile, minify, define } of entries) {
     target: "es2024",
     minify,
     ...(define ? { define } : {}),
-    loader: { ".png": "dataurl", ".svg": "dataurl", ".mp4": "dataurl", ".css": "text" },
+    loader: { ".png": "dataurl", ".svg": "dataurl", ".css": "text" },
     plugins: [tailwindEsbuildPlugin()],
     outfile,
   });
