@@ -1,0 +1,70 @@
+{
+  "product": "BOFT CLI",
+  "command": "boft",
+  "sourceBrand": "CodexHost",
+  "sourceCommand": "codexhost",
+  "germanProductSuffixes": "CLI|Dienst|Eintrag|Einträge|Plugins?|Projektliste|Rolle",
+  "commandWords": "app|artifact|autostart|broker|browser|client|console|delegate|desktop-screenshot|events|file-applications|group|harness|help|host|inspect|internal|launch|launch-prefs|open-file|open-file-with|open-http-url|open-loopback-url|project|proxy-environment|remote|reveal-file|role|schedule|shortcut|status|stop|stop-for-update|thread|ui|update|web|web-service",
+  "commandActions": "account|add|answer|cancel|check|close|comments|console|create|decide|delete|dialog|ensure|export|file|follow|get|handoff|info|inspect|install|list|member|memory|network|off|on|open|pair|pause|post|read|rebind|recycle|remove|rename|render|reset|reset-binding|restart|restore|resume|run|run-code|runs|screenshot|send|set|snapshot|ssh-handshake|start|status|stop|tabs|uninstall|unwatch|unwatch-all|update|versions|wait|watch|watch-all|watches",
+  "executableText": [
+    "The automatic update did not complete. Run this command in a terminal instead, then quit Codex and relaunch it with codexhost.",
+    "如需手动更新，请在终端运行以下命令。更新完成后，请退出 Codex 并通过 codexhost 重新启动。",
+    "自动更新未能完成，请改用下列命令在终端手动更新。完成后请退出 Codex 并通过 codexhost 重新启动。",
+    "Rust launcher/shim. Without Codex Desktop, codexhost opens Web."
+  ],
+  "localeExceptions": [
+    { "keyPrefix": "accountSync.", "reason": "官方 CodexHost 账号、云同步与云服务。" },
+    {
+      "keys": ["share.goToLogin", "share.officialLoginRequired"],
+      "reason": "托管分享要求登录官方 CodexHost 账号。"
+    },
+    { "keyPrefix": "shareSettings.official", "reason": "官方托管分享、域名和账号。" },
+    {
+      "keys": ["remotePeers.bind.description", "remotePeers.bind.signedOut"],
+      "reason": "配对使用官方 CodexHost 账号。"
+    },
+    { "keys": ["connectDevices.relay.off"], "reason": "指官方中转服务。" },
+    { "keys": ["extensions.create.promptTemplate"], "reason": "引用上游 CodexHost 插件开发规范。" }
+  ],
+  "sourceExceptions": [
+    {
+      "file": "apps/desktop-shell/src/main/core/launcher-bridge.ts",
+      "texts": [
+        "codexhost.exe",
+        "codexhost",
+        "codexhost launcher:",
+        "codexhost console:",
+        "codexhost:"
+      ],
+      "reason": "Launcher 文件名和 stderr 协议兼容值。"
+    },
+    {
+      "file": "apps/desktop-shell/src/main/core/startup-log.ts",
+      "function": "formatRecoveryNavigationErrorLine",
+      "reason": "只用于开发者诊断日志。"
+    },
+    {
+      "file": "packages/renderer-extension/src/console/receipt-image.ts",
+      "texts": ["codexhost"],
+      "reason": "收据图片的默认随机种子。"
+    },
+    {
+      "file": "packages/renderer-extension/src/renderer-delegation-mention.ts",
+      "texts": ["codexhost"],
+      "reason": "委派动作的来源标识。"
+    },
+    {
+      "file": "packages/renderer-extension/src/remote-connections-control.ts",
+      "texts": [
+        "SSH installation is unavailable; update local codexhost and restart",
+        "Version management is unavailable; update codexhost on this host and reconnect"
+      ],
+      "reason": "英文错误原句是 remote-failure-messages.ts 的翻译查找键。"
+    },
+    {
+      "file": "scripts/release/prepare-npm.mjs",
+      "function": "startupTrace",
+      "reason": "仅在启动跟踪开启时写入的开发者日志。"
+    }
+  ]
+}
