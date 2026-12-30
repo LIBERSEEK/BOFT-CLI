@@ -618,7 +618,7 @@ pub fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     let action = arguments.first().map(String::as_str).unwrap_or("");
     if arguments.is_empty() {
         return Err(
-            "usage: codexhost host <ensure|restart|stop> --node <file> --host-runtime <file> --data <directory>"
+            "usage: boft host <ensure|restart|stop> --node <file> --host-runtime <file> --data <directory>"
                 .into(),
         );
     }
@@ -644,7 +644,7 @@ pub fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
                     return Ok(());
                 };
                 if runtime != options.runtime {
-                    return Err("The Shared Host belongs to another codexhost installation; restart it from that installation".into());
+                    return Err("The Shared Host belongs to another BOFT CLI installation; restart it from that installation".into());
                 }
             }
             crate::service_update::ensure_start_allowed(&options.data)?;
@@ -659,7 +659,7 @@ pub fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             Ok(())
         }
         _ => Err(
-            "usage: codexhost host <ensure|restart|stop> --node <file> --host-runtime <file> --data <directory>"
+            "usage: boft host <ensure|restart|stop> --node <file> --host-runtime <file> --data <directory>"
                 .into(),
         ),
     }

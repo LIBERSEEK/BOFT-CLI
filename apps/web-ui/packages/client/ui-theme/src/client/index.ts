@@ -18,8 +18,6 @@ import type {} from "@deepseek-ai/dsh-client-locale/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type { AccentColorRowInjected } from "./AccentColorRow.tsx";
 import { AccentColorRow } from "./AccentColorRow.tsx";
-import type { AppIconRowInjected } from "./AppIconRow.tsx";
-import { AppIconRow } from "./AppIconRow.tsx";
 import type { AppearanceRowInjected } from "./AppearanceRow.tsx";
 import { AppearanceRow } from "./AppearanceRow.tsx";
 import type { FontFamilyRowInjected } from "./FontFamilyRow.tsx";
@@ -28,7 +26,6 @@ import type { FontSizeRowInjected } from "./FontSizeRow.tsx";
 import { FontSizeRow } from "./FontSizeRow.tsx";
 import {
   createAccentColorRowStore,
-  createAppIconRowStore,
   createAppearanceRowStore,
   createFontFamilyRowStore,
   createFontSizeRowStore,
@@ -495,9 +492,10 @@ export class ThemeRuntime {
     if (!isAppIconPreset(appIcon)) {
       throw new Error(`invalid app icon: ${JSON.stringify(appIcon)}`);
     }
-    if (this.appIcon === appIcon) return;
-    this.appIcon = appIcon;
-    void this.host.set(APP_ICON_FIELD, appIcon);
+    const normalized = normalizeAppIcon(appIcon);
+    if (this.appIcon === normalized) return;
+    this.appIcon = normalized;
+    void this.host.set(APP_ICON_FIELD, normalized);
     this.publish();
   }
 
@@ -509,9 +507,10 @@ export class ThemeRuntime {
     if (!isMenuBarIconPreset(choice)) {
       throw new Error(`invalid menu bar icon: ${JSON.stringify(choice)}`);
     }
-    if (this.menuBarIcon === choice) return;
-    this.menuBarIcon = choice;
-    void this.host.set(MENU_BAR_ICON_FIELD, choice);
+    const normalized = normalizeMenuBarIcon(choice);
+    if (this.menuBarIcon === normalized) return;
+    this.menuBarIcon = normalized;
+    void this.host.set(MENU_BAR_ICON_FIELD, normalized);
     this.publish();
   }
 
@@ -775,8 +774,6 @@ export function apply(ctx: ClientContext): void {
   let bound: BoundActions<typeof store> | undefined;
   const accentStore = createAccentColorRowStore();
   let accentBound: BoundActions<typeof accentStore> | undefined;
-  const appIconStore = createAppIconRowStore();
-  let appIconBound: BoundActions<typeof appIconStore> | undefined;
   const fontSizeStore = createFontSizeRowStore();
   let fontSizeBound: BoundActions<typeof fontSizeStore> | undefined;
   const fontsStore = createFontFamilyRowStore();
@@ -784,7 +781,6 @@ export function apply(ctx: ClientContext): void {
   const sync = (snapshot: ThemeSnapshot): void => {
     bound?.sync(snapshot.preference, snapshot.revision);
     accentBound?.sync(snapshot.accentColor, snapshot.revision);
-    appIconBound?.sync(snapshot.appIcon, snapshot.menuBarIcon, snapshot.revision);
     fontSizeBound?.sync(snapshot.fontSize, snapshot.revision);
     fontsBound?.sync(snapshot.uiFont, snapshot.codeFont, snapshot.revision);
   };
@@ -834,32 +830,6 @@ export function apply(ctx: ClientContext): void {
         inject: accentInjected,
       },
       AccentColorRow,
-    ),
-  );
-
-  const appIconInjected = (actions: BoundActions<typeof appIconStore>): AppIconRowInjected => {
-    appIconBound = actions;
-    sync(theme.getTheme());
-    return {
-      setAppIcon: (value) => {
-        theme.setAppIcon(value);
-      },
-      setMenuBarIcon: (value) => {
-        theme.setMenuBarIcon(value);
-      },
-    };
-  };
-  ctx.slots.inject("settings.general.item", () =>
-    ctx.slots.register(
-      {
-        name: "settings.general.item",
-        id: "app-icon",
-        order: 10.7,
-        store: appIconStore,
-        locale: SETTINGS_NS,
-        inject: appIconInjected,
-      },
-      AppIconRow,
     ),
   );
 

@@ -388,7 +388,7 @@ export class RemotePeerWorkspaceFiles {
       return {
         kind: "error",
         code: "remote/workspace-files-unsupported",
-        message: "Workspace file access is only supported for connected codexhost remote peers.",
+        message: "Workspace file access is only supported for connected BOFT CLI remote peers.",
         details: { reason: "host-unsupported" },
         httpStatus: 403,
       };
@@ -439,7 +439,7 @@ export class RemotePeerWorkspaceFiles {
       return {
         kind: "error",
         code: "remote/workspace-files-unsupported",
-        message: "Workspace file access is only supported for connected codexhost remote peers.",
+        message: "Workspace file access is only supported for connected BOFT CLI remote peers.",
         details: { reason: "host-unsupported" },
         httpStatus: 403,
       };
@@ -482,7 +482,7 @@ export class RemotePeerWorkspaceFiles {
         kind: "error",
         code: "remote/workspace-files-unsupported",
         message:
-          "Remote host is running an older version without workspace file preview. Please upgrade codexhost on the remote host.",
+          "Remote host is running an older version without workspace file preview. Please upgrade BOFT CLI on the remote host.",
         details: { reason: "upgrade-required" },
         httpStatus: 501,
       };
@@ -492,7 +492,7 @@ export class RemotePeerWorkspaceFiles {
         kind: "error",
         code: "remote/office-preview-unsupported",
         message:
-          "Remote host does not support Office document preview. Please upgrade codexhost on the remote host.",
+          "Remote host does not support Office document preview. Please upgrade BOFT CLI on the remote host.",
         details: { reason: "upgrade-required" },
         httpStatus: 501,
       };
@@ -769,7 +769,7 @@ export class RemotePeerWorkspaceFiles {
           response,
           rpcId,
           "remote/workspace-files-unsupported",
-          "Remote host is running an older version without workspace file preview. Please upgrade codexhost on the remote host.",
+          "Remote host is running an older version without workspace file preview. Please upgrade BOFT CLI on the remote host.",
           { reason: "upgrade-required" },
         );
         return true;

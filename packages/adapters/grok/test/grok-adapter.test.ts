@@ -26,7 +26,6 @@ import {
   GROK_SESSION_FORK_METHOD,
   readGrokNativeHistory,
   type GrokAcpTransportLike,
-  type GrokExtensionRequest,
   type GrokOpenInput,
   type GrokOpenResult,
   type GrokPermissionRequest,
@@ -37,12 +36,6 @@ import { parseGrokQuestionRequest } from "../src/grok-questions.js";
 import * as quota from "../src/grok-credits.js";
 import { unifiedFixture } from "./unified-quota-fixture.js";
 import { writeUnifiedGrokSession } from "./unified-storage-fixture.js";
-
-function gatewayModelRef(modelId: string) {
-  const ref = encodeGrokModelRef(modelId);
-  if (!ref) throw new Error(`Invalid fixture Model ID: ${modelId}`);
-  return ref;
-}
 
 const initialize: InitializeResponse = {
   protocolVersion: 1,
@@ -128,7 +121,6 @@ class FakeGrokTransport implements GrokAcpTransportLike {
   replay: GrokTransportEvent[] = [];
   signals: unknown;
   methodNotFound = false;
-  failHistory = false;
   forkImpl?: (input: Extract<GrokOpenInput, { kind: "fork" }>) => Promise<{ sessionId: string }>;
   rewindImpl?: (input: Extract<GrokOpenInput, { kind: "rewind" }>) => Promise<void>;
   #activePromptEvents: GrokTransportEvent[] = [];
@@ -136,7 +128,6 @@ class FakeGrokTransport implements GrokAcpTransportLike {
   #onEvent: ((event: GrokTransportEvent) => void) | null = null;
   #onPermission: ((request: GrokPermissionRequest) => Promise<RequestPermissionResponse>) | null =
     null;
-  #onExtension: ((request: GrokExtensionRequest) => Promise<Record<string, unknown>>) | null = null;
   #resolve: ((response: PromptResponse) => void) | null = null;
   #compactResolve: ((result: GrokCompactResult) => void) | null = null;
   #compactOnEvent: ((event: GrokTransportEvent) => void) | null = null;
@@ -192,9 +183,6 @@ class FakeGrokTransport implements GrokAcpTransportLike {
   }
 
   async getHistory(): Promise<GrokTransportEvent[]> {
-    if (this.failHistory) {
-      throw new GrokTransportError("unavailable", "Grok history re-read failed");
-    }
     return this.readHistory(this.sessionId);
   }
 
@@ -223,7 +211,6 @@ class FakeGrokTransport implements GrokAcpTransportLike {
     onEvent: (event: GrokTransportEvent) => void,
     onPermission: (request: GrokPermissionRequest) => Promise<RequestPermissionResponse>,
     onQuestion: Parameters<GrokAcpTransportLike["runTurn"]>[3],
-    onExtension?: (request: GrokExtensionRequest) => Promise<Record<string, unknown>>,
   ): Promise<PromptResponse> {
     this.onQuestion = onQuestion;
     this.lastPromptText = text;
@@ -231,7 +218,6 @@ class FakeGrokTransport implements GrokAcpTransportLike {
     this.#activePromptEvents = [];
     this.#onEvent = onEvent;
     this.#onPermission = onPermission;
-    this.#onExtension = onExtension ?? (async () => ({ outcome: "cancelled" }));
     return new Promise((resolve) => {
       this.#resolve = resolve;
     });
@@ -278,14 +264,6 @@ class FakeGrokTransport implements GrokAcpTransportLike {
       },
       options,
     });
-  }
-
-  async extension(
-    method: string,
-    params: Record<string, unknown>,
-  ): Promise<Record<string, unknown>> {
-    if (!this.#onExtension) throw new Error("No active Grok Prompt");
-    return await this.#onExtension({ method, params });
   }
 
   finish(response: PromptResponse = { stopReason: "end_turn" }, historyUsage?: unknown): void {
@@ -436,6 +414,67 @@ describe("Grok Adapter questions", () => {
     }
   });
 
+  it.each([
+    { decision: "approve", outcome: "approved", reason: "responded" },
+    { decision: "stay", outcome: "cancelled", reason: "responded" },
+    { decision: null, outcome: "cancelled", reason: "cancelled" },
+  ])("settles a plan approval on $decision", async ({ decision, outcome, reason }) => {
+    const transport = new FakeGrokTransport();
+    const { adapter, session } = await openedSession(transport);
+    const iterator = session.outputs[Symbol.asyncIterator]();
+    const turnId = hostTurnIdSchema.parse("plan-approval");
+    try {
+      await session.execute({
+        type: "turn.start",
+        turnId,
+        input: [{ type: "text", text: "plan" }],
+      });
+      await nextEvent(iterator);
+      const pending = transport.onQuestion({
+        sessionId: transport.sessionId,
+        plan: "# Review this plan",
+      });
+      const output = await nextOutput(iterator);
+      if (output.kind !== "interaction") throw new Error("Missing plan review");
+      expect(output.interaction).toMatchObject({
+        type: "question",
+        title: "Review plan",
+        questions: [
+          {
+            id: "plan-decision",
+            prompt: expect.stringContaining("# Review this plan"),
+            allowOther: false,
+            optional: false,
+          },
+        ],
+      });
+      const { interactionId } = output.interaction;
+      if (decision) {
+        await expect(
+          session.execute({
+            type: "interaction.respond",
+            interactionId,
+            response: { type: "question", answers: { "plan-decision": [decision] } },
+          }),
+        ).resolves.toMatchObject({ ok: true });
+      } else {
+        await expect(session.execute({ type: "turn.cancel", turnId })).resolves.toMatchObject({
+          ok: true,
+        });
+      }
+      // The native Prompt is deliberately still open when the review closes.
+      await expect(pending).resolves.toEqual({ outcome });
+      expect(await nextEvent(iterator)).toMatchObject({
+        type: "interaction.closed",
+        interactionId,
+        reason,
+      });
+    } finally {
+      transport.finish();
+      await adapter.close();
+    }
+  });
+
   it.each(["withdraw", "cancel", "finish", "close", "fault"] as const)(
     "retires pending questions on %s and rejects stale callbacks",
     async (cause) => {
@@ -515,90 +554,6 @@ describe("Grok Adapter questions", () => {
 });
 
 describe("Grok Adapter ACP projection", () => {
-  it.each(
-    (["create", "resume"] as const).flatMap((kind) =>
-      [
-        ["magpie/group/codex-grok", "magpie/group/gpt-6.1-sol"],
-        ["magpie/deepseek/pro", "magpie/openrouter/anthropic/claude-sonnet-4:thinking"],
-        ["magpie/relay/Opus 5.5", "magpie/relay/模型 α"],
-      ].map((ids) => ({ kind, ids })),
-    ),
-  )(
-    "round-trips Magpie Model IDs $ids through inspection, $kind and configuration",
-    async ({ kind, ids }) => {
-      const transport = new FakeGrokTransport();
-      transport.initializeResponse = {
-        ...initialize,
-        _meta: {
-          modelState: {
-            currentModelId: ids[0],
-            availableModels: ids.map((modelId) => ({
-              modelId,
-              name: modelId,
-              _meta: {
-                reasoningEffort: "high",
-                reasoningEfforts: [
-                  { id: "high", label: "High" },
-                  { id: "low", label: "Low" },
-                ],
-                totalContextTokens: 256000,
-                contextWindows: [256000, 500000],
-              },
-            })),
-          },
-        },
-      };
-      const adapter = new GrokAdapter(
-        {},
-        {
-          randomUUID: () => "magpie-session",
-          createTransport: () => transport,
-          fetchCredits: async () => null,
-        },
-      );
-      try {
-        const inspection = await adapter.inspect({ cwd: "/synthetic" });
-        if (inspection.status !== "ready") throw new Error(inspection.error.message);
-        const refs = inspection.catalog.models.map(({ ref }) => ref);
-        const selected = kind === "create" ? 1 : 0;
-        const selectedRef = refs[selected];
-        const otherRef = refs[1];
-        if (!selectedRef || !otherRef) throw new Error("Missing Magpie Models");
-        const opened = await adapter.open(
-          kind === "create"
-            ? { kind, cwd: "/synthetic", model: selectedRef }
-            : {
-                kind,
-                cwd: "/synthetic",
-                nativeRef: nativeSessionRefSchema.parse({
-                  harnessId: adapter.harnessId,
-                  nativeSessionId: transport.sessionId,
-                  formatVersion: 1,
-                }),
-              },
-        );
-        if (!opened.ok) throw new Error(opened.error.message);
-        const session = opened.value;
-        if (kind === "create") expect(transport.openCalls[0]).toMatchObject({ modelId: ids[1] });
-        expect(session.initialState.effectiveModel).toEqual(refs[selected]);
-        expect(transport.setModel).toHaveBeenLastCalledWith(ids[selected], "high", 500000);
-        await expect(
-          session.execute({ type: "model.select", model: otherRef }),
-        ).resolves.toMatchObject({ ok: true });
-        expect(transport.setModel).toHaveBeenLastCalledWith(ids[1], "high", 500000);
-        await expect(
-          session.execute({
-            type: "thinking.select",
-            thinkingOptionId: harnessThinkingOptionIdSchema.parse("low"),
-          }),
-        ).resolves.toMatchObject({ ok: true });
-        expect(transport.setModel).toHaveBeenLastCalledWith(ids[1], "low", 500000);
-      } finally {
-        await adapter.close();
-      }
-    },
-  );
-
   it("keeps pending characters when media appears during an append-only message", async () => {
     const cwd = await mkdtemp(path.join(os.tmpdir(), "grok-media-stream-"));
     const transport = new FakeGrokTransport();
@@ -1398,85 +1353,6 @@ describe("Grok Adapter ACP projection", () => {
       outcome: { outcome: "selected", optionId: "allow-command" },
     });
 
-    transport.finish();
-    for (;;) {
-      if ((await nextEvent(iterator)).type === "turn.completed") break;
-    }
-    await adapter.close();
-  });
-
-  it("presents exit_plan_mode as an explicit plan review", async () => {
-    const transport = new FakeGrokTransport();
-    const { adapter, session } = await openedSession(transport);
-    const iterator = session.outputs[Symbol.asyncIterator]();
-    const turnId = hostTurnIdSchema.parse("turn-grok-plan");
-    await session.execute({
-      type: "turn.start",
-      turnId,
-      input: [{ type: "text", text: "plan" }],
-    });
-    expect((await nextEvent(iterator)).type).toBe("turn.started");
-    const plan = "# Implementation plan\nEdit grok-adapter.ts.";
-    const native = transport.extension("_x.ai/exit_plan_mode", {
-      sessionId: transport.sessionId,
-      planContent: plan,
-      planFilePath: "/tmp/plan.md",
-    });
-    const output = await nextOutput(iterator);
-    if (output.kind !== "interaction" || output.interaction.type !== "question") {
-      throw new Error("Expected Grok Plan review");
-    }
-    expect(output.interaction).toMatchObject({
-      type: "question",
-      title: "Review plan",
-      questions: [
-        {
-          id: "plan-decision",
-          type: "choice",
-          multiple: false,
-          allowOther: false,
-          options: [
-            { value: "approve", label: "Approve plan and exit plan mode" },
-            { value: "stay", label: "Stay in plan mode" },
-          ],
-        },
-      ],
-    });
-    const planQuestion = output.interaction.questions[0];
-    if (planQuestion?.type !== "choice") throw new Error("Expected a choice Question");
-    expect(planQuestion.prompt).toContain(plan);
-    await expect(
-      session.execute({
-        type: "interaction.respond",
-        interactionId: output.interaction.interactionId,
-        response: { type: "question", answers: { "plan-decision": ["approve"] } },
-      }),
-    ).resolves.toEqual({ ok: true, value: { accepted: true } });
-    await expect(native).resolves.toEqual({ outcome: "approved" });
-    expect(await nextEvent(iterator)).toMatchObject({
-      type: "interaction.closed",
-      reason: "responded",
-    });
-    transport.finish();
-    for (;;) {
-      if ((await nextEvent(iterator)).type === "turn.completed") break;
-    }
-    await adapter.close();
-  });
-
-  it("rejects an unknown Grok extension method without hanging the Turn", async () => {
-    const transport = new FakeGrokTransport();
-    const { adapter, session } = await openedSession(transport);
-    const iterator = session.outputs[Symbol.asyncIterator]();
-    await session.execute({
-      type: "turn.start",
-      turnId: hostTurnIdSchema.parse("turn-unknown-ext"),
-      input: [{ type: "text", text: "run" }],
-    });
-    expect((await nextEvent(iterator)).type).toBe("turn.started");
-    await expect(transport.extension("_x.ai/mcp/elicit", { sessionId: "session" })).rejects.toThrow(
-      /Method not found/,
-    );
     transport.finish();
     for (;;) {
       if ((await nextEvent(iterator)).type === "turn.completed") break;
@@ -2738,45 +2614,6 @@ describe("Grok Adapter ACP projection", () => {
       pending.resolve();
       await adapter.close();
     }
-  });
-
-  it("closes pending approvals immediately when the Turn is cancelled", async () => {
-    const transport = new FakeGrokTransport();
-    const { adapter, session } = await openedSession(transport);
-    const iterator = session.outputs[Symbol.asyncIterator]();
-    const turnId = hostTurnIdSchema.parse("turn-cancel-approval");
-    await expect(
-      session.execute({ type: "turn.start", turnId, input: [{ type: "text", text: "run" }] }),
-    ).resolves.toEqual({ ok: true, value: { turnId } });
-    expect((await nextEvent(iterator)).type).toBe("turn.started");
-
-    const permission = transport.permission();
-    const interactionOutput = await nextOutput(iterator);
-    if (interactionOutput.kind !== "interaction") throw new Error("Expected Grok Approval");
-    const interactionId = interactionOutput.interaction.interactionId;
-
-    await expect(session.execute({ type: "turn.cancel", turnId })).resolves.toEqual({
-      ok: true,
-      value: { cancellationRequested: true },
-    });
-    // interaction.closed is emitted at cancel time, before the Turn settles.
-    expect(await nextEvent(iterator)).toMatchObject({
-      type: "interaction.closed",
-      interactionId,
-      turnId,
-      reason: "cancelled",
-    });
-    await expect(permission).resolves.toEqual({ outcome: { outcome: "cancelled" } });
-
-    transport.finish({ stopReason: "cancelled" });
-    for (;;) {
-      const event = await nextEvent(iterator);
-      if (event.type === "turn.completed") {
-        expect(event).toMatchObject({ turnId, outcome: { status: "cancelled" } });
-        break;
-      }
-    }
-    await adapter.close();
   });
 
   it("clears Composer quota when the native Grok login changes between turns", async () => {

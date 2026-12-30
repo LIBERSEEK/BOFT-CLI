@@ -23,7 +23,6 @@ import {
 } from "./thinking-options.js";
 
 const LEGACY_MODEL_REF_PREFIX = "claude-model-v1.";
-const CLAUDE_MODEL_REF_PREFIX = LEGACY_MODEL_REF_PREFIX;
 export const CLAUDE_MODEL_VALUE_MAX_LENGTH = 512;
 
 const modelInfoSchema = z.object({
@@ -79,16 +78,6 @@ export function claudeModelRef(id: string): HarnessModelRef {
 }
 
 export const CLAUDE_DEFAULT_MODEL_REF = claudeModelRef("default");
-
-export function decodeClaudeModelRef(ref: HarnessModelRef): string | undefined {
-  const { id } = harnessModelRefSchema.parse(ref);
-  if (!id.startsWith(CLAUDE_MODEL_REF_PREFIX)) return id === "default" ? undefined : id;
-  const encoded = id.slice(CLAUDE_MODEL_REF_PREFIX.length);
-  const value = Buffer.from(encoded, "base64url").toString("utf8");
-  if (Buffer.from(value, "utf8").toString("base64url") !== encoded)
-    throw new Error("Claude Code Model Ref is not canonical");
-  return value === "default" ? undefined : value;
-}
 
 export function claudeModelValue(ref: HarnessModelRef): string | undefined {
   const { id } = harnessModelRefSchema.parse(ref);

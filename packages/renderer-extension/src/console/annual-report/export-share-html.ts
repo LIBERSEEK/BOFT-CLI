@@ -1282,7 +1282,7 @@ export function buildAnnualReportShareHtml(options: BuildAnnualShareHtmlOptions)
     )
     .join("");
 
-  const fullTitle = `${title} · CodexHost`;
+  const fullTitle = `${title} · BOFT CLI`;
   const ogDesc = `${hero.primary} · ${metaSummary} · ${archetype.title}`;
   const modeStoryLabel = zh ? "翻页故事" : "Story";
   const modeScrollLabel = zh ? "长卷一览" : "Scroll All";
@@ -1301,8 +1301,8 @@ export function buildAnnualReportShareHtml(options: BuildAnnualShareHtmlOptions)
     ? `${report.year} 算力号专列 · 登车检票`
     : `${report.year} Compute Express`;
   const ctaBtnText = zh
-    ? "用 CodexHost 生成我的年度手账"
-    : "Generate my Annual Journal with CodexHost";
+    ? "用 BOFT CLI 生成我的年度手账"
+    : "Generate my Annual Journal with BOFT CLI";
   const ctaSubText = zh
     ? "开源免费 · 支持多 Agent 聚合统计"
     : "Open-source · Multi-Agent usage & orchestration journal";

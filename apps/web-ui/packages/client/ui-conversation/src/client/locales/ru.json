@@ -34,7 +34,7 @@
   "attachment.folderAmbiguous": "Не удалось однозначно определить папку «{name}»; укажите её через @",
   "attachment.folderLookupFailed": "Не удалось найти папку «{name}»: {message}",
   "attachment.folderNotFound": "Папка «{name}» не найдена на этом компьютере; укажите её через @",
-  "attachment.folderRemote": "Можно перетаскивать только папки с компьютера, где запущен CodexHost",
+  "attachment.folderRemote": "Можно перетаскивать только папки с компьютера, где запущен BOFT CLI",
   "attachment.folderTooMany": "Максимум папок за раз: {count}",
   "attachment.pathUnavailable": "Не удалось получить путь к папке; перетащите её снова",
   "attachment.pathUnsupported": "Путь содержит символы, недопустимые для ссылки; переименуйте его и повторите",

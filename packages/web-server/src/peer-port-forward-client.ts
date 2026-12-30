@@ -260,7 +260,7 @@ export class PeerPortForwardClient {
         this.listeners.delete(key);
         this.stopListener(existing);
       }
-      return Promise.reject(new Error("Refusing to proxy reserved CodexHost internal port"));
+      return Promise.reject(new Error("Refusing to proxy reserved BOFT CLI internal port"));
     }
     if (existing && !existing.closed && existing.target.kind === "local") {
       existing.lastActivityAt = Date.now();

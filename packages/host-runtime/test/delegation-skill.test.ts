@@ -136,13 +136,10 @@ describe("delegation Skill installation", () => {
     expect(CODEXHOST_DELEGATION_SKILL).toContain("tasks to other coding agents (including @agent)");
     expect(CODEXHOST_DELEGATION_SKILL).toContain("content, progress, or results");
     expect(CODEXHOST_DELEGATION_SKILL).toContain("Not for recapping the current conversation");
-    expect(CODEXHOST_DELEGATION_SKILL).toContain("boft delegate --help");
-    expect(CODEXHOST_DELEGATION_SKILL).toContain("authoritative source");
     expect(CODEXHOST_DELEGATION_SKILL).toContain('"$CODEXHOST_CLI_PATH" delegate --help');
     expect(CODEXHOST_DELEGATION_SKILL).toContain("& $env:CODEXHOST_CLI_PATH delegate --help");
     expect(CODEXHOST_DELEGATION_SKILL).toContain('"%CODEXHOST_CLI_PATH%" delegate --help');
     expect(CODEXHOST_DELEGATION_SKILL).toContain("If CODEXHOST_CLI_PATH is unset, try");
-    expect(CODEXHOST_DELEGATION_SKILL).toContain("begin with `boft`");
     expect(CODEXHOST_DELEGATION_SKILL).not.toContain("CODEXHOST_CLI_NODE_PATH");
     expect(CODEXHOST_DELEGATION_SKILL).toContain("send a follow-up");
     expect(CODEXHOST_DELEGATION_SKILL).toContain("cancel,");

@@ -15,7 +15,7 @@
   "error.outsideWorkspace": "Ce dossier est hors de l'espace de travail ; la barre latérale ne le lira pas.",
   "error.remoteOffline": "Le Host distant est hors ligne ou désactivé. Reconnectez-vous et réessayez.",
   "error.remoteUnsupported": "La navigation des fichiers de l'espace de travail n'est pas prise en charge sur ce Host distant.",
-  "error.remoteUpgradeRequired": "Le Host distant exécute une ancienne version qui ne prend pas en charge la navigation des fichiers de l'espace de travail. Mettez codexhost à niveau sur le Host distant.",
+  "error.remoteUpgradeRequired": "Le Host distant exécute une ancienne version qui ne prend pas en charge la navigation des fichiers de l'espace de travail. Mettez BOFT CLI à niveau sur le Host distant.",
   "error.unavailable": "Échec de lecture : {message}",
   "filter.all": "Tout",
   "filter.changed": "Modifiés",

@@ -253,7 +253,7 @@ export function buildNativeMessagingManifest(options: {
   const ids = options.extensionIds?.length ? options.extensionIds : [CHROME_EXTENSION_ID];
   const manifest = {
     name: CHROME_EXTENSION_NATIVE_HOST_NAME,
-    description: "CodexHost Chrome browser bridge",
+    description: "BOFT CLI Chrome browser bridge",
     path: options.binaryPath,
     type: "stdio",
     allowed_origins: ids.map((id) => `chrome-extension://${id}/`),

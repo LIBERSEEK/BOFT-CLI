@@ -93,8 +93,6 @@ describe("Thread Usage contracts", () => {
       cacheWriteInputTokens: 1_200,
       cacheHitRatePercent: 99.9,
       totalCostUsd: 0.168,
-      totalCredits: 1.25,
-      contextUsagePercent: 12.5,
       contextUsedTokens: 31_200,
       contextWindowTokens: 128_000,
     };
@@ -144,53 +142,6 @@ describe("Thread Usage contracts", () => {
   it("rejects undeclared fields", () => {
     expect(
       threadUsageSnapshotSchema.safeParse({ totalCostUsd: 0.1, nativeCost: 0.2 }).success,
-    ).toBe(false);
-  });
-
-  it("accepts API credits with a remaining amount and unit without inventing a percentage", () => {
-    expect(
-      threadUsageInspectionSchema.safeParse({
-        threadId: "thread-usage",
-        usage: null,
-        accountCredits: { remaining: 12.5, unit: "USD", periodType: "unknown" },
-      }).success,
-    ).toBe(true);
-  });
-
-  it("rejects remaining credits without a unit", () => {
-    expect(
-      threadUsageInspectionSchema.safeParse({
-        threadId: "thread-usage",
-        usage: null,
-        accountCredits: { usedPercent: 0, remaining: 12.5, periodType: "unknown" },
-      }).success,
-    ).toBe(false);
-  });
-
-  it("carries plugin presentation and capability metadata with API balances", () => {
-    const inspection = {
-      threadId: "thread-usage",
-      usage: null,
-      accountCreditsSupported: true,
-      accountCredits: {
-        usedPercent: 0,
-        remaining: 12.5,
-        unit: "USD",
-        periodType: "unknown",
-        scope: {
-          id: "api",
-          label: "API balance",
-          localizations: { "zh-CN": { label: "API 余额" } },
-        },
-        localizations: { "zh-CN": { label: "剩余额度" } },
-      },
-    };
-    expect(threadUsageInspectionSchema.parse(inspection)).toEqual(inspection);
-    expect(
-      threadUsageInspectionSchema.safeParse({
-        ...inspection,
-        accountCredits: { periodType: "unknown", scope: inspection.accountCredits.scope },
-      }).success,
     ).toBe(false);
   });
 

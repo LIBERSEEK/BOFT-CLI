@@ -679,7 +679,7 @@ export class HostExtensionManager {
         const updatedAt = new Date().toISOString();
         const userError = boundOperationError(
           interruptedByShutdown
-            ? "Extension update was interrupted when CodexHost closed"
+            ? "Extension update was interrupted when BOFT CLI closed"
             : (safeHostExtensionErrorMessage(error) ?? "Extension update failed"),
         );
         const failedRecord: Extract<OperationRecord, { state: "failed" }> = {

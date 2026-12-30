@@ -1,14 +1,11 @@
 import {
   accountCreditsWindowLabel,
   formatAccountCreditBalance,
+  type AccountBalanceSnapshot,
   type AccountCreditsSnapshot,
 } from "@codexhost/shared-contracts";
 
-import {
-  formatAccountCreditsBalance,
-  formatRendererCreditsReset,
-  rendererCreditsTone,
-} from "../renderer-credits-control.js";
+import { formatRendererCreditsReset, rendererCreditsTone } from "../renderer-credits-control.js";
 import { formatRendererCreditsPercent } from "../renderer-usage-control.js";
 import { renderAccountResetTime } from "./accounts-reset-time.js";
 import { createRendererSettingsIcon } from "./icons.js";
@@ -21,6 +18,12 @@ export type AccountUsageViewState =
   | {
       readonly status: "ready";
       readonly credits: AccountCreditsSnapshot;
+      readonly freshness: "live" | "cached";
+      readonly observedAt: string | null;
+    }
+  | {
+      readonly status: "balance";
+      readonly balance: AccountBalanceSnapshot;
       readonly freshness: "live" | "cached";
       readonly observedAt: string | null;
     };
@@ -97,6 +100,50 @@ interface AccountUsageWindow {
   readonly amount?: AccountUsageAmount;
 }
 
+function renderAccountCreditBalanceReadout(
+  document: Document,
+  credits: AccountCreditsSnapshot,
+  messages: RendererSettingsMessages,
+): HTMLElement | null {
+  const formatted = formatAccountCreditBalance(credits.creditBalance, messages.locale);
+  if (!formatted) return null;
+  const root = document.createElement("div");
+  root.className = "settings-account-balance";
+  root.dataset.accountCreditBalance = "true";
+  const amount = document.createElement("strong");
+  amount.textContent = formatted;
+  const caption = document.createElement("span");
+  caption.className = "settings-account-balance__caption";
+  caption.textContent = messages.accountCreditBalance;
+  root.append(amount, caption);
+  return root;
+}
+
+/**
+ * Compact inline credit-balance readout rendered in the row extras alongside reset cards
+ * when a positive/unlimited/shared-pool credit balance coexists with percentage windows.
+ */
+export function renderAccountCreditBalanceBadge(
+  document: Document,
+  credits: AccountCreditsSnapshot,
+  messages: RendererSettingsMessages,
+): HTMLElement | null {
+  const hasPercentageWindow =
+    credits.usedPercent !== undefined || (credits.productUsage?.length ?? 0) > 0;
+  if (!hasPercentageWindow) return null;
+  const formatted = formatAccountCreditBalance(credits.creditBalance, messages.locale);
+  if (!formatted) return null;
+  const badge = document.createElement("span");
+  badge.className = "settings-account-credit-balance";
+  badge.dataset.accountCreditBalance = "true";
+  badge.title = `${messages.accountCreditBalance} ${formatted}`;
+  const label = document.createElement("span");
+  label.textContent = messages.accountCreditBalance;
+  const value = document.createElement("strong");
+  value.textContent = formatted;
+  badge.append(createRendererSettingsIcon("sparkles", 12), label, value);
+  return badge;
+}
 export function accountUsageColumnLabel(
   display: AccountUsageDisplay,
   messages: RendererSettingsMessages,
@@ -222,18 +269,15 @@ export function renderAccountUsage(
   messages: RendererSettingsMessages,
   display: AccountUsageDisplay,
   onRetry: () => void,
-  options:
-    { usageColumns?: 1 | 2; filter?: AccountUsageWindowFilter } | AccountUsageWindowFilter = {},
+  filter: AccountUsageWindowFilter = "all",
   scopeOrder?: ReadonlyMap<string, number>,
 ): {
   cells: HTMLTableCellElement[];
   continuationCells: HTMLTableCellElement[][];
 } {
-  const usageColumns = typeof options === "string" ? 2 : (options.usageColumns ?? 2);
-  const filter = typeof options === "string" ? options : (options.filter ?? "all");
   if (state?.status !== "ready") {
     const cell = document.createElement("td");
-    cell.colSpan = usageColumns;
+    cell.colSpan = 2;
     cell.className = "settings-account-usage-cell settings-account-usage-cell--message";
     const usage = document.createElement("div");
     usage.className = "settings-account-usage";
@@ -260,71 +304,31 @@ export function renderAccountUsage(
     cell.append(usage);
     return { cells: [cell], continuationCells: [] };
   }
-  const credits = state.credits;
-  const hasUsageWindows =
-    credits.usedPercent !== undefined || (credits.productUsage?.length ?? 0) > 0;
-  const creditBalanceText = formatAccountCreditBalance(credits.creditBalance, messages.locale);
-  if (credits.remaining !== undefined && credits.unit) {
-    const cell = document.createElement("td");
-    cell.colSpan = usageColumns;
-    cell.className = "settings-account-usage-cell";
-    const usage = document.createElement("div");
-    usage.className = "settings-account-usage";
-    const meter = document.createElement("div");
-    meter.className = "settings-account-usage__meter settings-account-usage__meter--balance";
-    const value = document.createElement("span");
-    value.className = "settings-account-usage__balance";
-    const amount = formatAccountCreditsBalance(credits.remaining, credits.unit);
-    const number = document.createElement("span");
-    number.textContent = amount;
-    const suffix = document.createElement("span");
-    suffix.className = "settings-account-usage__value-label";
-    suffix.textContent = messages.accountCreditsRemaining;
-    value.append(number, suffix);
-    value.title = `${amount} ${messages.accountCreditsRemaining}`;
-    meter.append(value);
-    usage.append(meter);
-    cell.append(usage);
-    return { cells: [cell], continuationCells: [] };
-  }
-  if (!hasUsageWindows && creditBalanceText) {
-    const cell = document.createElement("td");
-    cell.colSpan = usageColumns;
-    cell.className = "settings-account-usage-cell";
-    const usage = document.createElement("div");
-    usage.className = "settings-account-usage";
-    const value = document.createElement("span");
-    value.className = "settings-account-usage__balance";
-    value.textContent = `${messages.accountCreditBalance}: ${creditBalanceText}`;
-    usage.append(value);
-    cell.append(usage);
-    return { cells: [cell], continuationCells: [] };
-  }
-  const orderedWindows = orderedUsageWindows(credits, messages, filter, scopeOrder);
+  const windows = orderedUsageWindows(state.credits, messages, filter, scopeOrder);
   const packed: HTMLTableCellElement[][] = [];
-  for (let index = 0; index < orderedWindows.length; index += 2) {
-    const pair = orderedWindows.slice(index, index + 2);
+  for (let index = 0; index < windows.length; index += 2) {
+    const pair = windows.slice(index, index + 2);
     packed.push(
       pair.map((window) => {
         const cell = document.createElement("td");
         cell.className = "settings-account-usage-cell";
         if (pair.length === 1) cell.colSpan = 2;
         cell.append(renderUsageWindow(document, window, messages, display));
-        if (index === 0 && creditBalanceText) {
-          const badge = document.createElement("span");
-          badge.className = "settings-account-credit-balance";
-          badge.textContent = `${messages.accountCreditBalance}: ${creditBalanceText}`;
-          cell.append(badge);
-        }
         return cell;
       }),
     );
   }
   if (packed.length === 0) {
+    const creditReadout = renderAccountCreditBalanceReadout(document, state.credits, messages);
     const cell = document.createElement("td");
     cell.colSpan = 2;
-    cell.className = "settings-account-usage-cell settings-account-usage-cell--message";
-    cell.textContent = messages.accountCreditsEmpty;
+    if (creditReadout) {
+      cell.className = "settings-account-usage-cell";
+      cell.append(creditReadout);
+    } else {
+      cell.className = "settings-account-usage-cell settings-account-usage-cell--message";
+      cell.textContent = messages.accountCreditsEmpty;
+    }
     packed.push([cell]);
   }
   const [cells = [], ...continuationCells] = packed;
@@ -374,16 +378,10 @@ export function renderAccountUsageGrid(
 
   const windows = orderedUsageWindows(state.credits, messages, filter, scopeOrder);
   if (windows.length === 0) {
-    const creditBalanceText = formatAccountCreditBalance(
-      state.credits.creditBalance,
-      messages.locale,
-    );
-    if (creditBalanceText) {
+    const creditReadout = renderAccountCreditBalanceReadout(document, state.credits, messages);
+    if (creditReadout) {
       container.dataset.state = "balance";
-      const value = document.createElement("span");
-      value.className = "settings-account-usage__balance";
-      value.textContent = `${messages.accountCreditBalance}: ${creditBalanceText}`;
-      container.append(value);
+      container.append(creditReadout);
       return container;
     }
     container.dataset.state = "empty";
@@ -397,16 +395,6 @@ export function renderAccountUsageGrid(
   container.dataset.cols = windows.length === 1 ? "1" : "2";
   for (const window of windows) {
     container.append(renderUsageWindow(document, window, messages, display));
-  }
-  const creditBalanceText = formatAccountCreditBalance(
-    state.credits.creditBalance,
-    messages.locale,
-  );
-  if (creditBalanceText) {
-    const badge = document.createElement("span");
-    badge.className = "settings-account-credit-balance";
-    badge.textContent = `${messages.accountCreditBalance}: ${creditBalanceText}`;
-    container.append(badge);
   }
   return container;
 }

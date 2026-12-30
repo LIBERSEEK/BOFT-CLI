@@ -188,7 +188,7 @@
   "linkMenu.openBrowser": "ブラウザで開く",
   "linkMenu.openFile": "既定のアプリで開く",
   "linkMenu.openFolder": "保存先フォルダを開く",
-  "linkMenu.openInCodexhost": "CodexHost で開く",
+  "linkMenu.openInCodexhost": "BOFT CLI で開く",
   "linkMenu.saveAs": "名前を付けて保存…",
   "linkMenu.saveFailed": "ダウンロードを開始できませんでした",
   "message.accountStopped": "タスクを停止しました",

@@ -9,7 +9,7 @@ export function serviceCommand(
   action: "stop" | "web",
   options: { connectDevices?: boolean } = {},
 ): LaunchCommand {
-  if (!installation.launcherExecutable) throw new Error("codexhost Launcher was not found");
+  if (!installation.launcherExecutable) throw new Error("BOFT CLI Launcher was not found");
   const resource = (packaged: string, source: string): string => {
     const bundled = path.join(installation.appDirectory, packaged);
     return existsSync(bundled)

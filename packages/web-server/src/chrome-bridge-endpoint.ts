@@ -32,7 +32,7 @@ async function prepareSocket(socketPath: string): Promise<void> {
   });
   if (alive) {
     throw new Error(
-      `Chrome extension IPC socket "${socketPath}" is already in use by another CodexHost instance.`,
+      `Chrome extension IPC socket "${socketPath}" is already in use by another BOFT CLI instance.`,
     );
   }
   await unlink(socketPath).catch(() => undefined);

@@ -48,7 +48,7 @@ function handoffLauncherStdin(
         windowsHide: true,
       });
     } catch {
-      reject(new Error("codexhost native URL opener could not start"));
+      reject(new Error("BOFT CLI native URL opener could not start"));
       return;
     }
     let settled = false;
@@ -61,18 +61,18 @@ function handoffLauncherStdin(
       if (error) reject(error);
       else resolve();
     };
-    const onError = (): void => finish(new Error("codexhost native URL opener failed"));
+    const onError = (): void => finish(new Error("BOFT CLI native URL opener failed"));
     const onExit = (code: number | null): void =>
-      finish(code === 0 ? undefined : new Error("codexhost native URL opener failed"));
+      finish(code === 0 ? undefined : new Error("BOFT CLI native URL opener failed"));
     const timeout = setTimeout(() => {
       child.kill();
-      finish(new Error("codexhost native URL opener timed out"));
+      finish(new Error("BOFT CLI native URL opener timed out"));
     }, OPEN_TIMEOUT_MS);
     child.once("error", onError);
     child.once("exit", onExit);
     if (!child.stdin) {
       child.kill();
-      finish(new Error("codexhost native URL opener failed"));
+      finish(new Error("BOFT CLI native URL opener failed"));
       return;
     }
     child.stdin.once("error", onError);

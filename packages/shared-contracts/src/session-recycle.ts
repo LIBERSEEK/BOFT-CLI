@@ -102,16 +102,9 @@ const accountCredits = accountCreditsSnapshotObjectSchema
     resetCredits: accountResetCreditsSchema.strip().optional(),
     creditBalance: accountCreditBalance.optional(),
   })
-  .refine(
-    (value) =>
-      value.usedPercent !== undefined ||
-      value.creditBalance !== undefined ||
-      (value.remaining !== undefined && value.unit !== undefined),
-    {
-      message:
-        "Account credits snapshot must include a percentage, remaining balance, or credit balance",
-    },
-  );
+  .refine((value) => value.usedPercent !== undefined || value.creditBalance !== undefined, {
+    message: "Account credits snapshot must include either usedPercent or creditBalance",
+  });
 const recycleAccountSnapshot = harnessAccountSnapshotSchema.strip().safeExtend({
   credits: accountCredits.optional(),
   balance: accountBalanceSnapshotSchema.strip().optional(),

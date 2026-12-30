@@ -207,7 +207,7 @@ function resolveBannerCopy(view: UpdateFallbackBannerView): {
   const regionLabel =
     messages?.updateFallbackBannerLabel ??
     fallback?.updateFallbackBannerLabel ??
-    "CodexHost update available";
+    "BOFT CLI update available";
   const readyTemplate =
     messages?.updateReadyTooltip ??
     fallback?.updateReadyTooltip ??
@@ -215,9 +215,9 @@ function resolveBannerCopy(view: UpdateFallbackBannerView): {
   const versionTemplate =
     messages?.updateFallbackVersionAvailable ??
     fallback?.updateFallbackVersionAvailable ??
-    "CodexHost v{version} is available";
+    "BOFT CLI v{version} is available";
   const genericTitle =
-    messages?.updateFallbackTitle ?? fallback?.updateFallbackTitle ?? "CodexHost update available";
+    messages?.updateFallbackTitle ?? fallback?.updateFallbackTitle ?? "BOFT CLI update available";
   const cta =
     messages?.updateFallbackOpenUpdates ?? fallback?.updateFallbackOpenUpdates ?? "Update";
   const dismiss =

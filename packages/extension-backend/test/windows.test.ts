@@ -567,7 +567,7 @@ it("reports available dynamically based on cached runtime, bundled shell, and li
     expect(npmWindows.clickThroughSupported).toBe(false);
     await expect(
       npmWindows.open({ url: "http://127.0.0.1:45681/", width: 220, height: 240 }),
-    ).rejects.toThrow(/unavailable.*codexhost app/i);
+    ).rejects.toThrow(/unavailable.*boft app/i);
 
     // Mismatched cached runtime sha256 still keeps available === false.
     await writeCachedRuntimeFixture(path.join(hostDataDir, "runtime"), {

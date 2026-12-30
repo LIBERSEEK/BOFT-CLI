@@ -182,7 +182,7 @@ export async function smokeNpmPackage({
       cwd: directory,
       encoding: "utf8",
     }).trim();
-    if (output !== version) throw new Error(`installed boft reported '${output}'`);
+    if (output !== version) throw new Error(`installed codexhost reported '${output}'`);
     return { platformTarball, metaTarball, packageName };
   } finally {
     await rm(directory, { recursive: true, force: true });

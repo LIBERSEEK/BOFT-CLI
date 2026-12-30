@@ -147,7 +147,8 @@ const CONTROLLER_STOP_GRACE: Duration = Duration::from_secs(1);
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const DESKTOP_TREE_REFRESH_INTERVAL: Duration = Duration::from_millis(500);
 #[cfg(any(target_os = "windows", target_os = "linux"))]
-const UNMANAGED_DESKTOP_MESSAGE: &str = "Codex Desktop is already running outside codexhost; completely quit it before starting codexhost";
+const UNMANAGED_DESKTOP_MESSAGE: &str =
+    "Codex Desktop is already running outside BOFT CLI; completely quit it before starting boft";
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn desktop_tree_refresh_due(last_refresh: Instant, now: Instant) -> bool {
@@ -179,52 +180,19 @@ impl Display for UnmanagedDesktopConflict {
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 impl Error for UnmanagedDesktopConflict {}
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 #[derive(Debug)]
 struct TransientAppxStartupError(String);
 
-#[cfg(target_os = "windows")]
-impl Display for TransientAppxStartupError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+#[cfg(any(target_os = "windows", test))]
+impl std::fmt::Display for TransientAppxStartupError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 impl Error for TransientAppxStartupError {}
-
-#[cfg(target_os = "windows")]
-#[derive(Debug)]
-struct WindowsDirectStartupError(Box<dyn Error>);
-
-#[cfg(target_os = "windows")]
-impl Display for WindowsDirectStartupError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        Display::fmt(&self.0, formatter)
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl Error for WindowsDirectStartupError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        self.0.source()
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn wrap_windows_direct_startup_error(
-    windows_direct: bool,
-    error: Box<dyn Error>,
-) -> Box<dyn Error> {
-    if windows_direct
-        && error.downcast_ref::<UnmanagedDesktopConflict>().is_none()
-        && error.to_string() != UNMANAGED_DESKTOP_MESSAGE
-    {
-        Box::new(WindowsDirectStartupError(error))
-    } else {
-        error
-    }
-}
 
 #[cfg(target_os = "windows")]
 fn appx_startup_failure_hint() -> String {
@@ -233,7 +201,7 @@ fn appx_startup_failure_hint() -> String {
         |path| path.display().to_string(),
     );
     format!(
-        "Codex Desktop packaged (AppX) activation keeps failing after a retry. Try running `codexhost launch --windows-direct` to bypass AppX activation, make sure Codex Desktop is not started with administrator privileges, and inspect {diagnostics} for details."
+        "Codex Desktop packaged (AppX) activation keeps failing after a retry. Try running `boft launch --windows-direct` to bypass AppX activation, make sure Codex Desktop is not started with administrator privileges, and inspect {diagnostics} for details."
     )
 }
 
@@ -252,15 +220,9 @@ fn finalize_startup_error(error: Box<dyn Error>, windows_direct: bool) -> Box<dy
 }
 
 #[cfg(target_os = "windows")]
-fn host_chain_startup_error(
-    retryable_appx: bool,
-    windows_direct: bool,
-    message: String,
-) -> Box<dyn Error> {
+fn host_chain_startup_error(retryable_appx: bool, message: String) -> Box<dyn Error> {
     if retryable_appx {
         Box::new(TransientAppxStartupError(message))
-    } else if windows_direct {
-        Box::new(WindowsDirectStartupError(message.into()))
     } else {
         message.into()
     }
@@ -268,80 +230,61 @@ fn host_chain_startup_error(
 
 #[cfg(any(target_os = "windows", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct WindowsLaunchAttemptState {
-    spawn_windows_direct: bool,
-    can_fallback_to_appx: bool,
-    windows_direct_attempted: bool,
-    appx_retries_remaining: u8,
-}
-
-#[cfg(any(target_os = "windows", test))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AppxFailureAction {
+enum WindowsLaunchAttempt {
+    Portable,
+    Appx,
+    OwlAppx,
     RetryAppx,
-    FallbackWindowsDirect,
-    FallbackAppx,
-    Fail,
+    WindowsDirect,
 }
 
 #[cfg(any(target_os = "windows", test))]
-impl WindowsLaunchAttemptState {
+impl WindowsLaunchAttempt {
     fn new(windows_direct: bool, installation: &DesktopInstallation) -> Self {
-        let auto_windows_direct = !windows_direct && installation.is_windows_store_owl();
-        let spawn_windows_direct = windows_direct || auto_windows_direct;
-        Self {
-            spawn_windows_direct,
-            can_fallback_to_appx: auto_windows_direct,
-            windows_direct_attempted: spawn_windows_direct,
-            appx_retries_remaining: 1,
+        if windows_direct {
+            return Self::WindowsDirect;
         }
-    }
-
-    fn on_launch_failure(
-        &mut self,
-        installation: &DesktopInstallation,
-        is_transient_appx: bool,
-        is_windows_direct_startup: bool,
-    ) -> AppxFailureAction {
-        let has_appx_activation = matches!(
+        if !matches!(
             installation.identity,
             DesktopIdentity::WindowsPackage {
                 appx_activation: Some(_),
                 ..
             }
-        );
-        if self.spawn_windows_direct {
-            if self.can_fallback_to_appx && is_windows_direct_startup && has_appx_activation {
-                self.can_fallback_to_appx = false;
-                self.spawn_windows_direct = false;
-                return AppxFailureAction::FallbackAppx;
-            }
-            return AppxFailureAction::Fail;
+        ) {
+            return Self::Portable;
         }
-        if !is_transient_appx {
-            return AppxFailureAction::Fail;
+        if installation.is_windows_store_owl() {
+            Self::OwlAppx
+        } else {
+            Self::Appx
         }
-        if self.appx_retries_remaining > 0 {
-            self.appx_retries_remaining -= 1;
-            return AppxFailureAction::RetryAppx;
-        }
-        if !self.windows_direct_attempted && has_appx_activation {
-            self.spawn_windows_direct = true;
-            self.windows_direct_attempted = true;
-            return AppxFailureAction::FallbackWindowsDirect;
-        }
-        AppxFailureAction::Fail
     }
-}
 
-#[cfg(any(target_os = "windows", test))]
-fn should_reclassify_unmanaged_conflict(
-    windows_direct: bool,
-    interactive: bool,
-    spawn_windows_direct: bool,
-    current_installation_running: bool,
-) -> bool {
-    !windows_direct && interactive && (!spawn_windows_direct || current_installation_running)
+    fn after_failure(self, error: &(dyn Error + 'static)) -> Option<Self> {
+        let host_failed = error.is::<TransientAppxStartupError>();
+        let activation_failed = matches!(
+            error.downcast_ref::<codexhost_platform::PlatformError>(),
+            Some(codexhost_platform::PlatformError::AppxActivation(_))
+        );
+        match self {
+            Self::Appx if host_failed => Some(Self::RetryAppx),
+            Self::RetryAppx if host_failed => Some(Self::WindowsDirect),
+            // A second Owl cold start could repeat the full Host timeout.
+            Self::OwlAppx if host_failed || activation_failed => Some(Self::WindowsDirect),
+            _ => None,
+        }
+    }
+
+    fn should_reclassify_conflict(
+        self,
+        explicit_direct: bool,
+        interactive: bool,
+        current_installation_running: bool,
+    ) -> bool {
+        // An older Store version cannot be handled by the current installation's prompt.
+        let checks_all_versions = matches!(self, Self::WindowsDirect | Self::OwlAppx);
+        !explicit_direct && interactive && (!checks_all_versions || current_installation_running)
+    }
 }
 
 const USAGE: &str = "usage:
@@ -385,7 +328,7 @@ fn usage() {
     eprintln!("{USAGE}");
 }
 
-const NATIVE_URL_MAX_BYTES: u64 = 4096;
+const LOOPBACK_URL_MAX_BYTES: u64 = 4096;
 
 fn validate_loopback_root_url(value: &str) -> Result<(), &'static str> {
     let authority_and_path = value
@@ -458,12 +401,12 @@ fn validate_external_http_url(value: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn read_bounded_native_url(reader: impl Read) -> Result<String, Box<dyn Error>> {
+fn read_bounded_loopback_url(reader: impl Read) -> Result<String, Box<dyn Error>> {
     let mut bytes = Vec::new();
     reader
-        .take(NATIVE_URL_MAX_BYTES + 1)
+        .take(LOOPBACK_URL_MAX_BYTES + 1)
         .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > NATIVE_URL_MAX_BYTES {
+    if bytes.len() as u64 > LOOPBACK_URL_MAX_BYTES {
         return Err("native URL exceeds its byte limit".into());
     }
     let value = String::from_utf8(bytes)?;
@@ -510,7 +453,7 @@ fn delegation_node(bundled: &Path, host_node: Option<OsString>) -> Result<PathBu
     match host_node.map(PathBuf::from) {
         Some(node) if node.is_absolute() => Ok(node),
         _ => Err(format!(
-            "codexhost delegation cannot find Node: {} does not exist and {CODEXHOST_CLI_NODE_PATH_ENV} is not an absolute path. Run this command inside a codexhost-managed session; if a shell environment policy filters variables, keep {CODEXHOST_CLI_NODE_PATH_ENV}.",
+            "BOFT CLI delegation cannot find Node: {} does not exist and {CODEXHOST_CLI_NODE_PATH_ENV} is not an absolute path. Run this command inside a codexhost-managed session; if a shell environment policy filters variables, keep {CODEXHOST_CLI_NODE_PATH_ENV}.",
             bundled.display()
         )),
     }
@@ -1270,7 +1213,7 @@ fn supervise_desktop(
 fn host_chain_failure_message(outcome: HostChainWaitOutcome) -> Option<&'static str> {
     match outcome {
         HostChainWaitOutcome::DesktopExited => {
-            Some("Codex Desktop exited before starting the codexhost Host chain")
+            Some("Codex Desktop exited before starting the BOFT CLI Host chain")
         }
         HostChainWaitOutcome::TimedOut => {
             Some("Codex Desktop did not start the BOFT CLI Host chain before timeout")
@@ -1291,9 +1234,10 @@ fn supervise_desktop(
     environment: &ManagedDesktopEnvironment,
     control: &RuntimeControl,
     descriptor_path: &Path,
-    windows_direct: bool,
+    attempt: WindowsLaunchAttempt,
     ensure_tray: bool,
 ) -> Result<(), Box<dyn Error>> {
+    let windows_direct = attempt == WindowsLaunchAttempt::WindowsDirect;
     let mode = if windows_direct {
         startup_trace("launching Codex Desktop via --windows-direct");
         DesktopLaunchMode::WindowsDirect
@@ -1318,8 +1262,7 @@ fn supervise_desktop(
         &desktop_arguments,
         &environment.variables,
         environment.removed,
-    )
-    .map_err(|error| wrap_windows_direct_startup_error(windows_direct, error.into()))?;
+    )?;
     startup_trace("Codex Desktop launched");
     let desktop_pid = desktop.id();
     if let Err(error) =
@@ -1330,17 +1273,14 @@ fn supervise_desktop(
             let _ = desktop.kill();
             let _ = desktop.wait();
         }
-        return Err(wrap_windows_direct_startup_error(windows_direct, error));
+        return Err(error);
     }
     let desktop_snapshot = match codexhost_platform::process_snapshot(desktop_pid) {
         Ok(snapshot) => snapshot,
         Err(error) => {
             let _ = desktop.kill();
             let _ = desktop.wait();
-            return Err(wrap_windows_direct_startup_error(
-                windows_direct,
-                error.into(),
-            ));
+            return Err(error.into());
         }
     };
     let mut controller = match start_desktop_controller(options, control, &environment.variables) {
@@ -1351,14 +1291,12 @@ fn supervise_desktop(
             return Err(error);
         }
     };
-    let retryable_appx = !windows_direct
-        && matches!(
-            installation.identity,
-            DesktopIdentity::WindowsPackage {
-                appx_activation: Some(_),
-                ..
-            }
-        );
+    let retryable_appx = matches!(
+        attempt,
+        WindowsLaunchAttempt::Appx
+            | WindowsLaunchAttempt::RetryAppx
+            | WindowsLaunchAttempt::OwlAppx
+    );
     startup_trace("waiting for Host chain");
     match wait_for_host_chain_outcome(
         &desktop_snapshot,
@@ -1380,27 +1318,21 @@ fn supervise_desktop(
             let _ = desktop.kill();
             let _ = desktop.wait();
             return match result {
-                Err(error) => Err(wrap_windows_direct_startup_error(windows_direct, error)),
+                Err(error) => Err(error),
                 Ok(HostChainWaitOutcome::DesktopExited) => {
                     let mut message =
                         "Codex Desktop exited before starting the BOFT CLI Host chain".to_owned();
                     if let Some(status) = desktop_exit_status.as_ref() {
                         message.push_str(&format!(" (exit status: {status})"));
                     }
-                    Err(host_chain_startup_error(
-                        retryable_appx,
-                        windows_direct,
-                        message,
-                    ))
+                    Err(host_chain_startup_error(retryable_appx, message))
                 }
                 Ok(HostChainWaitOutcome::DirectStockCliWithoutShim) => Err(host_chain_startup_error(
                     retryable_appx,
-                    windows_direct,
                     "Codex Desktop started the official Codex CLI without the BOFT CLI Shim (AppX environment was not applied)".to_owned(),
                 )),
                 Ok(_) => Err(host_chain_startup_error(
                     retryable_appx,
-                    windows_direct,
                     "Codex Desktop did not start the BOFT CLI Host chain before timeout"
                         .to_owned(),
                 )),
@@ -1805,7 +1737,7 @@ fn launch_gui(
     let _launcher_guard = if windows_direct {
         let guard_path = runtime_instance::guard_path(&default_descriptor_path()?);
         runtime_instance::try_acquire_launcher_guard(&guard_path)?
-            .ok_or("a codexhost Desktop is starting or running; completely quit it before using --windows-direct")?
+            .ok_or("a BOFT CLI Desktop is starting or running; completely quit it before using --windows-direct")?
     } else {
         match acquire_launcher_ownership(&installation, Duration::from_secs(120))? {
             LauncherOwnership::Acquired(guard) => {
@@ -1826,9 +1758,9 @@ fn launch_gui(
 
     // An existing controlled Desktop keeps its settings. Validate before any recovery can stop a process.
     let proxy_arguments = desktop_proxy::from_environment()?;
-    let mut launch_state = WindowsLaunchAttemptState::new(windows_direct, &installation);
-    if !windows_direct && launch_state.spawn_windows_direct {
-        startup_trace("Codex Desktop owl runtime detected; using WindowsDirect spawn");
+    let mut attempt = WindowsLaunchAttempt::new(windows_direct, &installation);
+    if attempt == WindowsLaunchAttempt::OwlAppx {
+        startup_trace("launching Owl with AppX identity and early package environment release");
     }
     loop {
         let descriptor_path = default_descriptor_path()?;
@@ -1883,7 +1815,7 @@ fn launch_gui(
             StartupState::CleanLaunch => {
                 if descriptor_present && control_endpoint_ready {
                     return Err(
-                        "codexhost control endpoint is still active without a live Desktop; completely quit Codex Desktop and retry"
+                        "BOFT CLI control endpoint is still active without a live Desktop; completely quit Codex Desktop and retry"
                             .into(),
                     );
                 }
@@ -1898,17 +1830,16 @@ fn launch_gui(
             &environment,
             &control,
             &descriptor_path,
-            launch_state.spawn_windows_direct,
+            attempt,
             ensure_tray,
         );
         match result {
             Err(error)
                 if (error.downcast_ref::<UnmanagedDesktopConflict>().is_some()
                     || error.to_string() == UNMANAGED_DESKTOP_MESSAGE)
-                    && should_reclassify_unmanaged_conflict(
+                    && attempt.should_reclassify_conflict(
                         windows_direct,
                         interactive,
-                        launch_state.spawn_windows_direct,
                         desktop_root_process_ids_for_installation(&installation)
                             .is_ok_and(|pids| !pids.is_empty()),
                     ) =>
@@ -1920,40 +1851,19 @@ fn launch_gui(
                 return Ok(());
             }
             Err(error) => {
-                let is_transient_appx = error.downcast_ref::<TransientAppxStartupError>().is_some();
-                let is_windows_direct_startup =
-                    error.downcast_ref::<WindowsDirectStartupError>().is_some();
-                match launch_state.on_launch_failure(
-                    &installation,
-                    is_transient_appx,
-                    is_windows_direct_startup,
-                ) {
-                    AppxFailureAction::RetryAppx => {
-                        startup_trace(&format!(
-                            "retrying Codex Desktop AppX launch after transient startup failure: {error}"
-                        ));
-                        thread::sleep(Duration::from_secs(1));
-                        continue;
-                    }
-                    AppxFailureAction::FallbackWindowsDirect => {
-                        startup_trace(&format!(
-                            "Codex Desktop AppX launch failed after retry; falling back to WindowsDirect: {error}"
-                        ));
-                        continue;
-                    }
-                    AppxFailureAction::FallbackAppx => {
-                        startup_trace(&format!(
-                            "Codex Desktop automatic WindowsDirect launch failed; falling back to AppX: {error}"
-                        ));
-                        continue;
-                    }
-                    AppxFailureAction::Fail => {
-                        return Err(finalize_startup_error(
-                            error,
-                            launch_state.spawn_windows_direct,
-                        ));
-                    }
+                let Some(next) = attempt.after_failure(error.as_ref()) else {
+                    return Err(finalize_startup_error(
+                        error,
+                        attempt == WindowsLaunchAttempt::WindowsDirect,
+                    ));
+                };
+                startup_trace(&format!(
+                    "Codex Desktop {attempt:?} failed; trying {next:?}: {error}"
+                ));
+                if next == WindowsLaunchAttempt::RetryAppx {
+                    thread::sleep(Duration::from_secs(1));
                 }
+                attempt = next;
             }
         }
     }
@@ -2062,7 +1972,7 @@ fn run_console_command(action: &str) -> Result<(), Box<dyn Error>> {
     {
         let program = if cfg!(windows) { "node.exe" } else { "node" };
         resolve_executable_on_path(Path::new(program))
-            .ok_or("The npm diagnostic console needs Node.js on PATH. Run `codexhost console` from a terminal with Node.js available.")?
+            .ok_or("The npm diagnostic console needs Node.js on PATH. Run `boft console` from a terminal with Node.js available.")?
     } else {
         resolve_default_node(node)?
     };
@@ -2253,13 +2163,13 @@ fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         }
         Some("reveal-file") => Err("reveal-file requires one path".into()),
         Some("open-loopback-url") if arguments.len() == 1 => {
-            let url = read_bounded_native_url(std::io::stdin().lock())?;
+            let url = read_bounded_loopback_url(std::io::stdin().lock())?;
             validate_loopback_root_url(&url)?;
             codexhost_platform::open_external_url(&url).map_err(Into::into)
         }
         Some("open-loopback-url") => Err("open-loopback-url accepts no arguments".into()),
         Some("open-http-url") if arguments.len() == 1 => {
-            let url = read_bounded_native_url(std::io::stdin().lock())?;
+            let url = read_bounded_loopback_url(std::io::stdin().lock())?;
             validate_external_http_url(&url)?;
             codexhost_platform::open_external_url(&url).map_err(Into::into)
         }
@@ -2835,7 +2745,7 @@ mod tests {
         STARTUP_TRACE_ENV, absolute_directory, allocate_runtime_control, delegation_node,
         desktop_controller_command, desktop_environment, emit_ready_line,
         managed_desktop_data_directory, npm_update_runtime_environment, parse_inspect_options,
-        parse_launch_options, read_bounded_controller_line, read_bounded_native_url,
+        parse_launch_options, read_bounded_controller_line, read_bounded_loopback_url,
         validate_external_http_url, validate_loopback_root_url,
     };
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -2843,7 +2753,7 @@ mod tests {
     fn confirmed_desktop_exit_has_a_distinct_message_from_host_chain_timeout() {
         assert_eq!(
             host_chain_failure_message(HostChainWaitOutcome::DesktopExited),
-            Some("Codex Desktop exited before starting the codexhost Host chain")
+            Some("Codex Desktop exited before starting the BOFT CLI Host chain")
         );
         assert_eq!(
             host_chain_failure_message(HostChainWaitOutcome::TimedOut),
@@ -2927,12 +2837,12 @@ mod tests {
     #[test]
     fn native_url_handoff_bounds_stdin() {
         assert_eq!(
-            read_bounded_native_url(std::io::Cursor::new(b"http://127.0.0.1:43123/"))
+            read_bounded_loopback_url(std::io::Cursor::new(b"http://127.0.0.1:43123/"))
                 .expect("bounded URL"),
             "http://127.0.0.1:43123/"
         );
-        assert!(read_bounded_native_url(std::io::Cursor::new(vec![b'a'; 4097])).is_err());
-        assert!(read_bounded_native_url(std::io::Cursor::new(b"one\ntwo")).is_err());
+        assert!(read_bounded_loopback_url(std::io::Cursor::new(vec![b'a'; 4097])).is_err());
+        assert!(read_bounded_loopback_url(std::io::Cursor::new(b"one\ntwo")).is_err());
     }
 
     #[test]
@@ -3143,7 +3053,7 @@ mod tests {
         let error: Box<dyn Error> = Box::new(super::TransientAppxStartupError("boom".to_owned()));
         let message = super::finalize_appx_startup_error(&error.to_string());
         assert!(message.starts_with("boom\n"));
-        assert!(message.contains("--windows-direct"));
+        assert!(message.contains("boft launch --windows-direct"));
         assert!(message.contains("administrator privileges"));
         let default_path = super::startup_record::default_record_path();
         if let Some(path) = default_path {
@@ -3183,7 +3093,7 @@ mod tests {
             message.contains(&expected.display().to_string()),
             "{message}"
         );
-        assert!(message.contains("--windows-direct"));
+        assert!(message.contains("boft launch --windows-direct"));
     }
 
     #[cfg(target_os = "windows")]
@@ -3226,7 +3136,9 @@ mod tests {
     }
 
     #[test]
-    fn windows_launch_attempt_state_selects_owl_direct_and_falls_back_after_appx_retry() {
+    fn windows_launch_attempt_state_preserves_store_identity_and_bounds_fallbacks() {
+        use super::{TransientAppxStartupError, WindowsLaunchAttempt as Attempt};
+        use codexhost_platform::PlatformError;
         use std::fs;
         use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -3260,86 +3172,56 @@ mod tests {
             executable_codex_cli: root.join("app/resources/codex.exe"),
         };
 
-        let store_electron = make_installation(true);
-        let mut state = super::WindowsLaunchAttemptState::new(false, &store_electron);
-        assert!(!state.spawn_windows_direct);
+        let store = make_installation(true);
+        let host_failed = TransientAppxStartupError("Host chain unavailable".into());
+        let activation_failed = PlatformError::AppxActivation("activation failed".into());
+        let conflict = PlatformError::UnmanagedDesktopConflict;
+        let electron = Attempt::new(false, &store);
+        assert_eq!(electron, Attempt::Appx);
         assert_eq!(
-            state.on_launch_failure(&store_electron, true, false),
-            super::AppxFailureAction::RetryAppx
+            electron.after_failure(&host_failed),
+            Some(Attempt::RetryAppx)
         );
-        assert!(!state.spawn_windows_direct);
+        assert_eq!(electron.after_failure(&activation_failed), None);
         assert_eq!(
-            state.on_launch_failure(&store_electron, true, false),
-            super::AppxFailureAction::FallbackWindowsDirect
-        );
-        assert!(state.spawn_windows_direct);
-        assert_eq!(
-            state.on_launch_failure(&store_electron, false, true),
-            super::AppxFailureAction::Fail
-        );
-
-        let mut non_transient = super::WindowsLaunchAttemptState::new(false, &store_electron);
-        assert_eq!(
-            non_transient.on_launch_failure(&store_electron, false, false),
-            super::AppxFailureAction::Fail
-        );
-
-        let portable = make_installation(false);
-        let mut portable_state = super::WindowsLaunchAttemptState::new(false, &portable);
-        assert!(!portable_state.spawn_windows_direct);
-        assert_eq!(
-            portable_state.on_launch_failure(&portable, true, false),
-            super::AppxFailureAction::RetryAppx
-        );
-        assert_eq!(
-            portable_state.on_launch_failure(&portable, true, false),
-            super::AppxFailureAction::Fail
+            Attempt::RetryAppx.after_failure(&host_failed),
+            Some(Attempt::WindowsDirect)
         );
 
         fs::write(resources.join("owl-electron-app.json"), b"{}")
             .expect("write owl-electron-app.json");
-        let mut owl_state = super::WindowsLaunchAttemptState::new(false, &store_electron);
-        assert!(owl_state.spawn_windows_direct);
+        let owl = Attempt::new(false, &store);
+        assert_eq!(owl, Attempt::OwlAppx, "Owl needs AppX identity for updates");
         assert_eq!(
-            owl_state.on_launch_failure(&store_electron, false, false),
-            super::AppxFailureAction::Fail
+            owl.after_failure(&host_failed),
+            Some(Attempt::WindowsDirect)
         );
         assert_eq!(
-            owl_state.on_launch_failure(&store_electron, false, true),
-            super::AppxFailureAction::FallbackAppx
+            owl.after_failure(&activation_failed),
+            Some(Attempt::WindowsDirect)
         );
-        assert!(!owl_state.spawn_windows_direct);
+        assert_eq!(owl.after_failure(&conflict), None);
         assert_eq!(
-            owl_state.on_launch_failure(&store_electron, true, false),
-            super::AppxFailureAction::RetryAppx
-        );
-        assert_eq!(
-            owl_state.on_launch_failure(&store_electron, true, false),
-            super::AppxFailureAction::Fail
+            owl.after_failure(&std::io::Error::other("controller failed")),
+            None
         );
 
-        let mut explicit_direct = super::WindowsLaunchAttemptState::new(true, &store_electron);
-        assert!(explicit_direct.spawn_windows_direct);
-        assert_eq!(
-            explicit_direct.on_launch_failure(&store_electron, false, true),
-            super::AppxFailureAction::Fail
-        );
+        let portable = Attempt::new(false, &make_installation(false));
+        assert_eq!(portable, Attempt::Portable);
+        let direct = Attempt::new(true, &store);
+        assert_eq!(direct, Attempt::WindowsDirect);
+        for terminal in [portable, direct] {
+            assert_eq!(terminal.after_failure(&host_failed), None);
+            assert_eq!(terminal.after_failure(&activation_failed), None);
+        }
 
-        assert!(super::should_reclassify_unmanaged_conflict(
-            false, true, false, false
-        ));
-        assert!(super::should_reclassify_unmanaged_conflict(
-            false, true, true, true
-        ));
-        assert!(!super::should_reclassify_unmanaged_conflict(
-            false, true, true, false
-        ));
-        assert!(!super::should_reclassify_unmanaged_conflict(
-            true, true, true, true
-        ));
-        assert!(!super::should_reclassify_unmanaged_conflict(
-            false, false, false, true
-        ));
+        assert!(electron.should_reclassify_conflict(false, true, false));
+        for attempt in [owl, direct] {
+            assert!(attempt.should_reclassify_conflict(false, true, true));
+            assert!(!attempt.should_reclassify_conflict(false, true, false));
+        }
+        assert!(!direct.should_reclassify_conflict(true, true, true));
+        assert!(!electron.should_reclassify_conflict(false, false, true));
 
         fs::remove_dir_all(root).expect("remove launch state fixture");
     }

@@ -1112,7 +1112,7 @@ fn managed_remote_listener_refuses_a_local_launcher_session_or_missing_data_dire
         (
             true,
             true,
-            "refusing to start the managed remote listener inside a local codexhost Desktop session",
+            "refusing to start the managed remote listener inside a local BOFT CLI Desktop session",
         ),
         (
             false,

@@ -16,7 +16,7 @@
   "go": "Aller",
   "guide.description": "Parcourir des pages web",
   "guide.title": "Navigateur",
-  "load.disconnected": "Connexion à CodexHost perdue ; reconnexion…",
+  "load.disconnected": "Connexion à BOFT CLI perdue ; reconnexion…",
   "load.failed": "Impossible de charger la page ; actualisez ou ouvrez-la dans le navigateur système.",
   "load.failed.detail": "Échec du chargement ({code}) : {description}",
   "load.failed.reason": "Échec du chargement : {description}",

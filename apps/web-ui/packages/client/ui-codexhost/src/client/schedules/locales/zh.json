@@ -128,7 +128,7 @@
   "page.searchPlaceholder": "搜索任务名称、提示词或目标…",
   "page.subtitle": "按计划自动向单聊、新建会话或群聊发送消息。",
   "page.title": "定时任务",
-  "page.unsupported.body": "升级并重启 CodexHost 后即可使用定时任务。",
+  "page.unsupported.body": "升级并重启 BOFT CLI 后即可使用定时任务。",
   "page.unsupported.title": "当前 Host 暂不支持定时任务",
   "panel": "定时任务",
   "panel.close": "关闭定时任务",

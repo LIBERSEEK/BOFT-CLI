@@ -86,7 +86,7 @@ it("exposes current activity over isolated backend IPC without inheriting Host s
     );
     await expect(backend.invoke("window", null)).rejects.toThrow("unavailable");
     await expect(backend.invoke("show-host", null)).rejects.toThrow(
-      "Could not open the CodexHost Desktop Shell window",
+      "Could not open the BOFT CLI Desktop Shell window",
     );
     await backend.stop();
     expect(disposed).toBe(true);

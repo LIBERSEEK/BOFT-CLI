@@ -16,6 +16,8 @@ import {
 } from "@codexhost/shared-contracts";
 
 export const GROK_ASK_USER_QUESTION_METHOD = "_x.ai/ask_user_question";
+export const GROK_EXIT_PLAN_MODE_METHOD = "x.ai/exit_plan_mode";
+const PLAN_DECISION_ID = "plan-decision";
 
 interface GrokQuestionOption {
   label: string;
@@ -28,8 +30,16 @@ export interface GrokQuestionRequest {
   mode: "default" | "plan";
   questions: Array<{ question: string; options: GrokQuestionOption[]; multiple: boolean }>;
 }
+interface GrokPlanApprovalRequest {
+  sessionId?: string;
+  toolCallId?: string;
+  plan: string | null;
+}
+
+export type GrokTurnQuestionRequest = GrokQuestionRequest | GrokPlanApprovalRequest;
 export type GrokQuestionResponse =
   | { outcome: "cancelled" }
+  | { outcome: "approved" }
   | {
       outcome: "accepted";
       answers: Record<string, string[]>;
@@ -100,8 +110,45 @@ export function parseGrokQuestionRequest(value: unknown): GrokQuestionRequest {
   return { sessionId: value.sessionId, toolCallId: value.toolCallId, mode: value.mode, questions };
 }
 
+export function parseGrokPlanApprovalRequest(
+  params: Record<string, unknown>,
+): GrokPlanApprovalRequest {
+  const sessionId = params.sessionId ?? params.session_id;
+  if (sessionId !== undefined && !nonEmptyString(sessionId))
+    throw new Error("Grok plan approval has an invalid sessionId");
+  const toolCallId = [params.toolCallId, params.tool_call_id].find(nonEmptyString);
+  const input = isRecord(params.input) ? params.input : params;
+  const plan =
+    [
+      input.planContent,
+      input.plan_content,
+      input.plan,
+      params.planContent,
+      params.plan_content,
+      params.plan,
+    ].find(nonEmptyString) ?? null;
+  return { ...(sessionId ? { sessionId } : {}), ...(toolCallId ? { toolCallId } : {}), plan };
+}
+
+function planDecision(plan: string | null): HostQuestionInteraction["questions"][number] {
+  return {
+    id: PLAN_DECISION_ID,
+    type: "choice",
+    prompt: plan
+      ? "Approving exits Grok plan mode and allows implementation.\n\n" + plan
+      : "Grok did not provide plan text. Stay in plan mode to ask for the plan.",
+    options: [
+      ...(plan ? [{ value: "approve", label: "Approve plan and begin implementation" }] : []),
+      { value: "stay", label: "Stay in plan mode" },
+    ],
+    multiple: false,
+    allowOther: false,
+    optional: false,
+  };
+}
+
 interface PendingQuestion {
-  request: GrokQuestionRequest;
+  request: GrokTurnQuestionRequest;
   interaction: HostQuestionInteraction;
   resolve(response: GrokQuestionResponse): void;
 }
@@ -122,39 +169,43 @@ export class GrokQuestions {
     return this.#pending.has(interactionId);
   }
 
-  ask(request: GrokQuestionRequest): Promise<GrokQuestionResponse> {
-    if (this.#closed || this.#seenToolCalls.has(request.toolCallId))
+  ask(request: GrokTurnQuestionRequest): Promise<GrokQuestionResponse> {
+    const toolCallId = request.toolCallId;
+    if (this.#closed || (toolCallId && this.#seenToolCalls.has(toolCallId)))
       return Promise.resolve({ outcome: "cancelled" });
-    this.#seenToolCalls.add(request.toolCallId);
+    if (toolCallId) this.#seenToolCalls.add(toolCallId);
+    const planReview = "plan" in request;
     const interaction: HostQuestionInteraction = {
       type: "question",
       interactionId: hostInteractionIdSchema.parse(this.randomUUID()),
       turnId: this.turnId,
-      title: "Grok",
-      questions: request.questions.map((question, index) =>
-        question.options.length
-          ? {
-              id: `q${index}`,
-              type: "choice",
-              prompt: question.question,
-              options: question.options.map(({ label, description, preview }) => ({
-                value: label,
-                label,
-                description: [description, preview].filter(Boolean).join("\n\n"),
-              })),
-              multiple: question.multiple,
-              allowOther: true,
-              optional: true,
-            }
-          : {
-              id: `q${index}`,
-              type: "text",
-              prompt: question.question,
-              multiline: true,
-              secret: false,
-              optional: true,
-            },
-      ),
+      title: planReview ? "Review plan" : "Grok",
+      questions: planReview
+        ? [planDecision(request.plan)]
+        : request.questions.map((question, index) =>
+            question.options.length
+              ? {
+                  id: `q${index}`,
+                  type: "choice",
+                  prompt: question.question,
+                  options: question.options.map(({ label, description, preview }) => ({
+                    value: label,
+                    label,
+                    description: [description, preview].filter(Boolean).join("\n\n"),
+                  })),
+                  multiple: question.multiple,
+                  allowOther: true,
+                  optional: true,
+                }
+              : {
+                  id: `q${index}`,
+                  type: "text",
+                  prompt: question.question,
+                  multiline: true,
+                  secret: false,
+                  optional: true,
+                },
+          ),
     };
     return new Promise((resolve) => {
       this.#pending.set(interaction.interactionId, { request, interaction, resolve });
@@ -172,6 +223,11 @@ export class GrokQuestions {
     if (error) return { ok: false, error };
     if (response.cancelled) {
       this.#settle(pending, { outcome: "cancelled" }, "cancelled");
+      return { ok: true, value: { accepted: true } };
+    }
+    if ("plan" in pending.request) {
+      const approved = response.answers[PLAN_DECISION_ID]?.[0] === "approve";
+      this.#settle(pending, { outcome: approved ? "approved" : "cancelled" }, "responded");
       return { ok: true, value: { accepted: true } };
     }
     const answers = new Map<string, string[]>();

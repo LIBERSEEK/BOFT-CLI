@@ -122,7 +122,7 @@ export function runLauncherCommand(
   if (!executable) {
     return Promise.reject(
       new Error(
-        "CodexHost launcher not found. Reinstall CodexHost or set CODEXHOST_LAUNCHER_EXECUTABLE.",
+        "BOFT CLI launcher not found. Reinstall BOFT CLI or set CODEXHOST_LAUNCHER_EXECUTABLE.",
       ),
     );
   }
@@ -371,7 +371,7 @@ export function createNativeCapabilities(
     getWarnBeforeQuit: () => quitConfirm.isEnabled,
     dismissQuitConfirm: () => quitConfirm.beginStopping(),
     onDispose: () => quitConfirm.dispose(),
-    showError: (message) => electron.dialog.showErrorBox("CodexHost", message),
+    showError: (message) => electron.dialog.showErrorBox("BOFT CLI", message),
   });
 
   const soundPlayer = createNotificationSoundPlayer({

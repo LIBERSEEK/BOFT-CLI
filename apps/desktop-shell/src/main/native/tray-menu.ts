@@ -475,21 +475,17 @@ export function createTrayAndMenuController(
   const loadTrayBase = () => {
     if (trayBase) return trayBase;
     const iconsDir = deps.iconsDir ?? resolveIconsDir(__dirname);
-    const resolveBoftTrayFilename = (
-      icon: AppIconPreset,
-      menuBarIcon: MenuBarIconPreset,
-    ): string => {
-      const filename = resolveTrayIconFilename(icon, isMac, menuBarIcon);
-      return filename === "tray-macos.png" ? "tray.png" : filename;
-    };
     const icon = currentAppIcon ?? DEFAULT_APP_ICON;
-    let file = path.join(iconsDir, resolveBoftTrayFilename(icon, currentMenuBarIcon));
+    let file = path.join(iconsDir, resolveTrayIconFilename(icon, isMac, currentMenuBarIcon));
     let image = electron.nativeImage.createFromPath(file);
     if (
       image.isEmpty() &&
       (icon !== DEFAULT_APP_ICON || currentMenuBarIcon !== DEFAULT_MENU_BAR_ICON)
     ) {
-      file = path.join(iconsDir, resolveBoftTrayFilename(DEFAULT_APP_ICON, DEFAULT_MENU_BAR_ICON));
+      file = path.join(
+        iconsDir,
+        resolveTrayIconFilename(DEFAULT_APP_ICON, isMac, DEFAULT_MENU_BAR_ICON),
+      );
       image = electron.nativeImage.createFromPath(file);
     }
     if (image.isEmpty()) {
@@ -642,15 +638,11 @@ export function createTrayAndMenuController(
     setAppIcon(icon, menuBarIcon = currentMenuBarIcon) {
       const nextIcon = normalizeAppIcon(icon);
       const nextMenuBarIcon = normalizeMenuBarIcon(menuBarIcon);
-      if (nextIcon === currentAppIcon && nextMenuBarIcon === currentMenuBarIcon) return;
-      if (
-        isWindows &&
-        nextIcon !== currentAppIcon &&
-        syncWindowsShortcutIcons(electron, nextIcon)
-      ) {
+      if (isWindows && syncWindowsShortcutIcons(electron, nextIcon)) {
         cancelTaskbarRefresh?.();
         cancelTaskbarRefresh = schedule(refreshTaskbarButton, WINDOWS_TASKBAR_REFRESH_DELAY_MS);
       }
+      if (nextIcon === currentAppIcon && nextMenuBarIcon === currentMenuBarIcon) return;
       currentAppIcon = nextIcon;
       currentMenuBarIcon = nextMenuBarIcon;
       trayBase = null;

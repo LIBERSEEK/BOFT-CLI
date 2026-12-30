@@ -51,8 +51,6 @@ import {
   HARNESS_INSTALLATION_STATUS_METHOD,
   HARNESS_LAUNCH_SETTINGS_GET_METHOD,
   HARNESS_LAUNCH_SETTINGS_SET_METHOD,
-  HARNESS_LONG_CONTEXT_GET_METHOD,
-  HARNESS_LONG_CONTEXT_SET_METHOD,
   HARNESS_PREFERENCES_GET_METHOD,
   HARNESS_NORMALIZE_SELECTION_METHOD,
   harnessNormalizeSelectionParamsSchema,
@@ -139,7 +137,6 @@ import { listedHarnessAccounts, listHarnessAccountSources } from "./harness-acco
 import type { HarnessDisplaySettingsStore } from "./harness-display-settings.js";
 import { handleHarnessInstallation, HarnessInstallationError } from "./harness-installation.js";
 import { HarnessInstallationTasks } from "./harness-installation-tasks.js";
-import { handleHarnessLongContext, HarnessLongContextError } from "./harness-long-context.js";
 import type { HarnessProbeCache } from "./harness-probe-cache.js";
 import {
   CodexEngineError,
@@ -873,25 +870,6 @@ export class DesktopControlRequests {
     }
     if (request.method === EXTERNAL_URL_OPEN_METHOD) {
       this.#host.dispatchReply(request, () => this.#host.handleExternalUrlOpen(request));
-      return true;
-    }
-    if (method === HARNESS_LONG_CONTEXT_GET_METHOD || method === HARNESS_LONG_CONTEXT_SET_METHOD) {
-      this.#host.dispatchReply(request, async () => {
-        await this.#host.waitForPlugins();
-        try {
-          const result = await handleHarnessLongContext(
-            method,
-            request.params,
-            this.#host.externalAdapters,
-          );
-          await this.#host.writeJson(
-            rpcEnvelope(request, { result: jsonValueSchema.parse(result) }),
-          );
-        } catch (error) {
-          if (!(error instanceof HarnessLongContextError)) throw error;
-          await this.#host.writeJson(rpcError(request, error.code, error.message));
-        }
-      });
       return true;
     }
     if (request.method === WEB_CONNECT_DEVICES_METHOD) {

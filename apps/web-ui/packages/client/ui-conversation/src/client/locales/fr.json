@@ -34,7 +34,7 @@
   "attachment.folderAmbiguous": "Impossible d’identifier le dossier « {name} » ; référencez-le avec @",
   "attachment.folderLookupFailed": "Impossible de trouver le dossier « {name} » : {message}",
   "attachment.folderNotFound": "Le dossier « {name} » est introuvable sur cet ordinateur ; référencez-le avec @",
-  "attachment.folderRemote": "Seuls les dossiers situés sur l’ordinateur exécutant CodexHost peuvent être déposés",
+  "attachment.folderRemote": "Seuls les dossiers situés sur l’ordinateur exécutant BOFT CLI peuvent être déposés",
   "attachment.folderTooMany": "Déposez au maximum {count} dossiers à la fois",
   "attachment.pathUnavailable": "Impossible d’obtenir le chemin du dossier ; glissez-le à nouveau",
   "attachment.pathUnsupported": "Le chemin contient des caractères incompatibles avec une référence ; renommez-le et réessayez",

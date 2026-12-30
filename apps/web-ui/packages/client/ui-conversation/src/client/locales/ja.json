@@ -34,7 +34,7 @@
   "attachment.folderAmbiguous": "「{name}」というフォルダーを特定できませんでした。@ で参照してください",
   "attachment.folderLookupFailed": "フォルダー「{name}」を検索できませんでした: {message}",
   "attachment.folderNotFound": "このコンピューター上でフォルダー「{name}」が見つかりませんでした。@ で参照してください",
-  "attachment.folderRemote": "ドロップできるのは CodexHost を実行しているコンピューター上のフォルダーのみです",
+  "attachment.folderRemote": "ドロップできるのは BOFT CLI を実行しているコンピューター上のフォルダーのみです",
   "attachment.folderTooMany": "一度にドロップできるフォルダーは最大 {count} 個までです",
   "attachment.pathUnavailable": "フォルダーのパスを取得できませんでした。もう一度ドラッグしてください",
   "attachment.pathUnsupported": "パスに参照できない文字が含まれています。名前を変更してから再試行してください",

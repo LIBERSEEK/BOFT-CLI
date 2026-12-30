@@ -314,7 +314,7 @@ export class DesktopChHostClient implements ChHostClient {
     }
     throw new RpcError(
       "host/offline",
-      "The local codexhost Desktop Host is unavailable. Start Codex through codexhost; Web will not create an independent session instead.",
+      "The local BOFT CLI Desktop Host is unavailable. Start Codex through BOFT CLI; Web will not create an independent session instead.",
     );
   }
 

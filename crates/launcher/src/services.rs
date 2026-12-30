@@ -142,7 +142,7 @@ fn replace_outdated_with_policy(
         web_service::stop(options, expected_runtime)?;
     }
     if plan.restart_host {
-        println!("codexhost: switching Host to this version and installation");
+        println!("boft: switching Host to this version and installation");
         host_service::run(&options.host_arguments("restart"))?;
     }
     Ok(())
@@ -349,7 +349,7 @@ pub fn start_for_launch(options: &LaunchOptions, desktop_root: Option<&Path>) {
         Ok(options) => options,
         Err(error) => {
             if error.is::<crate::service_version::ServiceDowngradeBlocked>() {
-                eprintln!("codexhost: {error}");
+                eprintln!("boft: {error}");
             }
             record_failure(error.as_ref());
             return;
@@ -517,9 +517,9 @@ fn stop_all(options: &Options) -> Result<(), Box<dyn Error>> {
     println!(
         "{}",
         if running {
-            "codexhost services stopped"
+            "BOFT CLI services stopped"
         } else {
-            "No codexhost services are running"
+            "No BOFT CLI services are running"
         }
     );
     Ok(())

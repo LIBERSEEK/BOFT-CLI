@@ -126,7 +126,7 @@
   "page.searchPlaceholder": "예약, 프롬프트 또는 대상 검색…",
   "page.subtitle": "일정에 따라 Thread, 새 세션 또는 그룹 채팅으로 프롬프트를 자동 전송합니다.",
   "page.title": "예약 작업",
-  "page.unsupported.body": "예약 작업을 사용하려면 CodexHost를 업데이트하고 재시작하세요.",
+  "page.unsupported.body": "예약 작업을 사용하려면 BOFT CLI를 업데이트하고 재시작하세요.",
   "page.unsupported.title": "이 Host에서는 예약 작업을 지원하지 않습니다",
   "panel": "예약 작업",
   "panel.close": "예약 작업 닫기",

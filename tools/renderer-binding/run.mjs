@@ -22,8 +22,6 @@ export const RENDERER_PROBE_AGENTS = Object.freeze([
   "opencode",
   "grok",
   "antigravity",
-  "hermes",
-  "kiro-cli",
   "qoder",
   "qoder-cn",
   "zcode",

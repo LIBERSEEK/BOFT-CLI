@@ -126,7 +126,7 @@
   "page.searchPlaceholder": "スケジュール、プロンプト、ターゲットを検索…",
   "page.subtitle": "指定したスケジュールで Thread、新規 Session、グループチャットへ自動的にプロンプトを送信します。",
   "page.title": "スケジュール",
-  "page.unsupported.body": "スケジュールタスクを有効にするには、CodexHost を更新して再起動してください。",
+  "page.unsupported.body": "スケジュールタスクを有効にするには、BOFT CLI を更新して再起動してください。",
   "page.unsupported.title": "この Host はスケジュールに対応していません",
   "panel": "スケジュール",
   "panel.close": "スケジュールを閉じる",

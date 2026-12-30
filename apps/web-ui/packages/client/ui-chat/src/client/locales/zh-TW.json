@@ -188,7 +188,7 @@
   "linkMenu.openBrowser": "在瀏覽器中開啟",
   "linkMenu.openFile": "用預設應用程式開啟",
   "linkMenu.openFolder": "開啟所在資料夾",
-  "linkMenu.openInCodexhost": "在 codexhost 中開啟",
+  "linkMenu.openInCodexhost": "在 BOFT CLI 中開啟",
   "linkMenu.saveAs": "另存為…",
   "linkMenu.saveFailed": "無法啟動下載",
   "message.accountStopped": "任務已停止",

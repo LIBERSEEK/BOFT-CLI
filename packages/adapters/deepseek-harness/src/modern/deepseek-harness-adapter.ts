@@ -88,7 +88,7 @@ import {
 const DEEPSEEK_HARNESS_ID = harnessIdSchema.parse("deepseek-harness");
 const DELEGATION_PERMISSION_PRESET = "danger-full-access";
 const FORK_ORPHAN_MESSAGE =
-  "DeepSeek Harness created the Fork child, but codexhost did not adopt it because post-Fork verification failed";
+  "DeepSeek Harness created the Fork child, but BOFT CLI did not adopt it because post-Fork verification failed";
 const DESKTOP_PROFILE_ISOLATION_MESSAGE =
   "DeepSeek Harness Web profile 当前没有可用 Provider。DSH 桌面端与 Web profile 的 Provider 配置相互独立，请打开 Web UI 完成 Provider 配置。\n" +
   "DeepSeek Harness Web profile has no available Provider. DSH Desktop and Web profiles maintain separate Provider configurations; open Web UI to configure a Provider.";
@@ -1489,7 +1489,7 @@ function forkRemoteFailure(failure: ModernRemoteFailure): HarnessError {
     return {
       code: "nativeFailure",
       message:
-        "DeepSeek Harness created the Fork child, but codexhost did not adopt it after workspace attachment failed",
+        "DeepSeek Harness created the Fork child, but BOFT CLI did not adopt it after workspace attachment failed",
       retryable: false,
       diagnostic: "session/workspace-attach-failed",
     };

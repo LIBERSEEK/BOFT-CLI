@@ -7,6 +7,7 @@ const assets = new WebAssets({
   repoRoot: resolve(import.meta.dirname, "../../../apps/web-ui"),
   plugins: CLIENT_PLUGINS,
   globals: CLIENT_GLOBALS,
+  title: "BOFT CLI",
 });
 console.log(`entries: ${String(assets.graph.entries.length)}`);
 for (const batch of assets.graph.batches)

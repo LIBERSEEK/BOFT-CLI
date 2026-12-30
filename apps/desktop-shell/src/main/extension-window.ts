@@ -754,7 +754,7 @@ export function createExtensionWindowManager(
         width: validated.width,
         height: validated.height,
         ...(initialPosition ? { x: initialPosition.x, y: initialPosition.y } : {}),
-        title: "CodexHost Extension",
+        title: "BOFT CLI Extension",
         frame: false,
         transparent: true,
         hasShadow: false,

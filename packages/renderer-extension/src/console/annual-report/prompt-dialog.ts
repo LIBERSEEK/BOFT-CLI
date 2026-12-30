@@ -204,7 +204,7 @@ export function openAnnualReportPromptDialog(
           "span",
           { className: "ar-invite-brand" },
           createRendererSettingsIcon("ticket", 15),
-          h(ownerDocument, "span", {}, zh ? "CodexHost 年度手账" : "CodexHost Annual Journal"),
+          h(ownerDocument, "span", {}, zh ? "BOFT CLI 年度手账" : "BOFT CLI Annual Journal"),
         ),
         h(
           ownerDocument,

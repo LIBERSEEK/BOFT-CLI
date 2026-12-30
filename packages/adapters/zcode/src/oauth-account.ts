@@ -10,7 +10,7 @@ export async function readLoginChannel(
   const active = await credential("oauth:active_provider");
   if (active === "zai" || active === "zai_cn" || active === "bigmodel") return active;
   if (active)
-    throw new ZcodeCredentialError("The active ZCode login channel is not supported by CodexHost.");
+    throw new ZcodeCredentialError("The active ZCode login channel is not supported by BOFT CLI.");
 }
 
 const normalizedProfile = z.object({

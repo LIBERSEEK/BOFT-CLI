@@ -565,6 +565,7 @@ const assetOptions: WebAssetOptions =
         plugins: [],
         diskBackedBuiltins: true,
         globals: CLIENT_GLOBALS,
+        title: "BOFT CLI",
       }
     : {
         repoRoot: devWebUi ?? resolve(REPO_ROOT, "apps/web-ui"),
@@ -574,6 +575,7 @@ const assetOptions: WebAssetOptions =
         plugins: CLIENT_PLUGINS,
         diskBackedBuiltins: devWebUi === undefined,
         globals: { ...CLIENT_GLOBALS, __CODEXHOST_DEV_WEB_UI__: devWebUi !== undefined },
+        title: "BOFT CLI",
       };
 let builtInAssets: WebAssets | undefined = values["safe-mode"]
   ? undefined

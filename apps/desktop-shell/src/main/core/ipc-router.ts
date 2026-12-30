@@ -354,7 +354,7 @@ export function registerShellIpcHandlers(handlers: ShellIpcHandlers): () => void
     const frameUrl = event.senderFrame?.url ?? event.sender.getURL();
     const caller = handlers.resolveCaller(event.sender.id, frameUrl);
     if (!caller) {
-      throw new Error("Desktop shell IPC is only available on managed CodexHost windows");
+      throw new Error("Desktop shell IPC is only available on managed BOFT CLI windows");
     }
     const auth = authorizeIpcCommand(command, frameUrl, caller.originContext);
     if (!auth.ok) {

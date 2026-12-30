@@ -131,7 +131,7 @@ describe("standalone panel header close button", () => {
 
     const host = mount(createElement(RolesPage, { ...props, onOpenSettings }));
     const settingsBtn = host.querySelector<HTMLButtonElement>(
-      'button[aria-label="Open CodexHost settings"]',
+      'button[aria-label="Open BOFT CLI settings"]',
     );
     const closeBtn = host.querySelector<HTMLButtonElement>("[data-panel-close]");
     expect(settingsBtn?.parentElement).toBe(closeBtn?.parentElement);
@@ -146,7 +146,7 @@ describe("standalone panel header close button", () => {
     act(() => {
       activeRoot?.render(createElement(RolesPage, props));
     });
-    expect(host.querySelector('button[aria-label="Open CodexHost settings"]')).toBeNull();
+    expect(host.querySelector('button[aria-label="Open BOFT CLI settings"]')).toBeNull();
     expect(host.querySelector("[data-panel-close]")).not.toBeNull();
   });
 

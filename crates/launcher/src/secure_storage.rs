@@ -16,7 +16,7 @@ const DIRECTORY_FLAGS: OFlags = OFlags::RDONLY
 fn denied() -> io::Error {
     io::Error::new(
         io::ErrorKind::PermissionDenied,
-        "codexhost storage is not private and owned",
+        "BOFT CLI storage is not private and owned",
     )
 }
 
@@ -87,7 +87,7 @@ pub(super) fn read_bounded(file: &File, limit: usize) -> io::Result<Vec<u8>> {
     if bytes.len() > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "oversized codexhost storage file",
+            "oversized BOFT CLI storage file",
         ));
     }
     Ok(bytes)
@@ -137,12 +137,9 @@ pub(crate) enum SecureFileOpen {
 
 #[cfg(target_os = "linux")]
 fn parent_and_name(path: &Path) -> io::Result<(&Path, &std::ffi::OsStr)> {
-    path.parent().zip(path.file_name()).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "invalid codexhost storage path",
-        )
-    })
+    path.parent()
+        .zip(path.file_name())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid BOFT CLI storage path"))
 }
 
 /// Creates or verifies the owned child, without changing its parent's mode.

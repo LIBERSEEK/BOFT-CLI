@@ -386,7 +386,7 @@ export async function ensureWebReady(
       return observed.ready;
     }
     if (launcher.isStopping()) {
-      throw new Error("CodexHost is shutting down");
+      throw new Error("BOFT CLI is shutting down");
     }
     if (now() >= deadline) {
       throw new Error(`Web service readiness timed out. ${observed.error}`);

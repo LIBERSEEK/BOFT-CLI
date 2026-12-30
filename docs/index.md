@@ -69,7 +69,6 @@
 | 文档 | 内容与阅读时机 |
 | --- | --- |
 | [`harnesses/claude-code/claude-code-plan-mode.md`](harnesses/claude-code/claude-code-plan-mode.md) | Claude Code 规划模式、计划退出确认与权限状态边界；修改 Plan Mode 时阅读。 |
-| [`harnesses/claude-code/claude-code-long-context.md`](harnesses/claude-code/claude-code-long-context.md) | Claude 连接行的 1M 开关、Opus 5.5 的 `[1m]` 会话模型和网关仍接收原模型 id；修改 1M 上下文时阅读。 |
 | [`harnesses/claude-code/claude-code-thinking.md`](harnesses/claude-code/claude-code-thinking.md) | 思考摘要的实时流式显示、外层进度说明和历史投影；修改 Thinking 或 Narration 显示时阅读。 |
 | [`harnesses/claude-code/claude-code-edit-recovery.md`](harnesses/claude-code/claude-code-edit-recovery.md) | 最后一条消息编辑后的独立 Session、空历史保留和关闭语义；修改编辑恢复时阅读。 |
 | [`harnesses/claude-code/claude-code-background-terminals.md`](harnesses/claude-code/claude-code-background-terminals.md) | Claude 后台命令作为 Desktop 后台终端：原生通知结算、实时输出、历史叠加与所有权；修改后台命令时阅读。 |
@@ -160,7 +159,6 @@
 | --- | --- |
 | [`harnesses/grok/subagent-status-and-model.md`](harnesses/grok/subagent-status-and-model.md) | Grok Subagent 状态、Model、Transcript 与 Desktop 投影；修改 Grok Subagent 时阅读。 |
 | [`harnesses/grok/questions.md`](harnesses/grok/questions.md) | Grok 原生单选、多选和自由输入的 ACP 接线、答案回传、撤回与验证边界。 |
-| [`harnesses/grok/plan-review.md`](harnesses/grok/plan-review.md) | Grok `exit_plan_mode` 的计划审阅选项、答案验证与原生回执。 |
 | [`harnesses/grok/permission-modes.md`](harnesses/grok/permission-modes.md) | Grok 会话内权限切换、原生生效确认、失败处理与验证范围。 |
 
 ### Grok Bot
@@ -213,7 +211,7 @@
 | [`product/usage-metering.md`](product/usage-metering.md) | 外部 Harness 与官方 Codex 的会话用量、插件可选能力、实时刷新、费用、缓存命中、首字延迟及速度限制；修改计量、价格表或 `pricing.json` 时阅读。 |
 | [`product/release-announcement.md`](product/release-announcement.md) | 升级后弹出的更新公告：内容来自当前版本 GitHub Release 正文的主题、两端共用的已读记录、离线与手动查看；修改公告或 Release Notes 模板时阅读。 |
 | [`product/usage-statistics.md`](product/usage-statistics.md) | 控制台与 Desktop 内置设置的全局用量统计：独立 Codex 统计插件、各 Harness 原生会话去重、按模型 ID 读时计价与缓存；新增读取器或修改统计口径时阅读。 |
-| [`product/product-telemetry.md`](product/product-telemetry.md) | 匿名产品统计与远程访问渠道上报：采集字段白名单、绝不采集红线、本地随机匿名 ID、日切与增量去重及关闭方式。 |
+| [`product/product-telemetry.md`](product/product-telemetry.md) | 匿名产品统计（BOFT CLI 默认不上报）与远程访问渠道上报：采集字段白名单、绝不采集红线、本地随机匿名 ID、日切与增量去重及关闭方式。 |
 | [`product/codex-native-account-switching-design.md`](product/codex-native-account-switching-design.md) | 移除 Codex 多账号切换后的只读边界；修改 Codex 认证或账号路由时阅读。 |
 | [`architecture/renderer-settings-styling.md`](architecture/renderer-settings-styling.md) | 设置页 Tailwind CSS 使用边界、构建方式与编写规则；新增或改版设置页界面时阅读。 |
 | [`operations/codex-desktop-upgrade-diagnosis-playbook.md`](operations/codex-desktop-upgrade-diagnosis-playbook.md) | Desktop 更新后 Renderer、Bridge、Agent、Model、语言设置异常及输入性能的诊断流程，含 26.1027 主进程 Manager 路由；兼容性与交互性能回归时阅读。 |

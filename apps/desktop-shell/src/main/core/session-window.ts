@@ -54,7 +54,7 @@ export function sanitizeSessionWindowTitle(raw: string | null | undefined): stri
           .slice(0, MAX_TITLE_CHARS)
           .join("")
       : "";
-  return cleaned.length === 0 ? "CodexHost" : `${cleaned} — CodexHost`;
+  return cleaned.length === 0 ? "BOFT CLI" : `${cleaned} — BOFT CLI`;
 }
 
 export function buildSessionWindowUrl(baseUrl: string, route: string): string {

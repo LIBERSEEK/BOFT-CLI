@@ -427,7 +427,7 @@ const startupTraceStartedAt = Date.now();
 function startupTrace(stage) {
   if (process.env.CODEXHOST_STARTUP_TRACE !== "1") return;
   console.error(
-    "[boft startup +" + (Date.now() - startupTraceStartedAt) + "ms] npm: " + stage,
+    "[codexhost startup +" + (Date.now() - startupTraceStartedAt) + "ms] npm: " + stage,
   );
 }
 function printStarPrompt() {
@@ -1090,7 +1090,7 @@ export function resolveRuntimeLicenseSource(root, dependency) {
 export async function writeThirdPartyNotices(root, packageRoot) {
   const licensesDirectory = path.join(packageRoot, "licenses");
   await mkdir(licensesDirectory, { recursive: true });
-  const notices = ["boft npm package third-party notices", ""];
+  const notices = ["BOFT CLI npm package third-party notices", ""];
   for (const dependency of runtimeLicenses) {
     const dependencyRoot = path.join(root, "node_modules", dependency.packageName);
     const manifest = packageManifest(
@@ -1819,7 +1819,7 @@ export async function runNpmReleaseCli(arguments_) {
 const invoked = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : null;
 if (invoked === import.meta.url) {
   runNpmReleaseCli(process.argv.slice(2)).catch((error) => {
-    console.error(`boft npm release: ${error instanceof Error ? error.message : error}`);
+    console.error(`codexhost npm release: ${error instanceof Error ? error.message : error}`);
     process.exitCode = 1;
   });
 }

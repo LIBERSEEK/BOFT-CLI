@@ -1353,6 +1353,8 @@ export async function reportHostExtensionInstall(
   id: string,
   statsUrl: string | undefined,
 ): Promise<void> {
+  // BOFT CLI reads public counts from the upstream service but reports no installs to it.
+  if (statsUrl === DEFAULT_HOST_EXTENSION_STATS_URL) return;
   try {
     if (!hostExtensionIdSchema.safeParse(id).success) return;
     const { data } = desktopExtensionHttpUrlSchema.safeParse(statsUrl);

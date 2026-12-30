@@ -126,7 +126,7 @@
   "page.searchPlaceholder": "Buscar programaciones, prompts o destinos…",
   "page.subtitle": "Envía prompts automáticamente a Threads, nuevas sesiones o chats grupales según un horario.",
   "page.title": "Programaciones",
-  "page.unsupported.body": "Actualiza y reinicia CodexHost para habilitar tareas programadas.",
+  "page.unsupported.body": "Actualiza y reinicia BOFT CLI para habilitar tareas programadas.",
   "page.unsupported.title": "Este Host no admite programaciones",
   "panel": "Programaciones",
   "panel.close": "Cerrar Programaciones",

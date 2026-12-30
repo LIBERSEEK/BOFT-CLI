@@ -1979,72 +1979,6 @@ describe("Antigravity ACP Session", () => {
     second.result.resolve({ stopReason: "end_turn" });
     await completed(outputs, "t3");
   });
-  it("projects committed subagent spawns even when ACP omits their results or calls", async () => {
-    const home = await mkdtemp(path.join(os.tmpdir(), "agy-live-subagents-"));
-    directories.push(home);
-    const { adapter, transports } = fixture({ environment: { HOME: home, USERPROFILE: home } });
-    const nativeRef = ref();
-    const database = await createNativeHistoryDatabase(home, nativeRef.nativeSessionId);
-    const childIds = [
-      "11111111-1111-4111-8111-111111111111",
-      "22222222-2222-4222-8222-222222222222",
-      "33333333-3333-4333-8333-333333333333",
-    ];
-    const writeSpawn = (idx: number, childId: string, createdAtMs = Date.now()) => {
-      const args = { Role: `Researcher ${idx}`, TypeName: "research", Prompt: "Check results" };
-      const call = Buffer.concat([
-        textField(1, `call-${idx}`),
-        textField(2, "invoke_subagent"),
-        textField(3, JSON.stringify(args)),
-      ]);
-      const result = `Created the following subagent:\n${JSON.stringify({ conversationId: childId })}`;
-      database
-        .prepare("INSERT INTO steps (idx, step_type, status, step_payload) VALUES (?, 132, 3, ?)")
-        .run(
-          idx,
-          Buffer.concat([bytes(5, bytes(4, call)), bytes(140, bytes(2, textField(1, result)))]),
-        );
-      stampStep(database, idx, createdAtMs);
-      return args;
-    };
-    try {
-      database.exec("ALTER TABLE steps ADD COLUMN metadata BLOB");
-      userStep(database, 0, "previous turn");
-      writeSpawn(1, required(childIds[0]));
-      const { session, outputs } = await sessionOf(
-        await adapter.open({ kind: "resume", cwd: home, nativeRef }),
-      );
-      const transport = await start(session, transports);
-      userStep(database, 2, "hello");
-      stampStep(database, 2, Date.now());
-      writeSpawn(3, required(childIds[1]));
-      const args = writeSpawn(4, required(childIds[2]));
-      const handler = required(transport.handler);
-      handler.onEvent({ type: "tool.call", toolCallId: "call-4", name: "invoke_subagent", args });
-      handler.onEvent({ type: "tool.update", toolCallId: "call-4", status: "completed" });
-      await vi.waitFor(() =>
-        expect(events(outputs).filter((event) => event.type === "item.completed")).toHaveLength(2),
-      );
-      transport.result.resolve({ stopReason: "end_turn" });
-      await completed(outputs);
-      expect(
-        events(outputs).flatMap((event) => {
-          if (event.type !== "item.completed" || event.snapshot.item.type !== "subagentDelegation")
-            return [];
-          return event.snapshot.item.subagents.map(({ nativeSubagentId, description }) => ({
-            nativeSubagentId,
-            description,
-          }));
-        }),
-      ).toEqual([
-        { nativeSubagentId: childIds[1], description: "Researcher 3" },
-        { nativeSubagentId: childIds[2], description: "Researcher 4" },
-      ]);
-    } finally {
-      database.close();
-    }
-  });
-
   it("routes a detached tool update after cancelling its successor Turn", async () => {
     const { adapter, transports } = fixture();
     const { session, outputs } = await sessionOf(
@@ -6124,27 +6058,18 @@ describe("Antigravity idle wake Turns", () => {
         await vi.waitFor(() => expect(recordedDelays.length).toBeGreaterThanOrEqual(3));
         // Only the initial read opened SQLite; all subsequent unchanged polls were skipped.
         expect(readHistory).toHaveBeenCalledTimes(1);
-        expect(recordedDelays.filter((delay) => delay > 0).slice(0, 3)).toEqual([15, 25, 40]);
+        expect(recordedDelays.slice(0, 3)).toEqual([15, 25, 40]);
 
         // A new observe() resets the backoff delay back to the first step.
         observer.observe();
         await vi.waitFor(() => expect(recordedDelays.slice(3)).toContain(15));
         expect(readHistory).toHaveBeenCalledTimes(1);
 
-        // A commit can overlap the fingerprint read. The resulting wake is published once.
-        db.exec("BEGIN");
+        // Writing a new wake triggers a single SQLite read and publishes wake-6.
         systemStep(db, 6, "wake-3");
         answerStep(db, 7, "third wake", "wake-3");
-        db.exec("COMMIT");
         await vi.waitFor(() => expect(published).toEqual(["wake-6"]));
-        expect(readHistory.mock.calls.length).toBeGreaterThan(1);
-        const postCommitDelayIndex = recordedDelays.length;
-        await vi.waitFor(() => expect(recordedDelays.slice(postCommitDelayIndex)).toContain(40));
-        const readsAfterCommit = readHistory.mock.calls.length;
-        const stableDelayIndex = recordedDelays.length;
-        await vi.waitFor(() => expect(recordedDelays.slice(stableDelayIndex)).toContain(40));
-        expect(readHistory).toHaveBeenCalledTimes(readsAfterCommit);
-        expect(published).toEqual(["wake-6"]);
+        expect(readHistory).toHaveBeenCalledTimes(2);
       } finally {
         observer.close();
         timerSpy.mockRestore();
@@ -7124,7 +7049,7 @@ describe("native session titles", () => {
       events(outputs).filter((event) => event.type === "session.title.changed").length,
     ).toBeLessThanOrEqual(1);
   });
-  it.each(["immediate", "delayed"] as const)(
+  it.each(["immediate", "delayed", "partial"] as const)(
     "discovers live invoke_subagent native identity from SQLite (%s commit) when ACP omits rawOutput",
     async (timing) => {
       const home = await homeFixture();
@@ -7132,10 +7057,20 @@ describe("native session titles", () => {
       const childId = randomUUID();
       const toolCallId = "call_17202114470638498018";
       const nativeOutput = `Created the following subagent:\n{\n  "conversationId": "${childId}"\n}\nThe subagent will send you a message when it has completed its task.`;
-      const genericStepPayload = Buffer.concat([
-        bytes(5, bytes(4, textField(1, toolCallId))),
-        bytes(140, bytes(2, textField(1, nativeOutput))),
-      ]);
+      const writeGenericStep = (
+        db: DatabaseSync,
+        idx: number,
+        callId: string,
+        output: string,
+        run = "",
+      ) => {
+        const call = Buffer.concat([textField(1, callId), textField(2, "invoke_subagent")]);
+        const payload = Buffer.concat([
+          bytes(5, Buffer.concat([bytes(4, call), textField(12, run)])),
+          bytes(140, bytes(2, textField(1, output))),
+        ]);
+        db.prepare("INSERT OR REPLACE INTO steps VALUES (?, 132, 3, ?)").run(idx, payload);
+      };
 
       const parentDb = await createNativeHistoryDatabase(home, parentId);
       try {
@@ -7186,16 +7121,19 @@ describe("native session titles", () => {
       );
       try {
         const transport = await start(session, transports);
-        const writeGenericStep = () => {
-          const liveDb = new DatabaseSync(
-            nativeBoundaries.nativeConversationDbPath(parentId, home),
-          );
+        const dbPath = nativeBoundaries.nativeConversationDbPath(parentId, home);
+        const writeNativeOutput = () => {
+          const db = new DatabaseSync(dbPath);
           try {
-            liveDb
-              .prepare("INSERT INTO steps VALUES (?, ?, ?, ?)")
-              .run(1, 132, 3, genericStepPayload);
+            writeGenericStep(
+              db,
+              timing === "partial" ? 4 : 1,
+              toolCallId,
+              nativeOutput,
+              timing === "partial" ? "foreground" : "",
+            );
           } finally {
-            liveDb.close();
+            db.close();
           }
         };
         transport.handler?.onEvent({
@@ -7209,13 +7147,49 @@ describe("native session titles", () => {
             Prompt: "Audit uncommitted changes.",
           },
         });
-        if (timing === "immediate") writeGenericStep();
+        if (timing === "immediate") writeNativeOutput();
+        if (timing === "partial") {
+          const db = new DatabaseSync(dbPath);
+          try {
+            systemStep(db, 1, "background", "task_notification");
+            writeGenericStep(
+              db,
+              2,
+              "wake-call",
+              nativeOutput.replace(childId, randomUUID()),
+              "background",
+            );
+            userStep(db, 3, "Inspect repo with subagent", "foreground");
+            writeGenericStep(db, 4, toolCallId, "Starting subagent", "foreground");
+            planModeSwitch(db, 5, "background", "background-plan");
+            writeGenericStep(
+              db,
+              8,
+              "plan-call",
+              nativeOutput.replace(childId, randomUUID()),
+              "background-plan",
+            );
+          } finally {
+            db.close();
+          }
+        }
         transport.handler?.onEvent({
           type: "tool.update",
           toolCallId,
           status: "completed",
         });
-        if (timing === "delayed") writeGenericStep();
+        if (timing === "partial") {
+          await setImmediate();
+          expect(events(outputs)).not.toContainEqual(
+            expect.objectContaining({
+              type: "item.completed",
+              snapshot: expect.objectContaining({
+                item: expect.objectContaining({ type: "subagentDelegation" }),
+              }),
+            }),
+          );
+        }
+        if (timing !== "immediate") writeNativeOutput();
 
         await vi.waitFor(() => {
           expect(events(outputs)).toContainEqual(

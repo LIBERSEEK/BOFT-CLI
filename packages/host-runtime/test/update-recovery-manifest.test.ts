@@ -841,7 +841,7 @@ describe("bounded update shutdown cancellation and AppServerHost snapshot", () =
         release.resolve();
 
         const reply = await fixture.collector.waitFor((message) => message.id === 20);
-        expect(reply).toMatchObject({ error: { code: -32090, message: "CodexHost is stopping" } });
+        expect(reply).toMatchObject({ error: { code: -32090, message: "BOFT CLI is stopping" } });
         expect(executeSpy).not.toHaveBeenCalledWith(
           expect.objectContaining({ type: "turn.start" }),
         );
@@ -877,7 +877,7 @@ describe("bounded update shutdown cancellation and AppServerHost snapshot", () =
             operation,
             input: { threadId, task: "hi", message: "hi", harnessId: "pi" },
           }),
-        ).resolves.toMatchObject({ error: { code: -32090, message: "CodexHost is stopping" } });
+        ).resolves.toMatchObject({ error: { code: -32090, message: "BOFT CLI is stopping" } });
       }
 
       // Verify read/cancel/answer still pass through both SharedThreadOwner and external-only Host.
@@ -906,7 +906,7 @@ describe("bounded update shutdown cancellation and AppServerHost snapshot", () =
         });
         await expect(
           fixture.collector.waitFor((message) => message.id === id),
-        ).resolves.toMatchObject({ error: { code: -32090, message: "CodexHost is stopping" } });
+        ).resolves.toMatchObject({ error: { code: -32090, message: "BOFT CLI is stopping" } });
       }
     } finally {
       peer.close();

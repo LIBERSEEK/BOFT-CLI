@@ -697,7 +697,7 @@ export class PeerUpgradeCoordinator {
       if (!versionReachedTarget(liveVersion, upgradedTarget, previousVersion)) {
         const expectedLabel = upgradedTarget ? `v${upgradedTarget}` : "the new version";
         const detail = liveVersion
-          ? `Remote peer reconnected on v${liveVersion} instead of ${expectedLabel}; restart codexhost on that host to finish upgrading`
+          ? `Remote peer reconnected on v${liveVersion} instead of ${expectedLabel}; restart BOFT CLI on that host to finish upgrading`
           : `Could not verify the upgraded version (${expectedLabel}) after reconnecting`;
         this.setTrackedState(
           peerId,

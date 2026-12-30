@@ -17,7 +17,7 @@ try {
   await runDesktopController(options, abort.signal, undefined, lifecycle);
 } catch (error) {
   console.error(
-    `BOFT CLI Desktop Controller: ${error instanceof Error ? error.message : String(error)}`,
+    `codexhost Desktop Controller: ${error instanceof Error ? error.message : String(error)}`,
   );
   process.exitCode = 1;
 } finally {

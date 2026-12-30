@@ -245,7 +245,7 @@ fn preflight_macos(macos: &MacOsInstallation) -> Result<(), Box<dyn Error>> {
     {
         let display_path = canonical_app.as_deref().unwrap_or(&macos.app_path);
         return Err(format!(
-            "macOS application is running from App Translocation ({}); move codexhost.app to /Applications and reopen it before updating",
+            "macOS application is running from App Translocation ({}); move BOFT.app to /Applications and reopen it before updating",
             display_path.display()
         )
         .into());
@@ -1171,7 +1171,7 @@ printf '{{"schemaVersion":1,"version":"%s","distribution":"npm","target":"fixtur
             dmg_path: PathBuf::from("/tmp/codexhost.dmg"),
             artifact_sha256: "a".repeat(64),
             app_path: PathBuf::from(
-                "/private/var/folders/ab/cd/T/AppTranslocation/12345678-ABCD/d/codexhost.app",
+                "/private/var/folders/ab/cd/T/AppTranslocation/12345678-ABCD/d/BOFT.app",
             ),
         };
         let error = super::preflight_macos(&translocated)
@@ -1181,6 +1181,7 @@ printf '{{"schemaVersion":1,"version":"%s","distribution":"npm","target":"fixtur
             error.starts_with("macOS application is running from App Translocation"),
             "unexpected App Translocation error: {error}"
         );
+        assert!(error.ends_with("move BOFT.app to /Applications and reopen it before updating"));
     }
 
     #[cfg(target_os = "macos")]

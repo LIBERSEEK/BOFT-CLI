@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { accountCreditsSnapshotSchema, threadUsageSnapshotSchema } from "./thread-usage.js";
+import {
+  accountBalanceSnapshotSchema,
+  accountCreditsSnapshotSchema,
+  threadUsageSnapshotSchema,
+} from "./thread-usage.js";
 import {
   CODEX_RESET_CREDITS_CONSUME_METHOD,
   CODEX_RESET_CREDITS_ERROR_CODES,
@@ -100,6 +104,8 @@ export const codexAccountUsageResultSchema = z
     accountId: accountIdSchema,
     usage: threadUsageSnapshotSchema.nullable(),
     accountCredits: accountCreditsSnapshotSchema.optional(),
+    /** Prepaid funds of an API Account behind a custom Provider, which has no percentage quota. */
+    accountBalance: accountBalanceSnapshotSchema.optional(),
     freshness: z.enum(["live", "cached"]),
     observedAt: z.string().datetime().nullable(),
   })

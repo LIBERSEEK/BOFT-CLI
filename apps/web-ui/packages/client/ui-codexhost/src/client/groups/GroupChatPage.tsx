@@ -103,7 +103,7 @@ import {
 import {
   GroupLiveObserver,
   inspectSessionLatestTurn,
-  isSameGroupLiveTargetList,
+  sameLiveTargetList,
   type GroupLiveObserverTarget,
   type GroupLiveStopToken,
 } from "./live-observer.ts";
@@ -497,7 +497,7 @@ export function GroupChatPage({
         }
       }
     }
-    if (isSameGroupLiveTargetList(prevLiveTargetsRef.current, result)) {
+    if (sameLiveTargetList(prevLiveTargetsRef.current, result)) {
       return prevLiveTargetsRef.current;
     }
     prevLiveTargetsRef.current = result;

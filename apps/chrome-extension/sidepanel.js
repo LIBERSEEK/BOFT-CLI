@@ -9,8 +9,8 @@ const COPY = isZh
       unshareable: "当前页不可共享",
       stop: "断开",
       reload: "刷新界面",
-      offlineTitle: "未连接到本机 CodexHost",
-      offlineDesc: "请先在本机启动 CodexHost，然后点击重连即可直接在侧边栏对话并控制网页。",
+      offlineTitle: "未连接到本机 BOFT CLI",
+      offlineDesc: "请先在本机启动 BOFT CLI，然后点击重连即可直接在侧边栏对话并控制网页。",
       retry: "重新连接",
     }
   : {
@@ -19,8 +19,8 @@ const COPY = isZh
       unshareable: "Cannot share",
       stop: "Stop",
       reload: "Reload",
-      offlineTitle: "CodexHost is not connected",
-      offlineDesc: "Start CodexHost on this computer, then reconnect to chat and share tabs here.",
+      offlineTitle: "BOFT CLI is not connected",
+      offlineDesc: "Start BOFT CLI on this computer, then reconnect to chat and share tabs here.",
       retry: "Reconnect",
     };
 
@@ -57,7 +57,7 @@ function formatHost(url) {
   try {
     return new URL(url).hostname;
   } catch {
-    return url || "CodexHost";
+    return url || "BOFT CLI";
   }
 }
 
@@ -67,7 +67,7 @@ function render(state) {
 
   const active = state.activeTab;
   if (!active) {
-    activeTabLabel.textContent = "CodexHost";
+    activeTabLabel.textContent = "BOFT CLI";
     shareToggleBtn.disabled = true;
     shareToggleBtn.dataset.shared = "false";
     shareToggleBtn.textContent = COPY.unshareable;

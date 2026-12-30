@@ -415,7 +415,7 @@ export function createDefaultRendererSettingsPages(
     createDesktopExtensionsSettingsPage(messages, getDesktopExtensionsClient, pluginPages),
     createMobileWebPage(messages, getMobileWebClient),
     createRemoteConnectionsPage(messages, getRemoteConnections),
-    createAccountsSettingsPage(messages, getAccountClient, accountsOptions),
+    createAccountsSettingsPage(messages, getAccountClient, getDiagnostics, accountsOptions),
     createDelegationSettingsPage(messages, getDiagnostics, getDelegationClient),
     ...(harnessSchedules ? [createHarnessSchedulesPage(messages, harnessSchedules)] : []),
     createSessionImportSettingsPage(

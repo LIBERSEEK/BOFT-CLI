@@ -126,7 +126,7 @@
   "page.searchPlaceholder": "Zeitpläne, Prompts oder Ziele suchen…",
   "page.subtitle": "Prompts zeitgesteuert automatisch an Threads, neue Sessions oder Gruppenchats senden.",
   "page.title": "Zeitpläne",
-  "page.unsupported.body": "CodexHost aktualisieren und neu starten, um geplante Aufgaben zu aktivieren.",
+  "page.unsupported.body": "BOFT CLI aktualisieren und neu starten, um geplante Aufgaben zu aktivieren.",
   "page.unsupported.title": "Zeitpläne werden von diesem Host nicht unterstützt",
   "panel": "Zeitpläne",
   "panel.close": "Zeitpläne schließen",

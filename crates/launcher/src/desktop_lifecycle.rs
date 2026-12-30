@@ -420,7 +420,7 @@ impl Lifecycle {
 }
 
 fn legacy_recovery_hint(port: u16) -> Box<dyn std::error::Error> {
-    format!("Desktop control endpoint has no verified lifecycle record (port {port}); quit Codex Desktop, then run `lsof -nP -iTCP:{port} -sTCP:LISTEN` and `ps -ww -p <PID> -o command=`. Only if it is the old codexhost Node Controller (desktop-controller.mjs with --attachment-port {port}), quit that PID manually and retry. Do not stop an unrelated listener.").into()
+    format!("Desktop control endpoint has no verified lifecycle record (port {port}); quit Codex Desktop, then run `lsof -nP -iTCP:{port} -sTCP:LISTEN` and `ps -ww -p <PID> -o command=`. Only if it is the old BOFT CLI Node Controller (desktop-controller.mjs with --attachment-port {port}), quit that PID manually and retry. Do not stop an unrelated listener.").into()
 }
 
 fn legacy_processes(

@@ -73,7 +73,7 @@
   "delete.session.side.blocked": "Stop running Side Chats before starting deletion again.",
   "delete.session.side.busy": "Deletion stopped. Stop any running Side Chats and send or remove queued messages, then check the remaining Side Chats again.",
   "delete.session.side.confirm": "Delete all",
-  "delete.session.side.external": "External agents keep their native history. Only their CodexHost records are removed.",
+  "delete.session.side.external": "External agents keep their native history. Only their BOFT CLI records are removed.",
   "delete.session.side.failed": "Deletion stopped. Some Side Chats may already be deleted. Retrying will check the remaining Side Chats again.",
   "delete.session.side.single": "Deleting “{title}” requires deleting these Side Chats first. This cannot be undone.",
   "delete.session.side.subtree": "Deleting “{title}” and its {n} child sessions requires deleting these Side Chats first. This cannot be undone.",

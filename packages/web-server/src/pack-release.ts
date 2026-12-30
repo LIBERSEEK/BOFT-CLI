@@ -281,6 +281,7 @@ export async function packReleaseWebShared(options: {
     buildRoot: browserBuild,
     plugins: CLIENT_PLUGINS,
     globals: CLIENT_GLOBALS,
+    title: "BOFT CLI",
   }).exportPlugins(web);
 
   const chromeExtensionSource = join(root, "apps/chrome-extension");

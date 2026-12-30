@@ -181,7 +181,7 @@ export function parseHostExtensionManifest(value: unknown): HostExtensionManifes
   if (header.data.manifestVersion > 2)
     return {
       state: "incompatible",
-      error: `Manifest version ${header.data.manifestVersion} requires a newer codexhost`,
+      error: `Manifest version ${header.data.manifestVersion} requires a newer BOFT CLI`,
     };
   if (header.data.manifestVersion === 1) {
     const legacy = parseDesktopExtensionManifest(value);

@@ -376,7 +376,7 @@ function unsupportedResetError(error: unknown, peer: RemoteGroupPeer | undefined
   return new RpcError(
     "groups/unsupported",
     peer === undefined
-      ? "This Host version does not support resetting group member sessions; update codexhost and try again."
+      ? "This Host version does not support resetting group member sessions; update BOFT CLI and try again."
       : `Remote peer “${peer.displayName}” does not support resetting group member sessions; update the remote host.`,
   );
 }
@@ -902,7 +902,7 @@ export class WebGroups {
           "groups/unsupported",
           peer !== undefined
             ? "Remote peer does not support cancelling queued wakes; update the remote host."
-            : "Local host does not support cancelling queued wakes; update codexhost.",
+            : "Local host does not support cancelling queued wakes; update BOFT CLI.",
         );
       }
       const projected =
@@ -1853,7 +1853,7 @@ export class WebGroups {
           throw new RpcError(
             "groups/unsupported",
             peer === undefined
-              ? "This Host version does not support group room interaction responses; update codexhost and try again."
+              ? "This Host version does not support group room interaction responses; update BOFT CLI and try again."
               : `Remote peer “${peer.displayName}” does not support group room interaction responses; update the remote host.`,
           );
         }

@@ -67,7 +67,7 @@ describe("console Host client", () => {
         } else {
           await expect(client.request("codexhost/update/start", {})).rejects.toThrow(
             kind === "other"
-              ? "different codexhost installation"
+              ? "different BOFT CLI installation"
               : "does not identify its installation",
           );
           expect(requests).toBe(0);

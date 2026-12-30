@@ -126,7 +126,7 @@
   "page.searchPlaceholder": "Rechercher planifications, prompts ou cibles…",
   "page.subtitle": "Envoyez automatiquement des prompts à des Threads, de nouvelles Sessions ou des groupes selon un calendrier.",
   "page.title": "Planifications",
-  "page.unsupported.body": "Mettez à jour et redémarrez CodexHost pour activer les tâches planifiées.",
+  "page.unsupported.body": "Mettez à jour et redémarrez BOFT CLI pour activer les tâches planifiées.",
   "page.unsupported.title": "Les planifications ne sont pas prises en charge par ce Host",
   "panel": "Planifications",
   "panel.close": "Fermer les planifications",

@@ -16,7 +16,7 @@
   "go": "移動",
   "guide.description": "Web ページを閲覧します",
   "guide.title": "ブラウザ",
-  "load.disconnected": "CodexHost との接続が切断されました。再接続中…",
+  "load.disconnected": "BOFT CLI との接続が切断されました。再接続中…",
   "load.failed": "ページを読み込めませんでした。再読み込みするかシステムブラウザで開いてください。",
   "load.failed.detail": "ページの読み込みに失敗しました（{code}）：{description}",
   "load.failed.reason": "ページの読み込みに失敗しました：{description}",

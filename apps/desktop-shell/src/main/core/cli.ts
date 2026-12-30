@@ -332,7 +332,7 @@ export function parseCliOptions(
       : null);
 
   if (!dataDir) {
-    throw new Error("Cannot locate the CodexHost data directory");
+    throw new Error("Cannot locate the BOFT CLI data directory");
   }
 
   return {

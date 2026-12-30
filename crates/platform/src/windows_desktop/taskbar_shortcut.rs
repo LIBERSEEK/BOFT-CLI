@@ -93,7 +93,7 @@ impl WindowsTaskbarShortcut {
         // Running the bare npm package binary must not downgrade its managed entry.
         if !managed.target_changed && managed.npm_record.is_some() && self.npm.is_none() {
             return Err(PlatformError::Invalid(
-                "Run codexhost through its npm wrapper".into(),
+                "Run BOFT CLI through its npm wrapper".into(),
             ));
         }
         let expected_working_dir = self.expected_working_directory()?;
@@ -280,7 +280,7 @@ impl WindowsTaskbarShortcut {
 
     fn expected_working_directory(&self) -> Result<PathBuf, PlatformError> {
         let bin = self.target.parent().ok_or_else(|| {
-            PlatformError::Invalid("Invalid codexhost installation directory".into())
+            PlatformError::Invalid("Invalid BOFT CLI installation directory".into())
         })?;
         let root = bin.parent().unwrap_or(bin);
         let stable = self.cache.parent().unwrap_or(&self.cache);

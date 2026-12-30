@@ -357,7 +357,7 @@
   "markdown.linkMenu.openBrowser": "Открыть в браузере",
   "markdown.linkMenu.openFile": "Открыть в приложении по умолчанию",
   "markdown.linkMenu.openFolder": "Открыть папку с файлом",
-  "markdown.linkMenu.openInCodexhost": "Открыть в CodexHost",
+  "markdown.linkMenu.openInCodexhost": "Открыть в BOFT CLI",
   "markdown.linkMenu.previewImage": "Предпросмотр",
   "markdown.mermaid.close": "Закрыть",
   "markdown.mermaid.diagram": "Диаграмма",

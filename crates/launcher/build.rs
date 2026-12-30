@@ -4,6 +4,7 @@ use std::process::Command;
 
 const ENGLISH_US_LANG_ID: u16 = 0x0409;
 const COMPANY_NAME: &str = "LIBERSEEK";
+const PRODUCT_NAME: &str = "BOFT CLI";
 const LEGAL_COPYRIGHT: &str = "Copyright (c) codexhost contributors";
 
 fn main() {
@@ -22,7 +23,7 @@ fn main() {
     let icon = crate_root.join("assets/codexhost.ico");
     let manifest = crate_root.join("windows.manifest");
 
-    let launcher_resource = compile_bin_resource(
+    let codexhost_resource = compile_bin_resource(
         &crate_root,
         &out_dir,
         "codexhost",
@@ -31,7 +32,10 @@ fn main() {
         &icon,
         &manifest,
     );
-    println!("cargo:rustc-link-arg-tests={}", launcher_resource.display());
+    println!(
+        "cargo:rustc-link-arg-tests={}",
+        codexhost_resource.display()
+    );
     compile_bin_resource(
         &crate_root,
         &out_dir,
@@ -56,7 +60,7 @@ fn compile_bin_resource(
     resource
         .set_language(ENGLISH_US_LANG_ID)
         .set("CompanyName", COMPANY_NAME)
-        .set("ProductName", "BOFT CLI")
+        .set("ProductName", PRODUCT_NAME)
         .set("FileDescription", file_description)
         .set("OriginalFilename", original_filename)
         .set("InternalName", bin_name)

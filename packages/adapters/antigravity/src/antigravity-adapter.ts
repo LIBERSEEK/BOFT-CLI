@@ -124,7 +124,6 @@ import { AntigravityReplyBoundaries } from "./reply-boundaries.js";
 import { AntigravityReplyText } from "./reply-text.js";
 import {
   readNativeGenericToolOutputSync,
-  readNativeSubagentSpawns,
   readNativeStepWatermark,
   readNativeTurnCompactions,
 } from "./native-replay.js";
@@ -365,7 +364,6 @@ interface ActiveTurn {
   promptChain?: Promise<AntigravityPromptResult>[];
   firstOutputAtMs?: number;
   hasToolCalls?: boolean;
-  subagentSync?: Promise<void> | undefined;
   hasRawReply?: boolean;
   dbPath?: string;
   compactionAfterStep?: number;
@@ -2129,10 +2127,6 @@ export class AntigravitySession implements HarnessSession {
         this.#confirmedCount = confirmedCount;
         confirmedCheckpoint = key;
       }
-      if (outcome.status === "succeeded") {
-        await turn.subagentSync;
-        await this.#syncNativeSubagentSpawns(turn);
-      }
       await this.#trackUsageWork(
         Promise.resolve(this.#usageWork).then(() =>
           this.#collectUsage({
@@ -2216,13 +2210,9 @@ export class AntigravitySession implements HarnessSession {
     if (event.status === "completed" || event.status === "failed")
       this.#closeInteractions("cancelled", turn, false, event.toolCallId);
     if (turn.dbPath && turn.tracker.needsNativeSubagentLookup(event)) {
-      const nativeOutput = readNativeGenericToolOutputSync(
-        turn.dbPath,
-        event.toolCallId,
-        turn.compactionAfterStep ?? -1,
-      );
-      if (nativeOutput) {
-        this.#settleToolEvent(turn, { ...event, rawOutput: nativeOutput });
+      const completion = this.#readNativeSubagentCompletion(turn, event);
+      if (completion) {
+        this.#settleToolEvent(turn, completion);
         return;
       }
       if (!turn.ended && existsSync(turn.dbPath)) {
@@ -2232,21 +2222,10 @@ export class AntigravitySession implements HarnessSession {
     }
     this.#settleToolEvent(turn, event);
   }
-  async #settleToolEvent(turn: ActiveTurn, event: AntigravityToolEvent): Promise<void> {
+  #settleToolEvent(turn: ActiveTurn, event: AntigravityToolEvent): void {
     if (!turn.tracker || turn.cancelled) return;
-    const isSubagentCall = turn.tracker.isSubagentToolCall(event);
-    if (event.status === "completed" && isSubagentCall && turn.dbPath) {
-      turn.subagentSync ??= this.#syncNativeSubagentSpawns(turn).finally(() => {
-        turn.subagentSync = undefined;
-      });
-      await turn.subagentSync;
-      if (turn.cancelled || !turn.tracker) return;
-    }
     turn.tracker.handleToolEvent(event);
     if (event.status === "completed" || event.status === "failed") {
-      if (turn.tracker.awaitingSubagentId(event.toolCallId)) {
-        return;
-      }
       turn.detachedToolCallIds.delete(event.toolCallId);
       this.#toolOwners.delete(event.toolCallId);
       this.#markToolSettled(event.toolCallId);
@@ -2257,20 +2236,21 @@ export class AntigravitySession implements HarnessSession {
       }
     }
   }
-  async #syncNativeSubagentSpawns(turn: ActiveTurn): Promise<void> {
-    const { tracker, dbPath, compactionAfterStep, submittedAtMs, returnedAtMs } = turn;
-    if (!tracker || !dbPath || compactionAfterStep === undefined || submittedAtMs === undefined)
-      return;
-    const spawns = await readNativeSubagentSpawns(
-      dbPath,
-      compactionAfterStep,
-      submittedAtMs,
-      returnedAtMs ?? Date.now(),
+  #readNativeSubagentCompletion(
+    turn: ActiveTurn,
+    event: AntigravityToolEvent,
+  ): AntigravityToolEvent | undefined {
+    if (!turn.dbPath || !turn.tracker || this.#toolOwners.get(event.toolCallId) !== turn) return;
+    const rawOutput = readNativeGenericToolOutputSync(
+      turn.dbPath,
+      event.toolCallId,
+      turn.compactionAfterStep ?? -1,
     );
-    if (!this.#isCurrent(turn) || turn.cancelled) return;
-    for (const { call, result } of spawns) tracker.reconcileNativeSubagent(call, result);
+    if (!rawOutput) return;
+    const completion = { ...event, rawOutput };
+    // A committed tool row can contain preliminary output before its child ID is available.
+    return turn.tracker.needsNativeSubagentLookup(completion) ? undefined : completion;
   }
-
   #deferSubagentToolCompletion(
     turn: ActiveTurn,
     event: AntigravityToolEvent,
@@ -2285,15 +2265,9 @@ export class AntigravitySession implements HarnessSession {
     const timer = setTimeout(() => {
       pending.delete(event.toolCallId);
       if (turn.cancelled || turn.ended || !turn.tracker) return;
-      const nativeOutput = turn.dbPath
-        ? readNativeGenericToolOutputSync(
-            turn.dbPath,
-            event.toolCallId,
-            turn.compactionAfterStep ?? -1,
-          )
-        : undefined;
-      if (nativeOutput) {
-        this.#settleToolEvent(turn, { ...event, rawOutput: nativeOutput });
+      const completion = this.#readNativeSubagentCompletion(turn, event);
+      if (completion) {
+        this.#settleToolEvent(turn, completion);
         return;
       }
       this.#deferSubagentToolCompletion(turn, event, attempt + 1);
@@ -2309,14 +2283,7 @@ export class AntigravitySession implements HarnessSession {
     for (const { event, timer } of entries) {
       clearTimeout(timer);
       if (!settle || !turn.tracker || turn.cancelled) continue;
-      const nativeOutput = turn.dbPath
-        ? readNativeGenericToolOutputSync(
-            turn.dbPath,
-            event.toolCallId,
-            turn.compactionAfterStep ?? -1,
-          )
-        : undefined;
-      this.#settleToolEvent(turn, nativeOutput ? { ...event, rawOutput: nativeOutput } : event);
+      this.#settleToolEvent(turn, this.#readNativeSubagentCompletion(turn, event) ?? event);
     }
   }
   #appendText(turn: ActiveTurn, type: "agentMessage" | "reasoning", text: string): void {

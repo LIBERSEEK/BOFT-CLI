@@ -4,7 +4,7 @@ import { RpcError } from "./transport.ts";
 import { nativeProjectWorkspaceId } from "./workspaces.ts";
 
 export const PROJECTLESS_UNSUPPORTED_MESSAGE =
-  "Update CodexHost on the remote peer to start without a project.";
+  "Update BOFT CLI on the remote peer to start without a project.";
 
 type PeerRpc = (method: string, params: object) => Promise<Record<string, unknown>>;
 type StartSelectedOp = Extract<c.RemoteSessionOperation, { kind: "startSelected" }>;
@@ -87,10 +87,7 @@ export function resolveRemoteProjectTarget<THost extends RemoteProjectHost>(
       );
     }
     if (!host.epoch) {
-      throw new RpcError(
-        "remote/unsupported",
-        "Update CodexHost Desktop to create remote Threads.",
-      );
+      throw new RpcError("remote/unsupported", "Update BOFT CLI Desktop to create remote Threads.");
     }
     if (!project) {
       if (!supportsProjectless(host.hostId)) {

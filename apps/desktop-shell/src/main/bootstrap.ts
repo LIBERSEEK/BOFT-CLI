@@ -53,7 +53,7 @@ export function resolveShellEntry(
       return fs.realpathSync(bundledFallback);
     }
     throw new Error(
-      `Cannot locate bundled CodexHost desktop shell entry at ${defaultEntry} or ${bundledFallback}`,
+      `Cannot locate bundled BOFT CLI desktop shell entry at ${defaultEntry} or ${bundledFallback}`,
     );
   }
 

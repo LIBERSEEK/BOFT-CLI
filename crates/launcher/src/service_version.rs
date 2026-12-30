@@ -155,7 +155,7 @@ impl Display for ServiceDowngradeBlocked {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "Refusing to downgrade the running CodexHost {} from v{} ({}) to older v{} ({}). Launch the newer installation instead, or uninstall duplicate older installations (for example, an older app bundle or npm install) before retrying.",
+            "Refusing to downgrade the running BOFT CLI {} from v{} ({}) to older v{} ({}). Launch the newer installation instead, or uninstall duplicate older installations (for example, an older app bundle or npm install) before retrying.",
             self.service,
             self.running_version,
             self.running_runtime.display(),

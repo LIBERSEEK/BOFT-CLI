@@ -15,7 +15,7 @@
   "error.outsideWorkspace": "Ese directorio está fuera del espacio de trabajo, así que la barra lateral no lo leerá.",
   "error.remoteOffline": "El Host remoto está desconectado o desactivado. Reconecta y reintenta.",
   "error.remoteUnsupported": "La exploración de archivos del espacio de trabajo no es compatible con este Host remoto.",
-  "error.remoteUpgradeRequired": "El Host remoto ejecuta una versión anterior sin soporte para explorar archivos del espacio de trabajo. Actualiza codexhost en el Host remoto.",
+  "error.remoteUpgradeRequired": "El Host remoto ejecuta una versión anterior sin soporte para explorar archivos del espacio de trabajo. Actualiza BOFT CLI en el Host remoto.",
   "error.unavailable": "Error de lectura: {message}",
   "filter.all": "Todos",
   "filter.changed": "Modificados",

@@ -311,7 +311,7 @@ describe("remote Host lifecycle", () => {
       });
       await expect(
         restartRemoteHost({ platform: "linux", environment: { HOME: home } }),
-      ).rejects.toThrow(state === "conflict" ? "not owned by codexhost" : "owner does not match");
+      ).rejects.toThrow(state === "conflict" ? "not owned by BOFT CLI" : "owner does not match");
     },
   );
 
@@ -539,7 +539,7 @@ describe("remote Host lifecycle", () => {
 
       await expect(
         stopRemoteHost({ platform: "linux", environment: { HOME: home } }),
-      ).rejects.toThrow("not owned by codexhost");
+      ).rejects.toThrow("not owned by BOFT CLI");
       expect(terminate).not.toHaveBeenCalled();
     },
   );

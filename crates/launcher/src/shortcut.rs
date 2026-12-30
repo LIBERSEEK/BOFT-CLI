@@ -17,6 +17,10 @@ use crate::installation_layout::is_source_checkout_build;
 use crate::{NPM_LAUNCHER_PATH_ENV, NPM_NODE_PATH_ENV};
 use crate::{NPM_PACKAGE_ROOT_ENV, host_service, startup_record};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[path = "legacy_shortcut.rs"]
+mod legacy_shortcut;
+
 pub const USAGE: &str = "boft shortcut install|remove|status [--json]\n  \
     boft shortcut install|remove --windows-taskbar\n\
     Windows automatically syncs the ChatGPT taskbar shortcut on Desktop launch.\n\
@@ -28,7 +32,7 @@ const NO_PROMPT_ENV: &str = "CODEXHOST_NO_SHORTCUT_PROMPT";
 #[cfg(target_os = "macos")]
 const MACOS_SHORTCUT_DIR_ENV: &str = "CODEXHOST_SHORTCUT_DIR";
 #[cfg(any(target_os = "macos", test))]
-const MACOS_BUNDLE_NAME: &str = "codexhost.app";
+const MACOS_BUNDLE_NAME: &str = "BOFT CLI.app";
 #[cfg(any(target_os = "macos", test))]
 const MACOS_MARKER_FILE: &str = ".codexhost-npm-shortcut";
 #[cfg(target_os = "windows")]
@@ -188,14 +192,14 @@ pub fn maybe_prompt_on_first_run() {
     let chinese = prefers_chinese();
     let question = if cfg!(target_os = "macos") {
         if chinese {
-            "是否在「应用程序」(~/Applications) 创建 CodexHost 图标（支持 Spotlight 搜索）？[Y/n] "
+            "是否在「应用程序」(~/Applications) 创建 BOFT CLI 图标（支持 Spotlight 搜索）？[Y/n] "
         } else {
-            "Create a CodexHost app icon in ~/Applications (for Spotlight & Launchpad)? [Y/n] "
+            "Create a BOFT CLI app icon in ~/Applications (for Spotlight & Launchpad)? [Y/n] "
         }
     } else if chinese {
-        "是否在桌面和开始菜单创建 CodexHost 快捷方式？[Y/n] "
+        "是否在桌面和开始菜单创建 BOFT CLI 快捷方式？[Y/n] "
     } else {
-        "Create Desktop and Start Menu shortcuts for CodexHost? [Y/n] "
+        "Create Desktop and Start Menu shortcuts for BOFT CLI? [Y/n] "
     };
 
     let answer = match prompt_yes_no(io::stdin().lock(), io::stdout().lock(), question) {
@@ -213,23 +217,23 @@ pub fn maybe_prompt_on_first_run() {
                     .collect::<Vec<_>>()
                     .join(", ");
                 if chinese {
-                    println!("已创建 CodexHost 图标：{joined}");
-                    println!("随时可运行 `codexhost shortcut remove` 移除。");
+                    println!("已创建 BOFT CLI 图标：{joined}");
+                    println!("随时可运行 `boft shortcut remove` 移除。");
                 } else {
-                    println!("Created CodexHost shortcut: {joined}");
-                    println!("Run `codexhost shortcut remove` anytime to remove it.");
+                    println!("Created BOFT CLI shortcut: {joined}");
+                    println!("Run `boft shortcut remove` anytime to remove it.");
                 }
             }
             Err(error) => {
-                eprintln!("codexhost: could not create shortcut: {error}");
+                eprintln!("boft: could not create shortcut: {error}");
             }
         }
     } else {
         let _ = PromptRecord::new(PromptDecision::Declined).save(&data_dir);
         if chinese {
-            println!("已跳过。随时可运行 `codexhost shortcut install` 创建图标。");
+            println!("已跳过。随时可运行 `boft shortcut install` 创建图标。");
         } else {
-            println!("Skipped. Run `codexhost shortcut install` anytime to create it later.");
+            println!("Skipped. Run `boft shortcut install` anytime to create it later.");
         }
     }
 }
@@ -290,9 +294,11 @@ pub fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         }
         [action] if action == "remove" => {
             let removed = remove_shortcuts()?;
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            let removed = [removed, legacy_shortcut::remove()?].concat();
             let _ = PromptRecord::new(PromptDecision::Declined).save(&data_dir);
             if removed.is_empty() {
-                println!("no managed codexhost shortcut found");
+                println!("no managed BOFT CLI shortcut found");
             } else {
                 for path in removed {
                     println!("removed {}", path.display());
@@ -423,7 +429,7 @@ fn macos_shortcut_info_plist(version: &str, has_icon: bool) -> String {
 <plist version="1.0">
 <dict>
   <key>CFBundleDisplayName</key>
-  <string>CodexHost</string>
+  <string>BOFT CLI</string>
   <key>CFBundleExecutable</key>
   <string>codexhost</string>
 {icon_entry}  <key>CFBundleIdentifier</key>
@@ -431,7 +437,7 @@ fn macos_shortcut_info_plist(version: &str, has_icon: bool) -> String {
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>CodexHost</string>
+  <string>BOFT CLI</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -445,7 +451,7 @@ fn macos_shortcut_info_plist(version: &str, has_icon: bool) -> String {
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>CodexHost uses the microphone for voice input.</string>
+  <string>BOFT CLI uses the microphone for voice input.</string>
 </dict>
 </plist>
 "#
@@ -482,7 +488,7 @@ fn macos_shortcut_launcher_script(
     lines.push(format!("if [ -x {quoted_exe} ]; then"));
     lines.push(format!("  exec {quoted_exe} \"$@\""));
     lines.push("fi".to_string());
-    lines.push("exec codexhost \"$@\"".to_string());
+    lines.push("exec boft \"$@\"".to_string());
     lines.push(String::new());
     lines.join("\n")
 }
@@ -600,7 +606,7 @@ fn write_macos_shortcut_bundle(
 }
 
 #[cfg(target_os = "macos")]
-fn install_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
+fn install_current_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let executable = env::current_exe()?.canonicalize()?;
     let node_path = env::var_os(NPM_NODE_PATH_ENV).map(PathBuf::from);
     let npm_launcher_path = env::var_os(NPM_LAUNCHER_PATH_ENV).map(PathBuf::from);
@@ -659,8 +665,8 @@ fn windows_shortcut_paths() -> Result<Vec<PathBuf>, Box<dyn Error>> {
         PathBuf::from(profile).join("Desktop")
     };
     Ok(vec![
-        desktop.join("CodexHost.lnk"),
-        windows_start_menu_dir()?.join("CodexHost.lnk"),
+        desktop.join("BOFT CLI.lnk"),
+        windows_start_menu_dir()?.join("BOFT CLI.lnk"),
     ])
 }
 
@@ -694,11 +700,11 @@ fn build_windows_shortcut_script(
          $shortcut.Arguments = '--start-menu'; \
          $shortcut.WorkingDirectory = {workdir}; \
          $shortcut.IconLocation = {icon}; \
-         $shortcut.Description = 'CodexHost'; \
+         $shortcut.Description = 'BOFT CLI'; \
          $shortcut.Save(); \
          $saved = $shell.CreateShortcut({path}); \
          if ($saved.TargetPath -ne {target} -or $saved.Arguments -ne '--start-menu') {{ \
-             throw 'CodexHost shortcut verification failed' \
+             throw 'BOFT CLI shortcut verification failed' \
          }}",
         path = powershell_single_quote(&shortcut_path.to_string_lossy()),
         target = powershell_single_quote(&target_exe.to_string_lossy()),
@@ -746,7 +752,7 @@ pub(crate) fn leave_npm_platform_working_directory() {
 }
 
 #[cfg(target_os = "windows")]
-fn install_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
+fn install_current_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     // current_exe is absolute on Windows, and canonicalize or a verbatim
     // parent launch can add a `\\?\` prefix that WScript.Shell rejects when
     // setting TargetPath.
@@ -795,8 +801,17 @@ fn remove_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     Ok(removed)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn install_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    let paths = install_current_shortcuts()?;
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if let Err(error) = legacy_shortcut::remove() {
+        eprintln!("boft: could not remove legacy shortcuts: {error}");
+    }
+    Ok(paths)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn install_current_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     Err("desktop shortcuts are only supported on macOS and Windows".into())
 }
 
@@ -888,8 +903,8 @@ mod tests {
 
         assert!(is_managed_macos_shortcut(&bundle));
         let plist = fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap();
-        assert!(plist.contains("<key>CFBundleDisplayName</key>\n  <string>CodexHost</string>"));
-        assert!(plist.contains("<key>CFBundleName</key>\n  <string>CodexHost</string>"));
+        assert!(plist.contains("<key>CFBundleDisplayName</key>\n  <string>BOFT CLI</string>"));
+        assert!(plist.contains("<key>CFBundleName</key>\n  <string>BOFT CLI</string>"));
         assert!(plist.contains("<key>CFBundleExecutable</key>\n  <string>codexhost</string>"));
         assert!(plist.contains("com.codexhost.npm-shortcut"));
         assert!(plist.contains("<string>codexhost.icns</string>"));

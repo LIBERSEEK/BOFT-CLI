@@ -56,12 +56,12 @@ it.each([
   [
     "zh-CN",
     "pre-update service shutdown timed out after 60s; service recovery succeeded; updater log: /tmp/updater.log",
-    "更新前停止 codexhost 服务超时，未进行安装。服务已恢复，可继续使用。",
+    "更新前停止 BOFT CLI 服务超时，未进行安装。服务已恢复，可继续使用。",
   ],
   [
     "zh-CN",
-    "macOS application is running from App Translocation (/private/var/folders/x/AppTranslocation/1/d/codexhost.app)",
-    "当前应用正从系统临时隔离目录运行，无法自动更新。请将 codexhost.app 移至「应用程序」目录后重新打开再试。",
+    "macOS application is running from App Translocation (/private/var/folders/x/AppTranslocation/1/d/BOFT.app); move BOFT.app to /Applications and reopen it before updating",
+    "当前应用正从系统临时隔离目录运行，无法自动更新。请将 BOFT.app 移至「应用程序」目录后重新打开再试。",
   ],
   [
     "zh-CN",

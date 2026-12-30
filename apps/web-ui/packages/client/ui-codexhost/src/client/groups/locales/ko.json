@@ -357,7 +357,7 @@
   "markdown.linkMenu.openBrowser": "브라우저에서 열기",
   "markdown.linkMenu.openFile": "기본 앱으로 열기",
   "markdown.linkMenu.openFolder": "상위 폴더 열기",
-  "markdown.linkMenu.openInCodexhost": "CodexHost에서 열기",
+  "markdown.linkMenu.openInCodexhost": "BOFT CLI에서 열기",
   "markdown.linkMenu.previewImage": "이미지 미리보기",
   "markdown.mermaid.close": "닫기",
   "markdown.mermaid.diagram": "다이어그램",

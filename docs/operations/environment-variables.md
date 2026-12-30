@@ -12,8 +12,8 @@
 | `CODEXHOST_PLUGIN_DIRECTORY` | 覆盖用户侧 Harness 插件扫描目录（不影响发行包内置 `plugins/`）。 | `<数据目录>/plugins`（必须为绝对路径） | 无 |
 | `CODEXHOST_WORKTREES_DIR` | 覆盖委派 `--worktree` 与群聊隔离工作区创建独立 Git worktree 的统一根目录（高于设置页自定义目录）。 | `${数据目录}-worktrees`（默认 `~/.codexhost-worktrees`，跨盘自动分流至 `<卷根>/.codexhost-worktrees`） | 支持 UI 配置（设置页「资源管理 → 存储与 Worktrees」/ `<数据目录>/worktree-storage-v1.json`） |
 | `CODEXHOST_UI_LOCALE` | 覆盖启动器、控制台与 Web 配对提示的界面语言。 | 跟随系统 `LC_ALL` / `LANG`（如 `zh-CN`、`en-US`） | Web 界面语言可在 Web 设置页切换 |
-| `CODEXHOST_TELEMETRY` | 控制匿名产品统计开关；设为禁用值立即停止全部出站上报。 | 默认开启；支持 `0` / `false` / `off` / `no` / `none` 关闭 | `<数据目录>/telemetry-v1.json`（`"enabled": false`） |
-| `CODEXHOST_TELEMETRY_URL` | 覆盖匿名产品统计上报基址，或设为 `off` 关闭上报。 | 官方默认端点；支持 `http(s)://...` 或 `off` | `<数据目录>/telemetry-v1.json` |
+| `CODEXHOST_TELEMETRY` | 控制匿名产品统计开关；设为禁用值立即停止全部出站上报。 | 仅在设置了 `CODEXHOST_TELEMETRY_URL` 时有上报可关；支持 `0` / `false` / `off` / `no` / `none` 关闭 | `<数据目录>/telemetry-v1.json`（`"enabled": false`） |
+| `CODEXHOST_TELEMETRY_URL` | 设置匿名产品统计上报基址。 | 默认为空，不上报；支持 `http(s)://...` 或 `off` | `<数据目录>/telemetry-v1.json` |
 | `CODEXHOST_CONSOLE` | 控制随启本地控制台是否启动、打开与输出地址。 | 默认开启；设为 `0` 关闭 | 无 |
 | `CODEXHOST_CONSOLE_PORT` | 指定本地控制台监听端口（固定绑定 `127.0.0.1`）。 | `4399`（整数 `1024`–`65535`） | 无 |
 | `CODEXHOST_THREAD_LIST_STATE_DB_FAST_PATH` | 控制官方 `thread/list` 自动启用 `useStateDbOnly` 快速路径（仅影响未显式指定 `useStateDbOnly` 的新建非归档降序无搜索查询，不覆盖显式请求或已有续页游标）。 | 默认开启；设为 `0` 关闭自动快速路径 | 无 |
@@ -38,7 +38,7 @@
 | `CODEXHOST_GH_COMMAND` | 覆盖更新检查调用 GitHub CLI（`gh`）的可执行文件路径。 | 自动在 `PATH` 及常见目录查找 `gh` | 无 |
 | `CODEXHOST_DESKTOP_EXTENSIONS_CATALOG_URL` | 覆盖扩展市场主索引地址（需为有效 `https://` URL）。 | 官方主索引地址 | 无 |
 | `CODEXHOST_DESKTOP_EXTENSIONS_CATALOG_MIRROR_URL` | 配合自定义主索引覆盖扩展市场镜像索引地址（需为有效 `https://` URL）。 | 官方镜像索引地址 | 无 |
-| `CODEXHOST_DESKTOP_EXTENSIONS_STATS_URL` | 覆盖扩展安装统计上报地址，或关闭上报。 | 官方统计地址（自定义主索引时默认关闭）；设为 `0` / `false` / `off` / `none` 关闭 | 无 |
+| `CODEXHOST_DESKTOP_EXTENSIONS_STATS_URL` | 覆盖扩展市场统计地址（读取下载量与点赞、上报安装次数），或整体关闭。 | 默认只读取官方统计地址，不上报安装次数（自定义主索引时默认关闭）；自定义地址会收到安装次数；设为 `0` / `false` / `off` / `none` 关闭 | 无 |
 
 ## Web、远程访问与自建中转
 

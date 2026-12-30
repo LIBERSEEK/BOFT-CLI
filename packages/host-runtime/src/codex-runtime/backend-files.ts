@@ -3,7 +3,7 @@ import path from "node:path";
 
 // Fixed text is safe to carry in a WebSocket close reason (under 123 UTF-8 bytes).
 export const CODEX_RUNTIME_REMOVED_MESSAGE =
-  "Codex runtime files removed. Run codexhost stop, then restart CodexHost. Stopping interrupts Host tasks.";
+  "Codex runtime files removed. Run boft stop, then restart BOFT CLI. Stopping interrupts Host tasks.";
 
 export class CodexRuntimeFilesRemovedError extends Error {
   constructor() {

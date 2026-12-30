@@ -156,6 +156,7 @@ const assets = new WebAssets({
   repoRoot: frontendRoot,
   plugins: CLIENT_PLUGINS,
   globals: CLIENT_GLOBALS,
+  title: "BOFT CLI",
 });
 const plugins = assets.exportPlugins(join(out, "web"));
 
@@ -357,7 +358,7 @@ writeFileSync(
 );
 writeFileSync(
   join(out, "README.md"),
-  `# CodexHost Web ${version}
+  `# BOFT CLI Web ${version}
 
     node app/server.mjs [--host 0.0.0.0] [--port 4400] [--public-url <http(s)://host>] [--trusted-proxy <ip>[,<ip>...]] [--adapters <dir>[,<dir>...]]
 

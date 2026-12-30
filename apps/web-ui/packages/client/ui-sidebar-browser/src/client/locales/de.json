@@ -16,7 +16,7 @@
   "go": "Los",
   "guide.description": "Webseiten durchsuchen",
   "guide.title": "Browser",
-  "load.disconnected": "Verbindung zu CodexHost verloren; wird neu verbunden…",
+  "load.disconnected": "Verbindung zu BOFT CLI verloren; wird neu verbunden…",
   "load.failed": "Die Seite konnte nicht geladen werden; neu laden oder im Systembrowser öffnen.",
   "load.failed.detail": "Laden der Seite fehlgeschlagen ({code}): {description}",
   "load.failed.reason": "Laden der Seite fehlgeschlagen: {description}",

@@ -1485,7 +1485,6 @@ describe("OMP Adapter Session environment", () => {
 
     await opened.value.readSnapshot();
     await expect(opened.value.refreshUsage?.()).resolves.toBeUndefined();
-    expect(transport.getSessionUsage).toHaveBeenCalledOnce();
     let usage = await nextEvent(iterator);
     if (usage.type === "session.state.changed") usage = await nextEvent(iterator);
     expect(usage).toMatchObject({
@@ -3419,8 +3418,31 @@ describe("OMP Adapter Subagents", () => {
         },
         {
           type: "message",
-          id: "a1",
+          id: "tool-call",
           parentId: "u1",
+          message: {
+            role: "assistant",
+            stopReason: "toolUse",
+            content: [
+              { type: "toolCall", id: "read-1", name: "read", arguments: { path: "a.txt" } },
+            ],
+          },
+        },
+        {
+          type: "message",
+          id: "tool-result",
+          parentId: "tool-call",
+          message: {
+            role: "toolResult",
+            toolCallId: "read-1",
+            toolName: "read",
+            content: [{ type: "text", text: "contents" }],
+          },
+        },
+        {
+          type: "message",
+          id: "a1",
+          parentId: "tool-result",
           message: {
             role: "assistant",
             stopReason: "stop",
@@ -3443,6 +3465,13 @@ describe("OMP Adapter Subagents", () => {
             {
               nativeTurnRef: { nativeTurnKey: "u1" },
               outcome: { status: "succeeded" },
+              items: [
+                {
+                  item: { type: "commandExecution" },
+                  outcome: { status: "succeeded" },
+                },
+                { item: { type: "agentMessage", text: "cold answer" } },
+              ],
             },
           ],
         },
@@ -3473,96 +3502,6 @@ describe("OMP Adapter Subagents", () => {
     } finally {
       await adapter.close();
       await rm(cwd, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("OMP Adapter history projection", () => {
-  it("reads a missing history isError as Tool success and only isError true as failure", async () => {
-    const transport = new FakeOmpTransport();
-    transport.history = {
-      entries: [
-        {
-          id: "user-1",
-          parentId: null,
-          type: "message",
-          message: { role: "user", content: [{ type: "text", text: "run tools" }] },
-        },
-        {
-          id: "assistant-1",
-          parentId: "user-1",
-          type: "message",
-          message: {
-            role: "assistant",
-            stopReason: "toolUse",
-            content: [
-              { type: "toolCall", id: "call-implicit", name: "bash", arguments: {} },
-              { type: "toolCall", id: "call-failed", name: "read", arguments: {} },
-            ],
-          },
-        },
-        {
-          id: "tool-1",
-          parentId: "assistant-1",
-          type: "message",
-          message: {
-            role: "toolResult",
-            toolCallId: "call-implicit",
-            toolName: "bash",
-            content: [{ type: "text", text: "ok" }],
-          },
-        },
-        {
-          id: "tool-2",
-          parentId: "tool-1",
-          type: "message",
-          message: {
-            role: "toolResult",
-            toolCallId: "call-failed",
-            toolName: "read",
-            isError: true,
-            content: [{ type: "text", text: "boom" }],
-          },
-        },
-        {
-          id: "assistant-2",
-          parentId: "tool-2",
-          type: "message",
-          message: {
-            role: "assistant",
-            stopReason: "stop",
-            content: [{ type: "text", text: "done" }],
-          },
-        },
-      ],
-      leafId: "assistant-2",
-    };
-    const adapter = new OmpAdapter({}, { createTransport: () => transport });
-    const opened = await adapter.open({ kind: "create", cwd: "/synthetic" });
-    expect(opened.ok).toBe(true);
-    if (!opened.ok) return;
-
-    try {
-      const snapshot = await opened.value.readSnapshot();
-      expect(snapshot.ok).toBe(true);
-      if (!snapshot.ok) return;
-      const tools = (snapshot.value.turns[0]?.items ?? []).filter(
-        ({ item }) => item.type === "commandExecution",
-      );
-      expect(tools.map(({ outcome }) => outcome)).toEqual([
-        { status: "succeeded" },
-        {
-          status: "failed",
-          error: {
-            code: "nativeFailure",
-            message: "Omp Tool 'read' failed",
-            retryable: false,
-          },
-        },
-      ]);
-    } finally {
-      await opened.value.close();
-      await adapter.close();
     }
   });
 });

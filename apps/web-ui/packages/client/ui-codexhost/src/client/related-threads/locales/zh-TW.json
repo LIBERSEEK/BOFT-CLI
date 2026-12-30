@@ -119,7 +119,7 @@
   "sidechat.delete": "刪除側邊聊天",
   "sidechat.deleteActive": "請先停止此側邊聊天，再刪除。",
   "sidechat.deleteCodex": "Codex 將刪除此側邊聊天。主對話和其他側邊聊天不受影響。",
-  "sidechat.deleteExternal": "將從 CodexHost 移除此側邊聊天，並清除尚未傳送給外部智慧體的暫存上下文。智慧體的原生歷程、主對話和其他側邊聊天不受影響。",
+  "sidechat.deleteExternal": "將從 BOFT CLI 移除此側邊聊天，並清除尚未傳送給外部智慧體的暫存上下文。智慧體的原生歷程、主對話和其他側邊聊天不受影響。",
   "sidechat.deleteFailed": "無法確認刪除結果，請重新整理清單後重試。",
   "sidechat.deleteTitle": "刪除“{title}”？",
   "sidechat.deleteUnknown": "暫時無法確認側邊聊天是否已停止，請重新整理後重試。",

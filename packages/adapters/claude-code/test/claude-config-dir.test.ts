@@ -104,6 +104,8 @@ async function seedNativeSession(input: {
     const subagentsDir = path.join(projectDir, sessionId, "subagents");
     await mkdir(subagentsDir, { recursive: true });
     const subUserUuid = randomUUID();
+    const intermediateUuid = randomUUID();
+    const attachmentUuid = randomUUID();
     const subAssistantUuid = randomUUID();
     const subEntries = [
       {
@@ -119,8 +121,30 @@ async function seedNativeSession(input: {
       },
       {
         type: "assistant",
-        uuid: subAssistantUuid,
+        uuid: intermediateUuid,
         parentUuid: subUserUuid,
+        isSidechain: true,
+        agentId: input.subagent.agentId,
+        cwd: input.cwd,
+        sessionId,
+        timestamp: new Date((timestampMs += 1_000)).toISOString(),
+        message: { role: "assistant", content: [{ type: "text", text: "intermediate reply" }] },
+      },
+      {
+        type: "attachment",
+        uuid: attachmentUuid,
+        parentUuid: subUserUuid,
+        isSidechain: true,
+        agentId: input.subagent.agentId,
+        cwd: input.cwd,
+        sessionId,
+        timestamp: new Date((timestampMs += 1_000)).toISOString(),
+        attachment: { type: "example" },
+      },
+      {
+        type: "assistant",
+        uuid: subAssistantUuid,
+        parentUuid: attachmentUuid,
         isSidechain: true,
         agentId: input.subagent.agentId,
         cwd: input.cwd,
@@ -253,6 +277,10 @@ describe("ClaudeCodeAdapter isolated CLAUDE_CONFIG_DIR", () => {
     expect(subagentSnapshot.ok).toBe(true);
     if (!subagentSnapshot.ok) throw new Error(subagentSnapshot.error.message);
     expect(subagentSnapshot.value.turns).toHaveLength(1);
+    expect(subagentSnapshot.value.turns[0]?.items.map(({ item }) => item)).toMatchObject([
+      { type: "agentMessage", text: "intermediate reply" },
+      { type: "agentMessage", text: "subagent answer" },
+    ]);
 
     // Host process.env must remain untouched.
     expect(process.env.CLAUDE_CONFIG_DIR).toBe(hostConfigDir);

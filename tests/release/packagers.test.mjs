@@ -545,7 +545,8 @@ describe("platform packagers", () => {
       'Type: files; Name: "{userprograms}\\codexhost.lnk"',
       'Type: files; Name: "{userprograms}\\codexhost console.lnk"',
     ]);
-    expect(resources).toContain('.set("ProductName", "BOFT CLI")');
+    expect(resources).toContain('const PRODUCT_NAME: &str = "BOFT CLI";');
+    expect(resources).toContain('.set("ProductName", PRODUCT_NAME)');
     expect(resources).toContain('.set("FileDescription", file_description)');
     expect(installer).toContain("DefaultDirName={localappdata}\\Programs\\codexhost");
     expect(installer).not.toContain("UsePreviousAppDir=no");

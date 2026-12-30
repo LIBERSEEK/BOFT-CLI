@@ -119,7 +119,7 @@
   "sidechat.delete": "サイドチャットを削除",
   "sidechat.deleteActive": "削除する前にこのサイドチャットを停止してください。",
   "sidechat.deleteCodex": "Codex がこのサイドチャットを削除します。メイン会話と他のサイドチャットには影響しません。",
-  "sidechat.deleteExternal": "CodexHost はこのサイドチャットを削除し、Harness に未送信のコンテキストを破棄します。Harness の履歴、メイン会話、他のサイドチャットには影響しません。",
+  "sidechat.deleteExternal": "BOFT CLI はこのサイドチャットを削除し、Harness に未送信のコンテキストを破棄します。Harness の履歴、メイン会話、他のサイドチャットには影響しません。",
   "sidechat.deleteFailed": "削除を確認できませんでした。一覧を更新してからもう一度お試しください。",
   "sidechat.deleteTitle": "「{title}」を削除しますか？",
   "sidechat.deleteUnknown": "このサイドチャットが停止したか確認できません。更新してからもう一度お試しください。",

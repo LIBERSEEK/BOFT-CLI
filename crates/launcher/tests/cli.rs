@@ -88,7 +88,7 @@ fn production_launcher_uses_the_three_state_running_desktop_flow() {
     assert!(source.contains("StartupState::CleanLaunch"));
     assert!(source.contains("StartupState::Attach"));
     assert!(source.contains("acquire_launcher_ownership"));
-    assert!(source.contains("completely quit it before starting codexhost"));
+    assert!(source.contains("completely quit it before starting boft"));
     assert!(!source.contains("attach_unmanaged_desktop"));
     assert!(source.contains("RunningDesktopChoice::Cancel => return Ok(())"));
     assert!(source.contains(
@@ -365,7 +365,7 @@ fn native_subcommand_help_succeeds_without_starting_services() {
         (&["autostart"], "boft autostart on|off|status"),
         (
             &["shortcut"],
-            "boft shortcut install|remove|status [--json]",
+            "boft shortcut install|remove|status [--json]\n  boft shortcut install|remove --windows-taskbar",
         ),
         (&["console"], "boft console"),
         (&["update"], "boft update"),

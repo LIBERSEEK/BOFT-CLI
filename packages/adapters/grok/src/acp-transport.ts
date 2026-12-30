@@ -49,11 +49,6 @@ import {
   parseGrokRewindResponse,
   type GrokRewindParams,
 } from "./grok-rewind.js";
-import {
-  GROK_ACP_CLIENT_CAPABILITIES,
-  grokPlanRejectedResponse,
-  isGrokExitPlanModeMethod,
-} from "./grok-plan-review.js";
 import { decodeGrokPermissionModeId, grokPermissionModeSessionMeta } from "./permission-modes.js";
 import {
   GROK_PERMISSION_MODE_METHOD,
@@ -63,8 +58,10 @@ import {
 
 import {
   GROK_ASK_USER_QUESTION_METHOD,
+  GROK_EXIT_PLAN_MODE_METHOD,
+  parseGrokPlanApprovalRequest,
   parseGrokQuestionRequest,
-  type GrokQuestionRequest,
+  type GrokTurnQuestionRequest,
   type GrokQuestionResponse,
 } from "./grok-questions.js";
 import {
@@ -216,16 +213,10 @@ export interface GrokOpenResult {
   replay: GrokTransportEvent[];
   signals?: unknown;
 }
-export interface GrokExtensionRequest {
-  method: string;
-  params: Record<string, unknown>;
-}
-
 interface ActivePrompt {
-  onQuestion(request: GrokQuestionRequest): Promise<GrokQuestionResponse>;
+  onQuestion(request: GrokTurnQuestionRequest): Promise<GrokQuestionResponse>;
   onEvent(event: GrokTransportEvent): void;
   onPermission(request: GrokPermissionRequest): Promise<RequestPermissionResponse>;
-  onExtension(request: GrokExtensionRequest): Promise<Record<string, unknown>>;
 }
 
 interface ActiveCompact {
@@ -839,8 +830,8 @@ export class GrokAcpTransport {
         ({
           sessionUpdate: (params) => this.#handleUpdate(params),
           requestPermission: (params) => this.#handlePermission(params),
-          extMethod: (method, params) => this.#handleExtensionRequest(method, params),
           extNotification: (method, params) => this.#handleExtensionNotification(method, params),
+          extMethod: (method, params) => this.#handleExtMethod(method, params),
         }) satisfies Client,
       stream,
     );
@@ -861,7 +852,9 @@ export class GrokAcpTransport {
     const initialize = await withTimeout(
       connection.initialize({
         protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: GROK_ACP_CLIENT_CAPABILITIES,
+        clientCapabilities: {
+          _meta: { "x.ai/ask_user_question": true, [GROK_EXIT_PLAN_MODE_METHOD]: true },
+        },
         clientInfo: { name: "codexhost", version: "0.1.6" },
       }),
       this.#options.commandTimeoutMs,
@@ -881,11 +874,7 @@ export class GrokAcpTransport {
     text: string,
     onEvent: ActivePrompt["onEvent"],
     onPermission: ActivePrompt["onPermission"],
-    onQuestion: ActivePrompt["onQuestion"],
-    onExtension: ActivePrompt["onExtension"] = async ({ method }) =>
-      isGrokExitPlanModeMethod(method)
-        ? grokPlanRejectedResponse()
-        : Promise.reject(RequestError.methodNotFound(method)),
+    onQuestion: ActivePrompt["onQuestion"] = async () => ({ outcome: "cancelled" }),
   ): Promise<PromptResponse> {
     const connection = this.#connection;
     if (!connection || !this.#sessionId || this.#closed || this.#closing) {
@@ -894,7 +883,7 @@ export class GrokAcpTransport {
     if (this.#activePrompt) throw new Error("Grok ACP Session already has an active Prompt");
     if (this.#permissionConfirmation)
       throw new GrokTransportError("unavailable", "Grok ACP Session has an active operation");
-    const active = { onEvent, onPermission, onExtension, onQuestion };
+    const active = { onEvent, onPermission, onQuestion };
     this.#activePrompt = active;
     try {
       return await connection.prompt({
@@ -1129,24 +1118,19 @@ export class GrokAcpTransport {
     return this.#activePrompt.onPermission({ request: params, options: params.options });
   }
 
-  async #handleExtensionRequest(
+  async #handleExtMethod(
     method: string,
     params: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    if (isGrokExitPlanModeMethod(method)) {
-      const active = this.#activePrompt;
-      return active &&
-        !this.#closed &&
-        !this.#closing &&
-        this.#replay === null &&
-        this.#activeCompact === null
-        ? active.onExtension({ method, params })
-        : grokPlanRejectedResponse();
-    }
-    if (method !== GROK_ASK_USER_QUESTION_METHOD) throw RequestError.methodNotFound(method);
-    let request: GrokQuestionRequest;
+    const planReview =
+      method === GROK_EXIT_PLAN_MODE_METHOD || method === "_" + GROK_EXIT_PLAN_MODE_METHOD;
+    if (!planReview && method !== GROK_ASK_USER_QUESTION_METHOD)
+      throw RequestError.methodNotFound(method);
+    let request: GrokTurnQuestionRequest;
     try {
-      request = parseGrokQuestionRequest(params);
+      request = planReview
+        ? parseGrokPlanApprovalRequest(params)
+        : parseGrokQuestionRequest(params);
     } catch (error) {
       throw RequestError.invalidParams(undefined, errorText(error));
     }
@@ -1157,7 +1141,7 @@ export class GrokAcpTransport {
       this.#closing ||
       this.#replay !== null ||
       this.#activeCompact !== null ||
-      request.sessionId !== this.#sessionId
+      (request.sessionId !== undefined && request.sessionId !== this.#sessionId)
     )
       return { outcome: "cancelled" };
     return { ...(await active.onQuestion(request)) };

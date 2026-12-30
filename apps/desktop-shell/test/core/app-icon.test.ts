@@ -28,9 +28,9 @@ describe("desktop-shell app icon controller", () => {
     }
   });
 
-  it("normalizes valid presets and maps dock and platform tray filenames", () => {
-    expect(normalizeAppIcon("otter-wave")).toBe("otter-wave");
-    expect(normalizeAppIcon(" OTTER-MIDNIGHT ")).toBe("otter-midnight");
+  it("normalizes all app and menu bar presets back to the BOFT default", () => {
+    expect(normalizeAppIcon("otter-wave")).toBe(DEFAULT_APP_ICON);
+    expect(normalizeAppIcon(" OTTER-MIDNIGHT ")).toBe(DEFAULT_APP_ICON);
     expect(normalizeAppIcon("bogus")).toBe(DEFAULT_APP_ICON);
 
     expect(resolveDockIconFilename("obsidian")).toBe("dock.png");
@@ -38,7 +38,7 @@ describe("desktop-shell app icon controller", () => {
     expect(resolveDockIconFilename("otter-wave")).toBe("dock-otter-wave.png");
     expect(resolveDockIconFilename("otter-midnight")).toBe("dock-otter-midnight.png");
 
-    // macOS menu bar: Classic uses native monochrome template C, while Otter shows full-color original
+    // macOS menu bar: Classic uses native monochrome template, while Otter shows full-color original
     expect(resolveTrayIconFilename("obsidian", true, "follow")).toBe("tray-macos.png");
     expect(isMacOsTemplateMenuBarIcon("obsidian", "follow")).toBe(true);
     expect(resolveTrayIconFilename("otter-wave", true, "follow")).toBe("tray-otter-wave.png");
@@ -48,7 +48,7 @@ describe("desktop-shell app icon controller", () => {
     expect(resolveTrayIconFilename("obsidian", true, "otter")).toBe("tray-otter-white.png");
     expect(isMacOsTemplateMenuBarIcon("obsidian", "otter")).toBe(false);
     expect(resolveEffectiveMenuBarIcon("otter-wave", "otter")).toBe("otter-white");
-    expect(normalizeMenuBarIcon(" OBSIDIAN ")).toBe("obsidian");
+    expect(normalizeMenuBarIcon(" OBSIDIAN ")).toBe(DEFAULT_MENU_BAR_ICON);
     expect(normalizeMenuBarIcon("invalid")).toBe(DEFAULT_MENU_BAR_ICON);
 
     // Non-macOS uses per-variant tray icons
@@ -59,26 +59,23 @@ describe("desktop-shell app icon controller", () => {
     expect(resolveTrayIconFilename("obsidian", false, "otter")).toBe("tray-otter-white.png");
   });
 
-  it("persists and reloads the selected app icon and menu bar icon presets", () => {
+  it("resets previously persisted otter presets back to the BOFT default", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codexhost-app-icon-"));
     tempDirs.push(dir);
 
-    const initial = AppIconController.load(dir);
-    expect(initial.getIcon()).toBe(DEFAULT_APP_ICON);
-    expect(initial.getMenuBarIcon()).toBe(DEFAULT_MENU_BAR_ICON);
-
-    const changed = initial.commit("otter-wave", "obsidian");
-    expect(changed.changed).toBe(true);
-    expect(changed.state.icon).toBe("otter-wave");
-    expect(changed.state.menuBarIcon).toBe("obsidian");
-    expect(changed.state.revision).toBe(1);
-    initial.persistIfChanged(dir);
-
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, SHELL_APP_ICON_FILE), "utf8"));
-    expect(saved).toEqual({ icon: "otter-wave", menuBarIcon: "obsidian" });
+    fs.writeFileSync(
+      path.join(dir, SHELL_APP_ICON_FILE),
+      JSON.stringify({ icon: "otter-wave", menuBarIcon: "otter" }),
+      "utf8",
+    );
 
     const reloaded = AppIconController.load(dir);
-    expect(reloaded.getIcon()).toBe("otter-wave");
-    expect(reloaded.getMenuBarIcon()).toBe("obsidian");
+    expect(reloaded.getIcon()).toBe(DEFAULT_APP_ICON);
+    expect(reloaded.getMenuBarIcon()).toBe(DEFAULT_MENU_BAR_ICON);
+
+    const changed = reloaded.commit("otter-wave", "obsidian");
+    expect(changed.changed).toBe(false);
+    expect(changed.state.icon).toBe(DEFAULT_APP_ICON);
+    expect(changed.state.menuBarIcon).toBe(DEFAULT_MENU_BAR_ICON);
   });
 });

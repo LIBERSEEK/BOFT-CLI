@@ -261,7 +261,7 @@ async function requestBridge(
     throw new DelegationControlError(
       "RUNTIME_UNREACHABLE",
       notStarted
-        ? "Remote peer bridge is unreachable; ensure CodexHost Web is running."
+        ? "Remote peer bridge is unreachable; ensure BOFT CLI Web is running."
         : "Remote peer bridge connection dropped before confirming the response.",
       ...(notStarted ? [{ notStarted: true }] : []),
     );
@@ -307,7 +307,7 @@ export function createRemoteGroupMemberBridge(
       if (bridges.length === 0) {
         throw new DelegationControlError(
           "RUNTIME_UNREACHABLE",
-          "No connected remote peer bridge is available; start CodexHost Web with paired peers.",
+          "No connected remote peer bridge is available; start BOFT CLI Web with paired peers.",
           { notStarted: true, peerOffline: true },
         );
       }

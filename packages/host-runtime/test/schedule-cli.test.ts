@@ -779,7 +779,7 @@ describe("codexhost schedule CLI & guardrails", () => {
       // Help output works without hitting Runtime
       const help = await cli(env.humanEnv, ["schedule", "--help"]);
       expect(help.code).toBe(0);
-      expect(help.output).toContain("codexhost schedule create");
+      expect(help.output).toContain("boft schedule create");
       expect(ROOM_BETA).toBeTruthy();
     } finally {
       await env.close();

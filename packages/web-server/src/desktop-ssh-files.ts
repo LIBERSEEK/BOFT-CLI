@@ -68,7 +68,7 @@ export class DesktopSshFiles {
       }
       throw new RpcError(
         "remote/offline",
-        "Could not connect to the remote codexhost file service over SSH.",
+        "Could not connect to the remote BOFT CLI file service over SSH.",
       );
     });
     this.connections.set(hostId, { epoch, life, endpoint });

@@ -113,7 +113,7 @@ export function projectHistory(
   index?: OpenCodeModelIndex,
 ): HostThreadSnapshot {
   if (session.revert)
-    throw new Error("Clear the staged OpenCode v2 revert before using this Session in codexhost");
+    throw new Error("Clear the staged OpenCode v2 revert before using this Session in BOFT CLI");
   const turns: HostTurnSnapshot[] = [];
   let turn: HostTurnSnapshot | undefined;
   let openHostTurnId: string | undefined;

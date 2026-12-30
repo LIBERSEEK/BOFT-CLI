@@ -53,6 +53,6 @@ export async function runClientCommand(
   }
   throw new DelegationControlError(
     "INVALID_ARGUMENT",
-    "Unknown client command. Run 'codexhost client --help'.",
+    "Unknown client command. Run 'boft client --help'.",
   );
 }

@@ -36,7 +36,7 @@
   "attachment.folderAmbiguous": "Could not tell which folder named “{name}” you meant; reference it with @",
   "attachment.folderLookupFailed": "Could not look up folder “{name}”: {message}",
   "attachment.folderNotFound": "Folder “{name}” was not found on this computer; reference it with @",
-  "attachment.folderRemote": "Only folders on the computer running CodexHost can be dropped",
+  "attachment.folderRemote": "Only folders on the computer running BOFT CLI can be dropped",
   "attachment.folderTooMany": "Drop at most {count} folders at a time",
   "attachment.pathUnavailable": "Could not obtain the folder path; drag it in again",
   "attachment.pathUnsupported": "The path contains characters a reference cannot carry; rename it and try again",

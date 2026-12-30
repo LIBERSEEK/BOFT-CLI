@@ -35,7 +35,7 @@ type CreateExtensionCopyKey =
 const CREATE_EXTENSION_COPY: Record<ExtensionLocale, Record<CreateExtensionCopyKey, string>> = {
   en: {
     "extensions.close": "Close",
-    "extensions.create.title": "Create a codexhost plugin",
+    "extensions.create.title": "Create a BOFT CLI plugin",
     "extensions.create.step1":
       "Copy the prompt below, replace the idea placeholder, and send it to your AI assistant.",
     "extensions.create.step2":
@@ -64,7 +64,7 @@ const CREATE_EXTENSION_COPY: Record<ExtensionLocale, Record<CreateExtensionCopyK
   },
   "zh-CN": {
     "extensions.close": "关闭",
-    "extensions.create.title": "制作 codexhost 插件",
+    "extensions.create.title": "制作 BOFT CLI 插件",
     "extensions.create.step1": "复制下方提示词，把【】里的需求换成你的想法，直接发给你的 AI。",
     "extensions.create.step2":
       "打包成 .zip（或直接选择本地目录），点击「导入插件」在本地测试效果。",

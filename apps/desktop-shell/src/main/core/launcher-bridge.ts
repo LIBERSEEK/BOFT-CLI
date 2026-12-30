@@ -95,10 +95,7 @@ function isSecondaryConsoleError(line: string): boolean {
   return (
     line === "codexhost launcher: codexhost console could not be started" ||
     line === "codexhost launcher: codexhost console returned no address" ||
-    line === "codexhost launcher: codexhost open failed" ||
-    line === "boft launcher: boft console could not be started" ||
-    line === "boft launcher: boft console returned no address" ||
-    line === "boft launcher: boft open failed"
+    line === "codexhost launcher: codexhost open failed"
   );
 }
 
@@ -114,7 +111,6 @@ export function summarizeLauncherStderr(stderr: string | Buffer): string | null 
         !line.startsWith("(Use `node --trace-warnings") &&
         !line.startsWith("codexhost console: http://127.0.0.1:") &&
         !line.startsWith("codexhost web:") &&
-        !line.startsWith("boft console: http://127.0.0.1:") &&
         !line.startsWith("boft web:"),
     );
 
@@ -148,14 +144,7 @@ export function summarizeLauncherStderr(stderr: string | Buffer): string | null 
   }
 
   let cleaned = chosen;
-  for (const prefix of [
-    "codexhost launcher:",
-    "codexhost console:",
-    "codexhost:",
-    "boft launcher:",
-    "boft console:",
-    "boft:",
-  ]) {
+  for (const prefix of ["codexhost launcher:", "codexhost console:", "codexhost:", "boft:"]) {
     if (cleaned.startsWith(prefix)) {
       const rest = cleaned.slice(prefix.length).trim();
       if (rest.length > 0) {
@@ -224,11 +213,11 @@ export class LauncherBridge {
 
   private requireExecutable(args: readonly string[]): string {
     if (this.stopping && !this.isStopCommand(args)) {
-      throw new Error("CodexHost is shutting down");
+      throw new Error("BOFT CLI is shutting down");
     }
     if (!this.executable) {
       throw new Error(
-        "CodexHost launcher not found. Reinstall CodexHost or set CODEXHOST_LAUNCHER_EXECUTABLE.",
+        "BOFT CLI launcher not found. Reinstall BOFT CLI or set CODEXHOST_LAUNCHER_EXECUTABLE.",
       );
     }
     return this.executable;
@@ -264,10 +253,10 @@ export class LauncherBridge {
         throw new Error(detail);
       }
       if (err.code && typeof err.code === "string") {
-        throw new Error(`Cannot run \`codexhost ${args.join(" ")}\`: ${err.message}`);
+        throw new Error(`Cannot run \`boft ${args.join(" ")}\`: ${err.message}`);
       }
       throw new Error(
-        `\`codexhost ${args.join(" ")}\` failed (${err.code ?? err.signal ?? "unknown"}). See CodexHost diagnostics for details.`,
+        `\`boft ${args.join(" ")}\` failed (${err.code ?? err.signal ?? "unknown"}). See BOFT CLI diagnostics for details.`,
       );
     }
   }
@@ -287,7 +276,7 @@ export class LauncherBridge {
       return Boolean(parsed.codexDesktopInstalled);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`Cannot read CodexHost launch preferences: ${message}`);
+      throw new Error(`Cannot read BOFT CLI launch preferences: ${message}`);
     }
   }
 
@@ -353,12 +342,12 @@ export class LauncherBridge {
 
         const timer = setTimeout(() => {
           finishErr(
-            "Timed out waiting for Codex Desktop readiness. Startup may still be in progress; see CodexHost diagnostics.",
+            "Timed out waiting for Codex Desktop readiness. Startup may still be in progress; see BOFT CLI diagnostics.",
           );
         }, CODEX_LAUNCH_TIMEOUT_MS);
 
         child.once("error", (error) => {
-          finishErr(`Cannot run \`codexhost launch\`: ${error.message}`);
+          finishErr(`Cannot run \`boft launch\`: ${error.message}`);
         });
 
         child.stdout?.on("data", (chunk: Buffer) => {
@@ -395,7 +384,7 @@ export class LauncherBridge {
             const detail = summarizeLauncherStderr(stderrBuffer);
             finishErr(
               detail ??
-                `\`codexhost launch\` failed (${code ?? signal ?? "unknown"}). See CodexHost diagnostics for details.`,
+                `\`boft launch\` failed (${code ?? signal ?? "unknown"}). See BOFT CLI diagnostics for details.`,
             );
           }, STDERR_DRAIN_GRACE_MS);
         });

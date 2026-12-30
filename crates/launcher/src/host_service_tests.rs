@@ -98,7 +98,7 @@ fn restart_existing_leaves_an_absent_owner_and_other_installation_untouched() {
     let other = root.join("other-runtime");
     publish_ready(&root, std::process::id(), &other).unwrap();
     let error = super::run(&args).unwrap_err();
-    assert!(error.to_string().contains("another codexhost installation"));
+    assert!(error.to_string().contains("another BOFT CLI installation"));
     assert_eq!(super::current_runtime(&root).unwrap().0, other);
     fs::remove_dir_all(root).unwrap();
 }

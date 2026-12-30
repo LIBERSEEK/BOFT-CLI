@@ -34,7 +34,7 @@
   "attachment.folderAmbiguous": "No se pudo determinar a qué carpeta llamada «{name}» te referías; referénciala con @",
   "attachment.folderLookupFailed": "No se pudo buscar la carpeta «{name}»: {message}",
   "attachment.folderNotFound": "No se encontró la carpeta «{name}» en este equipo; referénciala con @",
-  "attachment.folderRemote": "Solo se pueden soltar carpetas del equipo que ejecuta CodexHost",
+  "attachment.folderRemote": "Solo se pueden soltar carpetas del equipo que ejecuta BOFT CLI",
   "attachment.folderTooMany": "Suelta como máximo {count} carpetas a la vez",
   "attachment.pathUnavailable": "No se pudo obtener la ruta de la carpeta; arrástrala de nuevo",
   "attachment.pathUnsupported": "La ruta contiene caracteres que una referencia no puede transportar; cámbiale el nombre e inténtalo de nuevo",

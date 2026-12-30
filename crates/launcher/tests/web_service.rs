@@ -1035,7 +1035,7 @@ fn stopped_remote_installation_does_not_report_running_services_or_raw_json() {
     );
     assert_eq!(
         String::from_utf8_lossy(&second.stdout),
-        "No codexhost services are running\n"
+        "No BOFT CLI services are running\n"
     );
     let events = fs::read_to_string(fixture.root.join("events")).unwrap();
     assert_eq!(

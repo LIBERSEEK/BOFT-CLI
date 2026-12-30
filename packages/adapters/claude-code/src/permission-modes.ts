@@ -119,7 +119,7 @@ function isNativeTruthyFlag(value: string | undefined): boolean {
 }
 
 export const CLAUDE_BYPASS_PERMISSIONS_UNAVAILABLE_MESSAGE =
-  "Bypass permissions is unavailable because Claude Code runs as root without a declared sandbox; set IS_SANDBOX=1 for the codexhost Host and restart it";
+  "Bypass permissions is unavailable because Claude Code runs as root without a declared sandbox; set IS_SANDBOX=1 for the BOFT CLI Host and restart it";
 
 export function decodeClaudePermissionModeId(
   permissionModeId: HarnessPermissionModeId,

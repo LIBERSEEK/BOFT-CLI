@@ -188,7 +188,7 @@
   "linkMenu.openBrowser": "Открыть в браузере",
   "linkMenu.openFile": "Открыть в приложении по умолчанию",
   "linkMenu.openFolder": "Открыть папку с файлом",
-  "linkMenu.openInCodexhost": "Открыть в codexhost",
+  "linkMenu.openInCodexhost": "Открыть в BOFT CLI",
   "linkMenu.saveAs": "Сохранить как…",
   "linkMenu.saveFailed": "Не удалось начать скачивание",
   "message.accountStopped": "Задача остановлена",

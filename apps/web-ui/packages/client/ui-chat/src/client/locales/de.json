@@ -188,7 +188,7 @@
   "linkMenu.openBrowser": "Im Browser öffnen",
   "linkMenu.openFile": "In Standard-App öffnen",
   "linkMenu.openFolder": "Übergeordneten Ordner öffnen",
-  "linkMenu.openInCodexhost": "In codexhost öffnen",
+  "linkMenu.openInCodexhost": "In BOFT CLI öffnen",
   "linkMenu.saveAs": "Speichern unter…",
   "linkMenu.saveFailed": "Download konnte nicht gestartet werden",
   "message.accountStopped": "Aufgabe gestoppt",

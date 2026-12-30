@@ -153,7 +153,7 @@ fn resolve_endpoint() -> Result<Endpoint, String> {
         }
     }
 
-    Err("CodexHost browser service is not running".into())
+    Err("BOFT CLI browser service is not running".into())
 }
 
 fn read_frame<R: Read>(reader: &mut R) -> io::Result<Option<Vec<u8>>> {
@@ -343,7 +343,7 @@ where
 {
     let stdin = io::stdin().lock();
     relay_streams_with_readers(ipc_reader, ipc_writer, stdin, auth_token, || {
-        send_host_offline("CodexHost browser service disconnected");
+        send_host_offline("BOFT CLI browser service disconnected");
         std::process::exit(0);
     })
 }

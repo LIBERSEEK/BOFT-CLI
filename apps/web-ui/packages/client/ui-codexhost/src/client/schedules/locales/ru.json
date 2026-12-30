@@ -126,7 +126,7 @@
   "page.searchPlaceholder": "Поиск по названию, промпту или цели…",
   "page.subtitle": "Автоматическая отправка промптов в Thread, новые Session или группы по расписанию.",
   "page.title": "Расписания",
-  "page.unsupported.body": "Обновите и перезапустите CodexHost для включения расписаний.",
+  "page.unsupported.body": "Обновите и перезапустите BOFT CLI для включения расписаний.",
   "page.unsupported.title": "Расписания не поддерживаются этим Host",
   "panel": "Расписания",
   "panel.close": "Закрыть расписания",

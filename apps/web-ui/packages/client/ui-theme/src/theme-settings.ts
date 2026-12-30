@@ -528,13 +528,11 @@ export function isAppIconPreset(value: unknown): value is AppIconPreset {
 }
 
 /**
- * Normalize one application icon preset id from storage, DOM bootstrap, or
- * user input; invalid values fall back to {@link DEFAULT_APP_ICON}.
+ * BOFT CLI ships one application icon; normalize all legacy/otter values back to
+ * {@link DEFAULT_APP_ICON}.
  */
-export function normalizeAppIcon(value: unknown): AppIconPreset {
-  if (typeof value !== "string") return DEFAULT_APP_ICON;
-  const trimmed = value.trim().toLowerCase();
-  return isAppIconPreset(trimmed) ? trimmed : DEFAULT_APP_ICON;
+export function normalizeAppIcon(_value: unknown): AppIconPreset {
+  return DEFAULT_APP_ICON;
 }
 
 /** Return the compact lossless PNG data URI for a built-in application icon. */
@@ -548,13 +546,11 @@ export function isMenuBarIconPreset(value: unknown): value is MenuBarIconPreset 
 }
 
 /**
- * Normalize one menu bar icon choice id from storage, DOM bootstrap, or user
- * input; invalid values fall back to {@link DEFAULT_MENU_BAR_ICON}.
+ * BOFT CLI ships one menu bar icon; normalize all legacy/otter values back to
+ * {@link DEFAULT_MENU_BAR_ICON}.
  */
-export function normalizeMenuBarIcon(value: unknown): MenuBarIconPreset {
-  if (typeof value !== "string") return DEFAULT_MENU_BAR_ICON;
-  const trimmed = value.trim().toLowerCase();
-  return isMenuBarIconPreset(trimmed) ? trimmed : DEFAULT_MENU_BAR_ICON;
+export function normalizeMenuBarIcon(_value: unknown): MenuBarIconPreset {
+  return DEFAULT_MENU_BAR_ICON;
 }
 
 /** Return whether a candidate value is a built-in accent preset id. */

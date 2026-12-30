@@ -339,7 +339,7 @@ export function createConsoleUpdates(options: CreateConsoleUpdatesOptions): Cons
         error: null,
       };
       if (!metadata) {
-        return { ...empty, error: "This codexhost is a source checkout without release metadata" };
+        return { ...empty, error: "This BOFT CLI is a source checkout without release metadata" };
       }
       let status: UpdateStatus | null = null;
       try {
@@ -567,7 +567,7 @@ export function createConsoleUpdates(options: CreateConsoleUpdatesOptions): Cons
       if (target.codexhostRunning) {
         throw new ConsoleUpdateError(
           "codex-running",
-          "codexhost is running; update from Codex settings or quit Codex Desktop first",
+          "BOFT CLI is running; update from Codex settings or quit Codex Desktop first",
         );
       }
       const metadata = target.distribution;

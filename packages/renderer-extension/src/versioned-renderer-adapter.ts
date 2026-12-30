@@ -1010,7 +1010,7 @@ export function installCurrentRendererAdapter(): {
     // The console lives on this machine, so it is always opened through the local Host.
     openConsole: async () => {
       const client = disposed ? null : clients.forHost("local");
-      if (!client?.openConsole) throw new Error("The codexhost console is unavailable");
+      if (!client?.openConsole) throw new Error("The BOFT CLI console is unavailable");
       return client.openConsole();
     },
     openExternalUrl: async (url: string) => {

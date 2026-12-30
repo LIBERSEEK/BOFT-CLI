@@ -561,7 +561,7 @@ import {
   type CodexAccountControl,
 } from "./account/codex-account-control.js";
 import { projectCodexAccountAuth } from "./account/codex-account-auth-projection.js";
-import { inspectCodexApiAccountCredits } from "./account/codex-api-usage.js";
+import { inspectCodexApiAccountUsage } from "./account/codex-api-usage.js";
 import { inspectCodexHomeAuth, type CodexHomeAuthInspection } from "./account/codex-home-auth.js";
 import { CodexResetCreditsError, consumeCodexResetCredit } from "./account/codex-reset-credits.js";
 
@@ -3717,7 +3717,7 @@ export class AppServerHost {
     options?: { readonly signal?: AbortSignal },
   ): Promise<ConsoleHostReply> {
     if (this.#updateShutdown.isAdmissionClosed() && isNewTaskAdmissionMethod(method, input))
-      return Promise.resolve({ error: { code: -32090, message: "CodexHost is stopping" } });
+      return Promise.resolve({ error: { code: -32090, message: "BOFT CLI is stopping" } });
     if (method === "turn/start" && isRecord(input) && typeof input.threadId === "string")
       this.#updateRecovery?.noteExternalTurnStart(input.threadId);
     if (isHostExtensionManagementMethod(method))
@@ -4049,7 +4049,7 @@ export class AppServerHost {
       this.#diagnose(error);
       if (!guard.answered) {
         await this.#writer
-          .json(rpcError(request, -32603, "codexhost could not handle the request"))
+          .json(rpcError(request, -32603, "BOFT CLI could not handle the request"))
           .catch((writeError: unknown) => this.#diagnose(writeError));
       }
     } finally {
@@ -4088,7 +4088,7 @@ export class AppServerHost {
       this.#updateShutdown.isAdmissionClosed() &&
       isNewTaskAdmissionMethod(request.method, request.params)
     ) {
-      await this.#writer.json(rpcError(request, -32090, "CodexHost is stopping"));
+      await this.#writer.json(rpcError(request, -32090, "BOFT CLI is stopping"));
       return;
     }
     // Desktop's extension create wraps the ordinary thread/start parameters.
@@ -5644,14 +5644,14 @@ export class AppServerHost {
         const snapshot = await this.#codexAccountSnapshot(false, true);
         const account = snapshot.accounts.find((candidate) => candidate.accountId === accountId);
         if (snapshot.currentAccountId === accountId && account?.authKind === "api") {
-          const accountCredits = await inspectCodexApiAccountCredits(
+          const apiUsage = await inspectCodexApiAccountUsage(
             this.#officialRuntimeScope.permanentHome,
             { env: this.#options.environment ?? process.env },
           );
           const result = codexAccountUsageResultSchema.parse({
             accountId,
             usage: null,
-            ...(accountCredits ? { accountCredits } : {}),
+            ...apiUsage,
             freshness: "live",
             observedAt: new Date().toISOString(),
           });
@@ -9380,7 +9380,7 @@ export class AppServerHost {
     const opener = this.#options.consoleOpener;
     if (!opener) {
       await this.#writer.json(
-        rpcError(request, -32090, "The codexhost console is available on the local Host only"),
+        rpcError(request, -32090, "The BOFT CLI console is available on the local Host only"),
       );
       return;
     }
@@ -10655,7 +10655,7 @@ export class AppServerHost {
         );
       }
       if (this.#updateShutdown.isAdmissionClosed()) {
-        throw new ExternalSteerError(-32090, "CodexHost is stopping", true);
+        throw new ExternalSteerError(-32090, "BOFT CLI is stopping", true);
       }
       assertActive?.();
       if (!manualCompaction && !preserveGroupSticky) {
@@ -14029,7 +14029,7 @@ export class AppServerHost {
         if (preview) projection.pendingPreview = preview;
       }
       if (this.#updateShutdown.isAdmissionClosed()) {
-        throw new ExternalSteerError(-32090, "CodexHost is stopping", true);
+        throw new ExternalSteerError(-32090, "BOFT CLI is stopping", true);
       }
       assertActive?.();
       if (!preserveGroupSticky) {

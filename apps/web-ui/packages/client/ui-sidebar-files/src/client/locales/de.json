@@ -15,7 +15,7 @@
   "error.outsideWorkspace": "Dieses Verzeichnis liegt außerhalb des Workspace und wird in der Seitenleiste nicht gelesen.",
   "error.remoteOffline": "Der Remote-Host ist offline oder deaktiviert. Neu verbinden und erneut versuchen.",
   "error.remoteUnsupported": "Das Durchsuchen von Workspace-Dateien wird für diesen Remote-Host nicht unterstützt.",
-  "error.remoteUpgradeRequired": "Auf dem Remote-Host läuft eine ältere Version ohne Unterstützung für Workspace-Dateibrowsing. Aktualisieren Sie codexhost auf dem Remote-Host.",
+  "error.remoteUpgradeRequired": "Auf dem Remote-Host läuft eine ältere Version ohne Unterstützung für Workspace-Dateibrowsing. Aktualisieren Sie BOFT CLI auf dem Remote-Host.",
   "error.unavailable": "Lesefehler: {message}",
   "filter.all": "Alle",
   "filter.changed": "Geändert",

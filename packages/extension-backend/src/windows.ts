@@ -198,7 +198,7 @@ export function createExtensionWindows(
     if (line === "denied") {
       return {
         kind: "rejected",
-        error: new Error("CodexHost Desktop Shell rejected the request"),
+        error: new Error("BOFT CLI Desktop Shell rejected the request"),
       };
     }
     try {
@@ -210,7 +210,7 @@ export function createExtensionWindows(
           const message =
             typeof record.error === "string" && record.error.trim()
               ? record.error
-              : "CodexHost Desktop Shell rejected the request";
+              : "BOFT CLI Desktop Shell rejected the request";
           return { kind: "rejected", error: new Error(message) };
         }
       }
@@ -219,7 +219,7 @@ export function createExtensionWindows(
     }
     return {
       kind: "rejected",
-      error: new Error("CodexHost Desktop Shell returned an invalid response"),
+      error: new Error("BOFT CLI Desktop Shell returned an invalid response"),
     };
   };
 
@@ -243,10 +243,10 @@ export function createExtensionWindows(
       const timer = setTimeout(() => {
         finish(
           connected
-            ? { kind: "timeout", error: new Error("CodexHost Desktop Shell request timed out") }
+            ? { kind: "timeout", error: new Error("BOFT CLI Desktop Shell request timed out") }
             : {
                 kind: "unreachable",
-                error: new Error("Cannot contact CodexHost Desktop Shell"),
+                error: new Error("Cannot contact BOFT CLI Desktop Shell"),
               },
         );
       }, timeoutMs);
@@ -275,7 +275,7 @@ export function createExtensionWindows(
         }
         finish({
           kind: "unreachable",
-          error: new Error("CodexHost Desktop Shell closed the connection"),
+          error: new Error("BOFT CLI Desktop Shell closed the connection"),
         });
       });
     });
@@ -557,8 +557,8 @@ export function createExtensionWindows(
         const detail = stderrDetail.trim();
         exitError = new Error(
           detail
-            ? `CodexHost Desktop Shell is unavailable: ${detail}`
-            : `CodexHost Desktop Shell exited (${signal ?? code})`,
+            ? `BOFT CLI Desktop Shell is unavailable: ${detail}`
+            : `BOFT CLI Desktop Shell exited (${signal ?? code})`,
         );
         wake();
       }
@@ -632,10 +632,10 @@ export function createExtensionWindows(
       if (!isAvailable() || !effectiveHostDataDir) {
         if (validHostDataDir && launcherExecutable && platform !== "linux") {
           throw new Error(
-            "CodexHost Desktop Shell managed windows are unavailable: desktop runtime is not installed yet. Run `codexhost app` once to complete desktop runtime installation.",
+            "BOFT CLI Desktop Shell managed windows are unavailable: desktop runtime is not installed yet. Run `boft app` once to complete desktop runtime installation.",
           );
         }
-        throw new Error("CodexHost Desktop Shell managed windows are unavailable");
+        throw new Error("BOFT CLI Desktop Shell managed windows are unavailable");
       }
       let url: URL;
       try {
@@ -670,7 +670,7 @@ export function createExtensionWindows(
             positionPath,
           },
         },
-        "CodexHost Desktop Shell managed windows are unavailable",
+        "BOFT CLI Desktop Shell managed windows are unavailable",
         (cancel) => {
           cancelOpening = cancel;
         },
@@ -685,10 +685,10 @@ export function createExtensionWindows(
       if (!isAvailable() || !validHostDataDir) {
         if (validHostDataDir && launcherExecutable && platform !== "linux") {
           throw new Error(
-            "CodexHost Desktop Shell navigation is unavailable: desktop runtime is not installed yet. Run `codexhost app` once to complete desktop runtime installation.",
+            "BOFT CLI Desktop Shell navigation is unavailable: desktop runtime is not installed yet. Run `boft app` once to complete desktop runtime installation.",
           );
         }
-        throw new Error("CodexHost Desktop Shell navigation is unavailable");
+        throw new Error("BOFT CLI Desktop Shell navigation is unavailable");
       }
       if (typeof route !== "string") {
         throw new Error("Desktop Shell navigation requires a root-relative route");
@@ -716,7 +716,7 @@ export function createExtensionWindows(
       await dispatchAction(
         validHostDataDir,
         { route },
-        "CodexHost Desktop Shell navigation is unavailable",
+        "BOFT CLI Desktop Shell navigation is unavailable",
       );
     },
   };

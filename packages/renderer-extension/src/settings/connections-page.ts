@@ -26,7 +26,6 @@ import type {
 import { rendererAgentLabel } from "../renderer-agent-icon.js";
 import type { RemoteConnectionsControl } from "../remote-connections-control.js";
 import type { RendererAdapterStatus } from "../versioned-renderer-adapter.js";
-import { createClaudeLongContextControl } from "./claude-long-context-control.js";
 import { createConnectionEnablementSwitch } from "./connection-enablement.js";
 import {
   connectionDiagnosticText,
@@ -127,12 +126,6 @@ export interface RendererConnectionDiagnostics {
     agent: ExternalRendererAgent,
     path: string | null,
   ): Promise<HarnessLaunchSettings>;
-  getLongContext?(hostId: string, agent: ExternalRendererAgent): Promise<{ enabled: boolean }>;
-  setLongContext?(
-    hostId: string,
-    agent: ExternalRendererAgent,
-    enabled: boolean,
-  ): Promise<{ enabled: boolean }>;
   subscribe(listener: () => void): () => void;
 }
 
@@ -810,7 +803,6 @@ export function createConnectionsSettingsPage(
       let selectedHostId: string | null = null;
       let renderedHostId: string | null = null;
       let selectedItemKey: string | null = null;
-      const longContextControls = new Map<string, HTMLElement>();
       // Background availability updates must not discard a path draft, an in-flight save,
       // or an active OAuth / device-code sign-in panel.
       let launchControls: {
@@ -866,33 +858,6 @@ export function createConnectionsSettingsPage(
       };
 
       const diagnostics = getDiagnostics();
-      const longContextControlFor = (
-        hostId: string,
-        item: ConnectionListItem,
-      ): HTMLElement | undefined => {
-        const agent = item.agentSnapshot?.agent;
-        const availability = item.agentSnapshot?.availability;
-        const getLongContext = diagnostics?.getLongContext;
-        const setLongContext = diagnostics?.setLongContext;
-        if (
-          agent !== "claude-code" ||
-          availability === "notInstalled" ||
-          availability === "checking" ||
-          !getLongContext ||
-          !setLongContext
-        ) {
-          return undefined;
-        }
-        const key = JSON.stringify([hostId, agent]);
-        const cached = longContextControls.get(key);
-        if (cached) return cached;
-        const element = createClaudeLongContextControl(document, messages, {
-          get: () => getLongContext(hostId, agent),
-          set: (enabled) => setLongContext(hostId, agent, enabled),
-        });
-        longContextControls.set(key, element);
-        return element;
-      };
       const versions = createConnectionVersions(
         context.content,
         messages,
@@ -1387,14 +1352,12 @@ export function createConnectionsSettingsPage(
               availability !== "checking")
               ? versions.get(selectedHost.hostId, agent, item.name)
               : undefined;
-          const accessory = longContextControlFor(selectedHost.hostId, item);
           return {
             ...item,
             ...(state ? { availability: state.status } : {}),
             ...(version ? { version } : {}),
             ...(version?.updating ? { availability: "updating" as const } : {}),
             ...(state?.error ? { installError: state.error } : {}),
-            ...(accessory ? { accessory } : {}),
             ...(diagnostics?.installation && harnessHasInstallCommands(item.agentSnapshot?.plugin)
               ? {
                   install: () => {

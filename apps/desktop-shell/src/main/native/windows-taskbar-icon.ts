@@ -60,7 +60,7 @@ function syncShortcut(
       location === "desktop"
         ? app.getPath("desktop")
         : path.join(appData, "Microsoft", "Windows", "Start Menu", "Programs");
-    const link = path.join(directory, "CodexHost.lnk");
+    const link = path.join(directory, "BOFT CLI.lnk");
     const stat = fs.lstatSync(link, { bigint: true, throwIfNoEntry: false });
     if (!stat?.isFile() || stat.ino === 0n || stat.nlink > 2n) return false;
     const shortcut = shell.readShortcutLink(link);
