@@ -9,7 +9,7 @@ const KEEPALIVE_ALARM = "codexhost-keepalive";
 const GROUP_TITLE = "CodexHost";
 const GROUP_COLOR = "blue";
 const DEBUGGER_PROTOCOL_VERSION = "1.3";
-const TOOLBAR_ICONS = new Set(["otter-white", "otter-wave", "otter-midnight"]);
+const TOOLBAR_ICONS = new Set();
 
 let port = null;
 let connected = false;
@@ -20,7 +20,7 @@ let reconnectTimer = null;
 let reconnectAttempt = 0;
 let instanceId = null;
 let codexGroupId = null;
-let toolbarIcon = "obsidian";
+let toolbarIcon = null;
 let toolbarUpdate = Promise.resolve();
 
 let inbox = null;
