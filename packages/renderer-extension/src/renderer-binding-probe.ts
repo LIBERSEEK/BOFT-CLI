@@ -73,7 +73,6 @@ import {
   type ExternalModelControlView,
   type ExternalPermissionModeControlView,
 } from "./renderer-composer-dom.js";
-import { composerAccountCredits } from "./renderer-credits-control.js";
 import {
   hasNativeComposerRequest,
   NATIVE_COMPOSER_REQUEST_ATTRIBUTES,
@@ -2015,11 +2014,7 @@ export function installRendererBindingProbe(
   };
 
   const renderThreadUsage = (mounted: MountedComposer, result: ThreadUsageInspection): void => {
-    const accountCredits = composerAccountCredits(result.accountCredits);
-    const { accountCredits: _rawCredits, ...rest } = result;
-    const normalized: ThreadUsageInspection =
-      accountCredits === null ? rest : { ...rest, accountCredits };
-    if (updateComposerUsage(mounted, normalized) || mounted.renderPending) renderMounted(mounted);
+    if (updateComposerUsage(mounted, result) || mounted.renderPending) renderMounted(mounted);
     else mounted.control.credits.refreshCountdown();
   };
 
@@ -2102,8 +2097,6 @@ export function installRendererBindingProbe(
         if (!isCurrent() || result.harnessId !== agent) return;
         mounted.accountCredits = result.account?.credits ?? null;
       }
-      if (agent === "codex")
-        mounted.accountCredits = composerAccountCredits(mounted.accountCredits);
       mounted.draftUsageClient = client;
       renderMounted(mounted);
     } catch {
@@ -4751,7 +4744,6 @@ export function installRendererBindingProbe(
       threadConfiguration: inherited?.threadConfiguration,
       sessionCatalog: inherited?.sessionCatalog,
       ...initialComposerUsage(inherited),
-      accountCredits: composerAccountCredits(inherited?.accountCredits),
       accountCreditsSupported: inherited?.accountCreditsSupported ?? false,
       hostId: inherited?.hostId ?? hostId,
       usageRequestGeneration: 0,

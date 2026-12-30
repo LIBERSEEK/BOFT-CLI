@@ -350,12 +350,7 @@ export interface RendererSettingsMessages {
   readonly accountEmailsShow: string;
   readonly accountLoadFailed: string;
   readonly accountAuthApiPrefix: string;
-  readonly accountAuthChatPrefix: string;
   readonly accountAuthApiIdentityFallback: string;
-  readonly accountSectionApi: string;
-  readonly accountSectionChat: string;
-  readonly accountColumnCredits: string;
-  readonly accountColumnActions: string;
   readonly accountOpenSite: string;
   readonly connectionDesktopIntegration: string;
   readonly connectionLongContextLabel: string;
@@ -796,12 +791,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountEmailsShow: "Show emails",
   accountLoadFailed: "Could not load Codex Accounts.",
   accountAuthApiPrefix: "API",
-  accountAuthChatPrefix: "Account",
   accountAuthApiIdentityFallback: "BANK OF TOKEN",
-  accountSectionApi: "API",
-  accountSectionChat: "Accounts",
-  accountColumnCredits: "Credits",
-  accountColumnActions: "Actions",
   accountOpenSite: "Open site",
   connectionDesktopIntegration: "Desktop integration",
   connectionLongContextLabel: "1M",
@@ -1354,12 +1344,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountEmailsShow: "显示邮箱",
   accountLoadFailed: "无法加载 Codex 账号。",
   accountAuthApiPrefix: "API",
-  accountAuthChatPrefix: "账号",
   accountAuthApiIdentityFallback: "BANK OF TOKEN",
-  accountSectionApi: "API 接入",
-  accountSectionChat: "账号接入",
-  accountColumnCredits: "额度",
-  accountColumnActions: "操作",
   accountOpenSite: "打开网站",
   connectionDesktopIntegration: "桌面集成",
   connectionLongContextLabel: "1M",

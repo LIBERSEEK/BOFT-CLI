@@ -75,7 +75,6 @@ function renderAccountUsage(
   const root = document.createElement("div");
   root.append(...result.cells);
   for (const cells of result.continuationCells) root.append(...cells);
-
   return root;
 }
 
@@ -92,30 +91,6 @@ function usage(snapshot: AccountCreditsSnapshot = credits, display: "used" | "re
 }
 
 describe("Account limit windows", () => {
-  it("renders API remaining balance without synthesizing a percent meter", () => {
-    const result = renderAccountUsage(
-      document,
-      {
-        status: "ready",
-        credits: { remaining: 12.5, unit: "USD", periodType: "unknown" },
-        freshness: "live",
-        observedAt: null,
-      },
-      messages,
-      "remaining",
-      vi.fn(),
-    );
-    if (!result) throw new Error("Expected limits");
-    expect(text(result)).toContain("$12.5");
-    expect(text(result)).toContain("剩余");
-    expect(text(result).replace(/\s+/gu, " ")).toContain("$12.5 剩余");
-    expect(
-      elements(result).find((el) => el.className === "settings-account-usage__value-label")
-        ?.textContent,
-    ).toBe("剩余");
-    expect(elements(result).filter((el) => el.attributes.get("role") === "meter")).toHaveLength(0);
-  });
-
   it("does not synthesize a 5h window for weekly-only accounts", () => {
     const result = renderAccountUsage(
       document,

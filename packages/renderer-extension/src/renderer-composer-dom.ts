@@ -36,7 +36,6 @@ import {
   type RendererPermissionModeControlView,
   type RendererPermissionModePickerControl,
 } from "./renderer-permission-mode-picker.js";
-import { codexAccountAuthKind } from "./renderer-codex-account-options.js";
 import {
   mountRendererCreditsControl,
   renderRendererCreditsControl,
@@ -1095,8 +1094,6 @@ export function renderComposerAgentControl(
     permissionModeVisible,
     locale,
   );
-  const selectedCodexAccount =
-    state.agent === "codex" && !ownershipError ? currentCodexAccount : undefined;
   control.composerIndicators?.render(
     permissionModeVisible ? (usage?.composerIndicators ?? []) : [],
     locale,
@@ -1107,16 +1104,7 @@ export function renderComposerAgentControl(
   control.harnessCommands.setLocale(locale);
   control.harnessCommands.root.hidden = state.agent === "codex";
   control.harnessCommands.root.style.display = state.agent === "codex" ? "none" : "inline-flex";
-  renderRendererCreditsControl(
-    control.credits,
-    selectedCodexAccount && codexAccountAuthKind(selectedCodexAccount) === "api"
-      ? null
-      : accountCredits,
-    locale,
-    selectedCodexAccount && codexAccountAuthKind(selectedCodexAccount) === "api"
-      ? null
-      : accountBalance,
-  );
+  renderRendererCreditsControl(control.credits, accountCredits, locale, accountBalance);
   return state.agent !== "codex" && adapterState === "ready" && !submissionBlocked;
 }
 
