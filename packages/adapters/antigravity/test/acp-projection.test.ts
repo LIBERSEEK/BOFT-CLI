@@ -778,19 +778,9 @@ describe("tool lifecycle and file changes", () => {
     },
     {
       name: "send_message",
-      rawInput: { Recipient: "12345678-1234-1234-1234-123456789abc", Message: "Continue" },
+      rawInput: { Recipient: "12345678-1234-1234-1234-123456789abc", Message: "{}" },
       rawOutput: { conversation_id: "aaaaaaaa-1234-1234-1234-123456789abc" },
-      expected: { operation: "send", prompt: "Continue" },
-    },
-    {
-      name: "invoke_subagent",
-      rawInput: { typeName: "reviewer", prompt: "{}" },
-      rawOutput: { conversation_id: "12345678-1234-1234-1234-123456789abc" },
-      expected: {
-        operation: "spawn",
-        prompt: "{}",
-        subagents: [expect.objectContaining({ description: "reviewer", role: "reviewer" })],
-      },
+      expected: { operation: "send", prompt: "{}" },
     },
   ])(
     "decodes native $name ACP arguments and child identity",

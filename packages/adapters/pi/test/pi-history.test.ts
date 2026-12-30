@@ -46,7 +46,6 @@ const history: PiSessionHistory = {
         role: "toolResult",
         toolCallId: "call-1",
         toolName: "read",
-        isError: false,
         content: [{ type: "text", text: "contents" }],
       },
     },

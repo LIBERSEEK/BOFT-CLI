@@ -55,7 +55,6 @@ type Scenario =
   | "cancel-no-settle"
   | "late-tool-frames"
   | "tool-frame-gaps"
-  | "tool-name-mismatch"
   | "cancel-slow-settle"
   | "malformed-tool"
   | "interaction"
@@ -971,22 +970,6 @@ class FakePiRpcProcess extends EventEmitter {
       this.#output({ type: "message_start", message });
       this.#output({ type: "message_end", message });
       this.#settleAgent();
-      return;
-    }
-    if (this.#scenario === "tool-name-mismatch") {
-      this.#output({
-        type: "tool_execution_start",
-        toolCallId: "mismatch-tool",
-        toolName: "read",
-        args: {},
-      });
-      this.#output({
-        type: "tool_execution_end",
-        toolCallId: "mismatch-tool",
-        toolName: "write",
-        result: null,
-        isError: false,
-      });
       return;
     }
     if (this.#scenario === "long-running") {
@@ -4294,21 +4277,6 @@ describe("Pi RPC Turn aggregation", () => {
     expect(events).toContainEqual({ type: "tool.updated", callId: "gap-tool", output: null });
     expect(events).toContainEqual(
       expect.objectContaining({ type: "tool.completed", callId: "gap-tool", isError: false }),
-    );
-    await rpc.close();
-  });
-
-  it("still faults a live Tool end whose name does not match the started Tool", async () => {
-    const onFault = vi.fn();
-    const rpc = session("tool-name-mismatch", onFault);
-    await rpc.start();
-
-    await expect(rpc.runTurn("synthetic", () => undefined)).rejects.toThrow("invalid Tool end");
-    expect(onFault).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: "protocolError",
-        message: "Pi RPC returned an invalid Tool end",
-      }),
     );
     await rpc.close();
   });

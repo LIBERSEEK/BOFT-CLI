@@ -19,6 +19,10 @@ const scenario = process.env.QUESTION_SCENARIO;
 const send = value => process.stdout.write(JSON.stringify({jsonrpc:'2.0', ...value})+'\\n');
 let operation;
 const ask = () => {
+ if(scenario==='plan') {
+   send({id:'question',method:'_x.ai/exit_plan_mode',params:{sessionId:'fixture',planContent:'# Plan'}});
+   return;
+ }
  const params = { sessionId: scenario==='foreign'?'foreign':'fixture', toolCallId:'tool-1', mode:'default',
    questions:[{question:'Choose', multiSelect:true, options:[{label:'A',description:'First'},{label:'B',description:'Second'}]}] };
  if(scenario==='malformed') params.questions = [];
@@ -70,14 +74,20 @@ createInterface({input:process.stdin}).on('line', line => {
     await rm(root, { recursive: true, force: true });
     throw error;
   }
+  async function wireEntries() {
+    return (await readFile(records, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+  }
   return {
     transport,
     async response() {
-      const entries = (await readFile(records, "utf8"))
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line));
-      return entries.find((entry) => entry.id === "question");
+      return (await wireEntries()).find((entry) => entry.id === "question");
+    },
+    async clientCapabilities() {
+      return (await wireEntries()).find((entry) => entry.method === "initialize")?.params
+        .clientCapabilities;
     },
     async close() {
       await transport.close();
@@ -111,6 +121,28 @@ describe.skipIf(process.platform === "win32")("Grok ACP question reverse request
       expect(await f.response()).toMatchObject({
         result: { outcome: "accepted", answers: { Choose: ["A", "B"] } },
       });
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("advertises and round-trips exit_plan_mode over ACP", async () => {
+    const f = await fixture("plan");
+    try {
+      const onQuestion = vi.fn(async (): Promise<GrokQuestionResponse> => ({
+        outcome: "approved",
+      }));
+      await f.transport.runTurn(
+        "plan",
+        () => undefined,
+        async () => ({ outcome: { outcome: "cancelled" } }),
+        onQuestion,
+      );
+      expect(await f.response()).toMatchObject({ result: { outcome: "approved" } });
+      expect(await f.clientCapabilities()).toMatchObject({
+        _meta: { "x.ai/exit_plan_mode": true },
+      });
+      expect(onQuestion).toHaveBeenCalledWith(expect.objectContaining({ plan: "# Plan" }));
     } finally {
       await f.close();
     }

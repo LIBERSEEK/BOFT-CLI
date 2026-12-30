@@ -19,7 +19,6 @@ export {
 } from "./acp-transport.js";
 export type {
   GrokAcpTransportOptions,
-  GrokExtensionRequest,
   GrokForkOpenInput,
   GrokNativeSessionLocation,
   GrokOpenInput,
@@ -28,21 +27,6 @@ export type {
   GrokRewindOpenInput,
   GrokTransportEvent,
 } from "./acp-transport.js";
-export {
-  GROK_ACP_CLIENT_CAPABILITIES,
-  GROK_EXIT_PLAN_MODE_METHODS,
-  GROK_PLAN_APPROVE_LABEL,
-  GROK_PLAN_APPROVE_VALUE,
-  GROK_PLAN_DECISION_ID,
-  GROK_PLAN_OUTCOME_APPROVED,
-  GROK_PLAN_OUTCOME_CANCELLED,
-  GROK_PLAN_STAY_LABEL,
-  GROK_PLAN_STAY_VALUE,
-  createGrokPlanReview,
-  grokExitPlanModeResponse,
-  grokPlanRejectedResponse,
-  parseGrokExitPlanModeParams,
-} from "./grok-plan-review.js";
 export {
   GROK_SESSION_FORK_METHOD,
   buildGrokForkParams,

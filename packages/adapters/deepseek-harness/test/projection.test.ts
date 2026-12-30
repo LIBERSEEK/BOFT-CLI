@@ -157,6 +157,10 @@ describe("DeepSeek usage and outcomes", () => {
       inputTokens: 0,
       outputTokens: 0,
     });
+    expect(parseDeepSeekUsage({ inputTokens: 5, outputTokens: 2 })).toEqual({
+      inputTokens: 5,
+      outputTokens: 2,
+    });
     expect(parseDeepSeekUsage({ cacheReadTokens: 10 })).toEqual({ cachedInputTokens: 10 });
     for (const input of [null, [], {}, { inputTokens: -1, outputTokens: 1.5 }]) {
       expect(parseDeepSeekUsage(input)).toBeNull();

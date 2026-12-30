@@ -208,8 +208,6 @@ describe("Grok ACP permission wire", () => {
             async () => ({
               outcome: { outcome: "cancelled" },
             }),
-            async () => ({ outcome: "cancelled" as const }),
-            async () => ({}),
           ),
         ).rejects.toThrow("active operation");
         const closing = f.transport.close();

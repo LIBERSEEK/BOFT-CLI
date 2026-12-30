@@ -97,21 +97,18 @@ function firstText(...values: unknown[]): string {
   return "";
 }
 
-/** Native tool arguments and outputs can arrive as JSON text that was encoded twice. */
 function decodeToolJson(value: unknown): unknown {
-  let decoded = value;
-  for (let depth = 0; depth < 2 && typeof decoded === "string"; depth += 1) {
-    if (!/^\s*["{]/u.test(decoded)) break;
+  for (let depth = 0; depth < 2 && typeof value === "string"; depth += 1) {
+    if (!/^\s*["{]/u.test(value)) break;
     try {
-      decoded = JSON.parse(decoded) as unknown;
+      value = JSON.parse(value) as unknown;
     } catch {
       break;
     }
   }
-  return decoded;
+  return value;
 }
 
-/** Like `firstText`, but unwraps a value that is itself a quoted JSON string. */
 function firstToolText(...values: unknown[]): string {
   return firstText(
     ...values.map((value) => {
@@ -532,8 +529,7 @@ function rawOutputExitCode(rawOutput: unknown): number | undefined {
 }
 
 function toolFullOutput(tool: ToolEvent): string {
-  // ACP may send `rawOutput: null` and carry the text in `content`.
-  if (tool.rawOutput === undefined || tool.rawOutput === null) return bodyText(tool.content);
+  if (tool.rawOutput === undefined) return bodyText(tool.content);
   if (typeof tool.rawOutput === "string") return tool.rawOutput;
   const raw = record(tool.rawOutput);
   const keys = Object.keys(raw);
@@ -552,13 +548,21 @@ function extractNativeSubagentId(
   fullOutput: string,
   subagentInput: Record<string, unknown>,
 ): string | undefined {
-  // send_message output names the sender's conversation, so only its recipient identifies the child.
-  const recipient =
-    compactToolName(name) === "sendmessage"
-      ? firstToolText(subagentInput.Recipient, subagentInput.recipient)
-      : "";
-  if (recipient) return uuidPattern.exec(recipient)?.[0];
-  const result = record(decodeToolJson(rawOutput));
+  const decoded = decodeToolJson(rawOutput);
+  const result =
+    typeof decoded === "string" ? (parseJsonObjectText(decoded) ?? {}) : record(decoded);
+  if (compactToolName(name) === "sendmessage") {
+    // A generic conversation ID in send output can refer to the sender.
+    const recipient = firstToolText(
+      subagentInput.Recipient,
+      subagentInput.recipient,
+      subagentInput.subagent_id,
+      subagentInput.SubagentId,
+      result.subagent_id,
+      result.subagentId,
+    );
+    if (recipient) return uuidPattern.exec(recipient)?.[0];
+  }
   return (
     uuidPattern.exec(
       firstToolText(
@@ -574,10 +578,6 @@ function extractNativeSubagentId(
         result.cascadeId,
       ),
     )?.[0] ??
-    // Text output may list the parent id first; prefer the field that names the child conversation.
-    uuidPattern.exec(
-      /"(?:conversationId|conversation_id)"\s*:\s*"([^"]+)"/u.exec(fullOutput)?.[1] ?? "",
-    )?.[0] ??
     uuidPattern.exec(fullOutput)?.[0] ??
     uuidPattern.exec(
       firstToolText(
@@ -589,8 +589,6 @@ function extractNativeSubagentId(
         subagentInput.SessionId,
         subagentInput.CascadeId,
         subagentInput.ConversationId,
-        subagentInput.Recipient,
-        subagentInput.recipient,
       ),
     )?.[0]
   );
@@ -604,50 +602,6 @@ export class AntigravityToolTracker {
   rawToolInput(toolCallId: string): unknown {
     const event = this.#tools.get(toolCallId)?.event;
     return event?.args ?? event?.rawInput;
-  }
-
-  isSubagentToolCall(event: ToolEvent): boolean {
-    const merged = mergeToolEvent(this.#tools.get(event.toolCallId)?.event, event);
-    return isSubagentToolCall(
-      merged.name ?? merged.title ?? "",
-      unwrapSubagentInput(merged.args ?? merged.rawInput),
-    );
-  }
-
-  awaitingSubagentId(toolCallId: string): boolean {
-    const state = this.#tools.get(toolCallId);
-    return (
-      !state?.snapshot &&
-      state?.item?.type === "subagentDelegation" &&
-      state.item.operation === "spawn" &&
-      state.item.subagents.length === 1 &&
-      !state.item.subagents[0]?.nativeSubagentId
-    );
-  }
-
-  reconcileNativeSubagent(call: ToolEvent, result: ToolEvent): void {
-    const state = this.#tools.get(call.toolCallId);
-    const merged = mergeToolEvent(state?.event ?? call, result);
-    const args = call.args ?? call.rawInput ?? state?.event.args ?? state?.event.rawInput;
-    const input = unwrapSubagentInput(args);
-    const output = toolFullOutput(merged);
-    const hasNativeIdentity = isSwarmAddTool(merged.name ?? merged.title ?? "", input)
-      ? parseSwarmAddOutput(merged.rawOutput, output).workers.length > 0
-      : Boolean(
-          extractNativeSubagentId(
-            merged.name ?? merged.title ?? "",
-            merged.rawOutput,
-            output,
-            input,
-          ),
-        );
-    if (!hasNativeIdentity) return;
-    this.handleToolEvent({
-      ...call,
-      ...result,
-      args,
-      rawInput: call.rawInput ?? state?.event.rawInput,
-    });
   }
 
   needsNativeSubagentLookup(event: ToolEvent): boolean {
@@ -856,8 +810,13 @@ export class AntigravityToolTracker {
           }
         }
         const description =
-          roleLabel || explicitToolTitle || typeName || promptHeadline || "Antigravity Subagent";
-        const subagentRole = typeName || firstToolText(subagentInput.Role, subagentInput.role);
+          roleLabel || explicitToolTitle || promptHeadline || typeName || "Antigravity Subagent";
+        const subagentRole =
+          typeName && typeName !== description
+            ? typeName
+            : firstToolText(subagentInput.Role, subagentInput.role) !== description
+              ? firstToolText(subagentInput.Role, subagentInput.role)
+              : undefined;
         const backgroundLaunch =
           subagentInput.run_in_background === true ||
           subagentInput.RunInBackground === true ||
@@ -950,8 +909,7 @@ export class AntigravityToolTracker {
         update: { type: "subagents.replace", subagents: state.item.subagents },
       });
     if (!state.deferSteps) this.#diff(state, tool.content, limit);
-    if (terminal && (failed || !this.awaitingSubagentId(event.toolCallId)))
-      this.#complete(state, outcome);
+    if (terminal) this.#complete(state, outcome);
   }
 
   #diff(state: ToolState, content: unknown, limit: number): void {
