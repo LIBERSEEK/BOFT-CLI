@@ -129,16 +129,10 @@ import {
   projectClaudePlanLimitToCredits,
 } from "./claude-plan-limit.js";
 import { ClaudeNativeTitlePublisher } from "./native-title.js";
-import {
-  claudeSessionModel,
-  readClaudeLongContext,
-  writeClaudeLongContext,
-} from "./long-context.js";
 import { readClaudeQueuedCommand } from "./claude-queued-command.js";
 import { withCloseFailureDetail } from "./close-diagnostics.js";
 import {
   CLAUDE_DEFAULT_MODEL_REF,
-  decodeClaudeModelRef,
   claudeModelValue,
   normalizeClaudeModelCatalog,
   normalizeStoredClaudeModelRef,
@@ -619,8 +613,6 @@ class ClaudeHarnessSession implements HarnessSession {
   #startupTask: Promise<ClaudeTurnTransport> | null = null;
   readonly #randomUUID: () => string;
   #requestedModel: HarnessModelRef | undefined;
-  #sdkModel: string | undefined;
-  readonly #longContextEnabled: () => Promise<boolean>;
   #requestedPermissionModeId: HarnessPermissionModeId;
   #requestedThinkingOptionId: HarnessThinkingOptionId;
   /** This Session's folder's inspected catalog, which says what Thinking each Model accepts. */
@@ -722,7 +714,6 @@ class ClaudeHarnessSession implements HarnessSession {
     this.#openMode = options.openMode;
     this.#resumedSession = options.openMode === "resume";
     this.#requestedModel = options.requestedModel;
-    this.#longContextEnabled = options.longContextEnabled;
     this.#requestedPermissionModeId = options.requestedPermissionModeId;
     this.#modelCatalog = options.modelCatalog;
     this.#requestedThinkingOptionId = fitClaudeThinkingOptionId(
@@ -1328,28 +1319,6 @@ class ClaudeHarnessSession implements HarnessSession {
     }
   }
 
-  async applyLongContext(enabled: boolean): Promise<void> {
-    const transport = this.#transport;
-    if (!transport || this.#phase !== "open") return;
-    if (this.#acceptingTurn || this.#configurationTask || this.#readingHistory || this.#active) {
-      return;
-    }
-    let decoded: string | undefined;
-    try {
-      decoded = this.#requestedModel ? decodeClaudeModelRef(this.#requestedModel) : undefined;
-    } catch {
-      return;
-    }
-    const sessionModel = claudeSessionModel(decoded, enabled);
-    if (sessionModel === this.#sdkModel) return;
-    await transport.setModel(sessionModel);
-    this.#sdkModel = sessionModel;
-    this.#usageGeneration += 1;
-    this.#contextUsageFreshUntilMs = 0;
-    this.#contextUsageCooldownUntilMs = 0;
-    this.#requestContextUsage(transport, undefined, CONTEXT_USAGE_RETRY_DELAYS_MS);
-  }
-
   async refreshUsage(): Promise<void> {
     // A passive summary must not suppress an explicit full count.
     await this.#contextRefreshInFlight;
@@ -1433,9 +1402,7 @@ class ClaudeHarnessSession implements HarnessSession {
       const transport = this.#transport;
       if (transport) {
         try {
-          const sessionModel = claudeSessionModel(model, await this.#longContextEnabled());
-          await transport.setModel(sessionModel, thinkingOptionId);
-          this.#sdkModel = sessionModel;
+          await transport.setModel(model, thinkingOptionId);
         } catch (error) {
           return {
             ok: false,
@@ -1959,11 +1926,7 @@ class ClaudeHarnessSession implements HarnessSession {
     }
     const selectedModel =
       this.#requestedModel ?? (this.#openMode === "create" ? CLAUDE_DEFAULT_MODEL_REF : undefined);
-    const model = claudeSessionModel(
-      selectedModel ? decodeClaudeModelRef(selectedModel) : undefined,
-      await this.#longContextEnabled(),
-    );
-    this.#sdkModel = model;
+    const model = selectedModel ? claudeModelValue(selectedModel) : undefined;
     const permissionMode = decodeClaudePermissionModeId(this.#requestedPermissionModeId);
     let transport: ClaudeTurnTransport;
     try {
@@ -4304,7 +4267,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         usageHistory,
         accountCreditsSupported: this.#accountCreditsSupported,
         ...(requestedModel ? { requestedModel } : {}),
-        longContextEnabled: () => readClaudeLongContext(this.#environment),
         requestedPermissionModeId,
         requestedThinkingOptionId,
         modelCatalog: () => {
@@ -4388,18 +4350,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   balance(): AccountBalanceSnapshot | null {
     return this.#closePromise || this.credits() !== null ? null : this.#customProviderBalance;
-  }
-
-  async getLongContext(): Promise<{ enabled: boolean }> {
-    return { enabled: await readClaudeLongContext(this.#environment) };
-  }
-
-  async setLongContext(enabled: boolean): Promise<{ enabled: boolean }> {
-    const stored = await writeClaudeLongContext(this.#environment, enabled);
-    await Promise.all(
-      [...this.#sessions].map((session) => session.applyLongContext(stored).catch(() => undefined)),
-    );
-    return { enabled: stored };
   }
 
   refreshCredits(): Promise<AccountCreditsSnapshot | null> {

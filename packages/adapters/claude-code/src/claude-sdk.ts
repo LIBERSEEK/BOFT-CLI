@@ -25,7 +25,6 @@ export interface ClaudeHarnessSessionOptions {
   pendingSessions: ClaudePendingSessions;
   knownConfiguration?: boolean;
   requestedModel?: HarnessModelRef;
-  longContextEnabled: () => Promise<boolean>;
   requestedPermissionModeId: HarnessPermissionModeId;
   requestedThinkingOptionId: HarnessThinkingOptionId;
   modelCatalog: () => HarnessModelCatalog | undefined;
