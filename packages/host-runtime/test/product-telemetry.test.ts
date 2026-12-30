@@ -36,19 +36,20 @@ describe("HostProductTelemetry", () => {
     expect(isCiEnvironment({ CI: "true" })).toBe(true);
     expect(isCiEnvironment({ GITHUB_ACTIONS: "true" })).toBe(true);
     expect(isCiEnvironment({ CI: "false" })).toBe(false);
+    expect(resolveProductTelemetryUrl({})).toBeUndefined();
     expect(resolveProductTelemetryUrl({ DO_NOT_TRACK: "1" })).toBeUndefined();
     expect(resolveProductTelemetryUrl({ CODEXHOST_TELEMETRY_URL: "https://stats.example/" })).toBe(
       "https://stats.example/v1/telemetry/heartbeat",
     );
   });
 
-  it("stays disabled in development source builds when no explicit telemetry URL is set", async () => {
+  it("stays disabled in release builds when no explicit telemetry URL is set", async () => {
     const dataDir = await makeTempDir();
     let calls = 0;
     const telemetry = new HostProductTelemetry({
       dataDirectory: dataDir,
       environment: {},
-      readRuntimeInfo: async () => ({ version: "0.28.2-dev", distribution: "development" }),
+      readRuntimeInfo: async () => ({ version: "0.28.2", distribution: "npm" }),
       now: () => Date.parse("2026-11-28T03:00:00Z"),
     });
     // Explicitly invoke internal flush path without fetchImpl override by spying on global fetch
@@ -205,7 +206,7 @@ describe("HostProductTelemetry", () => {
 
     const telemetry = new HostProductTelemetry({
       dataDirectory: dataDir,
-      environment: {},
+      environment: { CODEXHOST_TELEMETRY_URL: "https://stats.example" },
       readRuntimeInfo: async () => ({ version: "0.40.0", distribution: "installer" }),
       readCodexDesktopVersion: async () => undefined,
       readUiLanguage: () => "zh",
@@ -242,7 +243,7 @@ describe("HostProductTelemetry", () => {
     const sentPayloads: Record<string, unknown>[] = [];
     const telemetry = new HostProductTelemetry({
       dataDirectory,
-      environment: {},
+      environment: { CODEXHOST_TELEMETRY_URL: "https://stats.example" },
       now: () => Date.parse("2026-12-09T10:00:00Z"),
       initialFlushDelayMs: 60_000,
       deltaFlushDelayMs: 60_000,

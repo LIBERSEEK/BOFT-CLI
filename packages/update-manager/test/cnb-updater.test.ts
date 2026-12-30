@@ -949,6 +949,7 @@ describe("zero-ID release download counter ping", () => {
     sha256: sha256(payloadBytes),
     size: payloadBytes.length,
   };
+  const statsEnvironment = { CODEXHOST_TELEMETRY_URL: "https://stats.example" };
 
   it("reports strict allowlisted zero-ID payload for GitHub and CNB downloads (including fallback to CNB)", async () => {
     const root = await temporaryDirectory();
@@ -971,12 +972,12 @@ describe("zero-ID release download counter ping", () => {
       platform: "macos-arm64",
       distribution: "installer",
       dataDirectory: root,
-      environment: { CODEXHOST_TELEMETRY_DEBUG: "1" },
+      environment: { ...statsEnvironment, CODEXHOST_TELEMETRY_DEBUG: "1" },
       fetchImpl: pingFetch,
       debugLog: (line) => debugLines.push(line),
     });
     expect(okGh).toBe(true);
-    expect(sent[0]?.url).toBe("https://ext-stats.chost.dev/v1/downloads/ping");
+    expect(sent[0]?.url).toBe("https://stats.example/v1/downloads/ping");
     expect(sent[0]?.init).toMatchObject({
       method: "POST",
       credentials: "omit",
@@ -998,7 +999,7 @@ describe("zero-ID release download counter ping", () => {
       "version",
     ]);
     expect(debugLines).toHaveLength(1);
-    expect(debugLines[0]).toContain("POST https://ext-stats.chost.dev/v1/downloads/ping ");
+    expect(debugLines[0]).toContain("POST https://stats.example/v1/downloads/ping ");
 
     // Simulate full stageArtifact flow where GitHub fails and falls back to CNB: ping reports source="cnb".
     const stateDir = path.join(root, "state");
@@ -1065,6 +1066,7 @@ describe("zero-ID release download counter ping", () => {
   });
 
   it.each([
+    ["the default of no endpoint", { CODEXHOST_TELEMETRY_URL: undefined }],
     ["CODEXHOST_TELEMETRY=0", { CODEXHOST_TELEMETRY: "0" }],
     ["CODEXHOST_TELEMETRY=off", { CODEXHOST_TELEMETRY: "off" }],
     ["DO_NOT_TRACK=1", { DO_NOT_TRACK: "1" }],
@@ -1082,7 +1084,7 @@ describe("zero-ID release download counter ping", () => {
       platform: "macos-arm64",
       distribution: "installer",
       dataDirectory: root,
-      environment,
+      environment: { ...statsEnvironment, ...environment },
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     expect(sent).toBe(false);
@@ -1110,7 +1112,7 @@ describe("zero-ID release download counter ping", () => {
         platform: "macos-arm64",
         distribution: "installer",
         dataDirectory: dataDir,
-        environment: {},
+        environment: statsEnvironment,
         fetchImpl: fetchImpl as unknown as typeof fetch,
       }),
     ).resolves.toBe(false);
@@ -1126,7 +1128,7 @@ describe("zero-ID release download counter ping", () => {
         platform: "macos-arm64",
         distribution: "development",
         dataDirectory: cleanDataDir,
-        environment: {},
+        environment: statsEnvironment,
         fetchImpl: fetchImpl as unknown as typeof fetch,
       }),
     ).resolves.toBe(false);
@@ -1145,7 +1147,7 @@ describe("zero-ID release download counter ping", () => {
         platform: "macos-arm64",
         distribution: "installer",
         dataDirectory: cleanDataDir,
-        environment: {},
+        environment: statsEnvironment,
         fetchImpl: fetchImpl as unknown as typeof fetch,
       }),
     ).resolves.toBe(false);
@@ -1167,7 +1169,7 @@ describe("zero-ID release download counter ping", () => {
         assetName: "boft-cli-0.45.0-macos-arm64.dmg",
         platform: "macos-arm64",
         dataDirectory: root,
-        environment: {},
+        environment: statsEnvironment,
         fetchImpl: networkErrorFetch,
       }),
     ).resolves.toBe(false);
@@ -1183,7 +1185,7 @@ describe("zero-ID release download counter ping", () => {
         assetName: "boft-cli-0.45.0-macos-arm64.dmg",
         platform: "macos-arm64",
         dataDirectory: root,
-        environment: {},
+        environment: statsEnvironment,
         fetchImpl: server500Fetch,
       }),
     ).resolves.toBe(false);
@@ -1208,7 +1210,7 @@ describe("zero-ID release download counter ping", () => {
         assetName: "boft-cli-0.45.0-macos-arm64.dmg",
         platform: "macos-arm64",
         dataDirectory: root,
-        environment: {},
+        environment: statsEnvironment,
         fetchImpl: hangingFetch,
         timeoutMs: 50,
       }),

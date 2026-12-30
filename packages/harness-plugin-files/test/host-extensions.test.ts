@@ -737,6 +737,7 @@ it("resolves extension stats URL overrides and reports catalog installs best-eff
   ).resolves.toBeUndefined();
   await reportHostExtensionInstall("../invalid", "https://stats.example/counter/");
   await reportHostExtensionInstall("focus-pomodoro", undefined);
+  await reportHostExtensionInstall("focus-pomodoro", DEFAULT_HOST_EXTENSION_STATS_URL);
 
   expect(calls).toEqual([
     { url: "https://stats.example/counter/install/focus-pomodoro", method: "POST" },

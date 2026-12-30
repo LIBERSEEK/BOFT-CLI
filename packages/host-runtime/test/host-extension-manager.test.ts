@@ -6,7 +6,6 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { HostClientChannel } from "@codexhost/desktop-control";
 import {
-  DEFAULT_HOST_EXTENSION_STATS_URL,
   HostExtensionInstallConflict,
   installHostExtension,
   readHostExtension,
@@ -441,12 +440,13 @@ it("reports download stats asynchronously for catalog install and update only", 
     "1.1.0": buildArchive("1.1.0"),
   };
   const statsCalls: Array<{ url: string; method: string | undefined }> = [];
+  const statsUrl = "https://stats.example";
 
-  vi.stubEnv("CODEXHOST_DESKTOP_EXTENSIONS_STATS_URL", undefined);
+  vi.stubEnv("CODEXHOST_DESKTOP_EXTENSIONS_STATS_URL", statsUrl);
   vi.stubEnv("CODEXHOST_DESKTOP_EXTENSIONS_CATALOG_URL", undefined);
   vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
     const href = String(input);
-    if (href.startsWith(`${DEFAULT_HOST_EXTENSION_STATS_URL}/install/`)) {
+    if (href.startsWith(`${statsUrl}/install/`)) {
       statsCalls.push({ url: href, method: init?.method });
       // Verify a stats failure never fails or blocks the install/update.
       return new Response(null, { status: 503 });
@@ -486,9 +486,7 @@ it("reports download stats asynchronously for catalog install and update only", 
 
   const installed = await manager.install({ source: { type: "catalog", id: "focus-sample" } });
   await vi.waitFor(() =>
-    expect(statsCalls).toEqual([
-      { url: `${DEFAULT_HOST_EXTENSION_STATS_URL}/install/focus-sample`, method: "POST" },
-    ]),
+    expect(statsCalls).toEqual([{ url: `${statsUrl}/install/focus-sample`, method: "POST" }]),
   );
 
   currentVersion = "1.1.0";

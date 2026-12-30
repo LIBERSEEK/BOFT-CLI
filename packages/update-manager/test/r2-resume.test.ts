@@ -959,7 +959,7 @@ describe("Cloudflare R2 (dl.chost.dev) 3rd official mirror", () => {
       platform: "macos-arm64",
       distribution: "installer",
       dataDirectory: root,
-      environment: {},
+      environment: { CODEXHOST_TELEMETRY_URL: "https://stats.example" },
       fetchImpl: vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
         sent.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
         return new Response(null, { status: 204 });

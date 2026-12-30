@@ -20,7 +20,11 @@
  */
 import { z } from "zod";
 
-export const DEFAULT_PRODUCT_TELEMETRY_URL = "https://ext-stats.chost.dev";
+/**
+ * BOFT CLI has no default endpoint, so release builds report nothing. Operators can collect their
+ * own counters with `CODEXHOST_TELEMETRY_URL`.
+ */
+export const DEFAULT_PRODUCT_TELEMETRY_URL = "";
 export const PRODUCT_TELEMETRY_GET_METHOD = "codexhost/telemetry/get";
 export const PRODUCT_TELEMETRY_SET_METHOD = "codexhost/telemetry/set";
 export const PRODUCT_TELEMETRY_SIGNAL_METHOD = "codexhost/telemetry/signal";
