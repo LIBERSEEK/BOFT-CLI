@@ -15,7 +15,7 @@
   "error.outsideWorkspace": "Каталог вне рабочей области и не будет прочитан боковой панелью.",
   "error.remoteOffline": "Удалённый Host не в сети или отключён. Переподключитесь и повторите.",
   "error.remoteUnsupported": "Просмотр файлов рабочей области не поддерживается для этого удалённого Host.",
-  "error.remoteUpgradeRequired": "На удалённом Host старая версия без просмотра файлов. Обновите codexhost на удалённом Host.",
+  "error.remoteUpgradeRequired": "На удалённом Host старая версия без просмотра файлов. Обновите BOFT CLI на удалённом Host.",
   "error.unavailable": "Ошибка чтения: {message}",
   "filter.all": "Все",
   "filter.changed": "Изменённые",

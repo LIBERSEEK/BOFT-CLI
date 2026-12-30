@@ -16,7 +16,7 @@
   "go": "Перейти",
   "guide.description": "Просмотр веб-страниц",
   "guide.title": "Браузер",
-  "load.disconnected": "Соединение с CodexHost потеряно; переподключение…",
+  "load.disconnected": "Соединение с BOFT CLI потеряно; переподключение…",
   "load.failed": "Не удалось загрузить страницу; обновите или откройте в системном браузере.",
   "load.failed.detail": "Ошибка загрузки страницы ({code}): {description}",
   "load.failed.reason": "Ошибка загрузки страницы: {description}",

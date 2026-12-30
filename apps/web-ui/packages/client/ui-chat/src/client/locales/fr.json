@@ -188,7 +188,7 @@
   "linkMenu.openBrowser": "Ouvrir dans le navigateur",
   "linkMenu.openFile": "Ouvrir avec l’app par défaut",
   "linkMenu.openFolder": "Ouvrir le dossier parent",
-  "linkMenu.openInCodexhost": "Ouvrir dans codexhost",
+  "linkMenu.openInCodexhost": "Ouvrir dans BOFT CLI",
   "linkMenu.saveAs": "Enregistrer sous…",
   "linkMenu.saveFailed": "Impossible de lancer le téléchargement",
   "message.accountStopped": "Tâche arrêtée",

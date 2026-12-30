@@ -188,7 +188,7 @@
   "linkMenu.openBrowser": "Abrir en el navegador",
   "linkMenu.openFile": "Abrir con app predeterminada",
   "linkMenu.openFolder": "Abrir carpeta contenedora",
-  "linkMenu.openInCodexhost": "Abrir en codexhost",
+  "linkMenu.openInCodexhost": "Abrir en BOFT CLI",
   "linkMenu.saveAs": "Guardar como…",
   "linkMenu.saveFailed": "No se pudo iniciar la descarga",
   "message.accountStopped": "Tarea detenida",

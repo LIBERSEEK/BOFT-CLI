@@ -34,7 +34,7 @@
   "attachment.folderAmbiguous": "無法確定是哪個名為“{name}”的資料夾，請用 @ 引用要用的那個",
   "attachment.folderLookupFailed": "查詢資料夾“{name}”失敗：{message}",
   "attachment.folderNotFound": "在這臺電腦上找不到資料夾“{name}”，請用 @ 引用",
-  "attachment.folderRemote": "只能拖入執行 CodexHost 的這臺電腦上的資料夾",
+  "attachment.folderRemote": "只能拖入執行 BOFT CLI 的這臺電腦上的資料夾",
   "attachment.folderTooMany": "一次最多拖入 {count} 個資料夾",
   "attachment.pathUnavailable": "無法獲取資料夾路徑，請重新拖入",
   "attachment.pathUnsupported": "路徑含有無法引用的字元，請改名後再試",

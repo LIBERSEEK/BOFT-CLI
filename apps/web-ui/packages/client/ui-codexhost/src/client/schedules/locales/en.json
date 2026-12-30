@@ -128,7 +128,7 @@
   "page.searchPlaceholder": "Search schedules, prompts, or targets…",
   "page.subtitle": "Automatically send prompts to threads, new sessions, or group chats on a schedule.",
   "page.title": "Schedules",
-  "page.unsupported.body": "Update and restart CodexHost to enable scheduled tasks.",
+  "page.unsupported.body": "Update and restart BOFT CLI to enable scheduled tasks.",
   "page.unsupported.title": "Schedules are not supported by this Host",
   "panel": "Schedules",
   "panel.close": "Close Schedules",

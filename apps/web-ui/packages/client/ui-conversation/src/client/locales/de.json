@@ -34,7 +34,7 @@
   "attachment.folderAmbiguous": "Ordner „{name}“ war nicht eindeutig; verweisen Sie mit @ darauf",
   "attachment.folderLookupFailed": "Ordner „{name}“ konnte nicht gesucht werden: {message}",
   "attachment.folderNotFound": "Ordner „{name}“ wurde auf diesem Computer nicht gefunden; verweisen Sie mit @ darauf",
-  "attachment.folderRemote": "Es können nur Ordner von dem Computer abgelegt werden, auf dem CodexHost läuft",
+  "attachment.folderRemote": "Es können nur Ordner von dem Computer abgelegt werden, auf dem BOFT CLI läuft",
   "attachment.folderTooMany": "Maximal {count} Ordner gleichzeitig ablegen",
   "attachment.pathUnavailable": "Ordnerpfad konnte nicht ermittelt werden; bitte erneut ablegen",
   "attachment.pathUnsupported": "Der Pfad enthält Zeichen, die in einem Verweis nicht verwendet werden können; umbenennen und erneut versuchen",

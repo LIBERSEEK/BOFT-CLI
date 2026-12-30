@@ -15,7 +15,7 @@
   "error.outsideWorkspace": "워크스페이스 외부의 디렉터리이므로 사이드바에서 읽지 않습니다.",
   "error.remoteOffline": "원격 Host가 오프라인이거나 비활성화되었습니다. 다시 연결한 뒤 시도하세요.",
   "error.remoteUnsupported": "이 원격 Host에서는 워크스페이스 파일 탐색이 지원되지 않습니다.",
-  "error.remoteUpgradeRequired": "원격 Host가 워크스페이스 파일 탐색을 지원하지 않는 이전 버전을 실행 중입니다. 원격 Host의 codexhost를 업그레이드하세요.",
+  "error.remoteUpgradeRequired": "원격 Host가 워크스페이스 파일 탐색을 지원하지 않는 이전 버전을 실행 중입니다. 원격 Host의 BOFT CLI를 업그레이드하세요.",
   "error.unavailable": "읽기 실패: {message}",
   "filter.all": "전체",
   "filter.changed": "변경됨",

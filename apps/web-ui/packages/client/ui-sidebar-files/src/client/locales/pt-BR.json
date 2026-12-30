@@ -15,7 +15,7 @@
   "error.outsideWorkspace": "Esse diretório está fora do workspace, portanto a barra lateral não o lerá.",
   "error.remoteOffline": "O host remoto está offline ou desativado. Reconecte e tente novamente.",
   "error.remoteUnsupported": "A navegação de arquivos do workspace não é suportada neste host remoto.",
-  "error.remoteUpgradeRequired": "O host remoto está executando uma versão antiga sem suporte à navegação de arquivos do workspace. Atualize o codexhost no host remoto.",
+  "error.remoteUpgradeRequired": "O host remoto está executando uma versão antiga sem suporte à navegação de arquivos do workspace. Atualize o BOFT CLI no host remoto.",
   "error.unavailable": "Falha na leitura: {message}",
   "filter.all": "Todos",
   "filter.changed": "Alterados",

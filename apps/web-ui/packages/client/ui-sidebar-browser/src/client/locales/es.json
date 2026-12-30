@@ -16,7 +16,7 @@
   "go": "Ir",
   "guide.description": "Explorar páginas web",
   "guide.title": "Navegador",
-  "load.disconnected": "Se perdió la conexión con CodexHost; reconectando…",
+  "load.disconnected": "Se perdió la conexión con BOFT CLI; reconectando…",
   "load.failed": "No se pudo cargar la página; recarga o ábrela en el navegador del sistema.",
   "load.failed.detail": "Error al cargar la página ({code}): {description}",
   "load.failed.reason": "Error al cargar la página: {description}",

@@ -119,7 +119,7 @@
   "sidechat.delete": "Side-Chat löschen",
   "sidechat.deleteActive": "Stoppen Sie diesen Side-Chat vor dem Löschen.",
   "sidechat.deleteCodex": "Codex löscht diesen Side-Chat. Die Hauptunterhaltung und andere Side-Chats bleiben unberührt.",
-  "sidechat.deleteExternal": "CodexHost entfernt diesen Side-Chat und verwirft noch nicht an das Harness gesendeten Kontext. Der Harness-Verlauf, die Hauptunterhaltung und andere Side-Chats bleiben unberührt.",
+  "sidechat.deleteExternal": "BOFT CLI entfernt diesen Side-Chat und verwirft noch nicht an das Harness gesendeten Kontext. Der Harness-Verlauf, die Hauptunterhaltung und andere Side-Chats bleiben unberührt.",
   "sidechat.deleteFailed": "Löschung konnte nicht bestätigt werden. Liste aktualisieren und erneut versuchen.",
   "sidechat.deleteTitle": "„{title}“ löschen?",
   "sidechat.deleteUnknown": "Es konnte nicht bestätigt werden, ob dieser Side-Chat gestoppt wurde. Aktualisieren und erneut versuchen.",

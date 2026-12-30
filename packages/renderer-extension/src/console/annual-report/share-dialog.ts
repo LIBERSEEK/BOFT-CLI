@@ -312,7 +312,7 @@ export function openAnnualReportShareOverlay(options: OpenAnnualShareOverlayOpti
   }
 
   function artifactTitle(): string {
-    return zh ? `${year} CodexHost 年度手账` : `${year} CodexHost Annual Journal`;
+    return zh ? `${year} BOFT CLI 年度手账` : `${year} BOFT CLI Annual Journal`;
   }
 
   async function ensureWebArtifact(html: string): Promise<ArtifactDetail> {
@@ -847,8 +847,8 @@ export function openAnnualReportShareOverlay(options: OpenAnnualShareOverlayOpti
               "p",
               { className: "ar-share-milestone__desc" },
               zh
-                ? "今后你在 CodexHost 中创作的文档、白板和互动网页产物，都可以一键发布到这个专属域名，支持公开展示或设置访问码分享。"
-                : "From now on, any document, whiteboard, or interactive web Artifact you create in CodexHost can be published directly to your personal domain — publicly or with an access code.",
+                ? "今后你在 BOFT CLI 中创作的文档、白板和互动网页产物，都可以一键发布到这个专属域名，支持公开展示或设置访问码分享。"
+                : "From now on, any document, whiteboard, or interactive web Artifact you create in BOFT CLI can be published directly to your personal domain — publicly or with an access code.",
             ),
           ),
         );

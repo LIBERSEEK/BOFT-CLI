@@ -16,7 +16,7 @@
   "go": "前往",
   "guide.description": "瀏覽網頁",
   "guide.title": "瀏覽器",
-  "load.disconnected": "與 CodexHost 的連線已中斷，正在重連…",
+  "load.disconnected": "與 BOFT CLI 的連線已中斷，正在重連…",
   "load.failed": "頁面載入失敗；請重新整理重試或在系統瀏覽器中開啟。",
   "load.failed.detail": "頁面載入失敗 ({code}): {description}",
   "load.failed.reason": "頁面載入失敗：{description}",

@@ -15,7 +15,7 @@
   "error.outsideWorkspace": "ワークスペース外のディレクトリであるため、サイドバーでは読み取りません。",
   "error.remoteOffline": "リモートホストがオフラインまたは無効です。再接続して再試行してください。",
   "error.remoteUnsupported": "このリモートホストではワークスペースのファイル閲覧に対応していません。",
-  "error.remoteUpgradeRequired": "リモートホストで実行中のバージョンが古く、ワークスペースのファイル閲覧に対応していません。リモートホストの codexhost をアップグレードしてください。",
+  "error.remoteUpgradeRequired": "リモートホストで実行中のバージョンが古く、ワークスペースのファイル閲覧に対応していません。リモートホストの BOFT CLI をアップグレードしてください。",
   "error.unavailable": "読み取りに失敗しました：{message}",
   "filter.all": "すべて",
   "filter.changed": "変更済み",

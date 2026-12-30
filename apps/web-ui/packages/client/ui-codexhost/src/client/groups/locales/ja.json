@@ -357,7 +357,7 @@
   "markdown.linkMenu.openBrowser": "ブラウザで開く",
   "markdown.linkMenu.openFile": "既定のアプリで開く",
   "markdown.linkMenu.openFolder": "保存先フォルダを開く",
-  "markdown.linkMenu.openInCodexhost": "CodexHost で開く",
+  "markdown.linkMenu.openInCodexhost": "BOFT CLI で開く",
   "markdown.linkMenu.previewImage": "画像をプレビュー",
   "markdown.mermaid.close": "閉じる",
   "markdown.mermaid.diagram": "図",

@@ -73,7 +73,7 @@
   "delete.session.side.blocked": "请先停止运行中的侧边聊天，再重新发起删除。",
   "delete.session.side.busy": "删除已停止。请先停止侧边聊天，发送或移除排队中的消息，再检查剩余侧边聊天。",
   "delete.session.side.confirm": "全部删除",
-  "delete.session.side.external": "外部 Agent 的原生历史将保留，仅移除 CodexHost 中的记录。",
+  "delete.session.side.external": "外部 Agent 的原生历史将保留，仅移除 BOFT CLI 中的记录。",
   "delete.session.side.failed": "删除未完成，部分侧边聊天可能已删除。重试时会重新检查剩余侧边聊天。",
   "delete.session.side.single": "删除「{title}」前，需要先删除以下侧边聊天。此操作无法撤销。",
   "delete.session.side.subtree": "删除「{title}」及其 {n} 个子会话前，需要先删除以下侧边聊天。此操作无法撤销。",

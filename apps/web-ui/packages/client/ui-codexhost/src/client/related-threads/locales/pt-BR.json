@@ -119,7 +119,7 @@
   "sidechat.delete": "Excluir chat lateral",
   "sidechat.deleteActive": "Pare este chat lateral antes de excluí-lo.",
   "sidechat.deleteCodex": "O Codex excluirá este chat lateral. A conversa principal e os outros chats laterais não serão afetados.",
-  "sidechat.deleteExternal": "O CodexHost removerá este chat lateral e descartará qualquer contexto ainda não enviado ao Harness. O histórico do Harness, a conversa principal e os outros chats laterais não serão afetados.",
+  "sidechat.deleteExternal": "O BOFT CLI removerá este chat lateral e descartará qualquer contexto ainda não enviado ao Harness. O histórico do Harness, a conversa principal e os outros chats laterais não serão afetados.",
   "sidechat.deleteFailed": "Não foi possível confirmar a exclusão. Atualize a lista antes de tentar novamente.",
   "sidechat.deleteTitle": "Excluir “{title}”?",
   "sidechat.deleteUnknown": "Não foi possível confirmar se este chat lateral parou. Atualize e tente novamente.",

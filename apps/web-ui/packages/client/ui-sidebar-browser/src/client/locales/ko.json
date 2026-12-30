@@ -16,7 +16,7 @@
   "go": "이동",
   "guide.description": "웹 페이지 탐색",
   "guide.title": "브라우저",
-  "load.disconnected": "CodexHost와의 연결이 끊어졌습니다. 다시 연결 중…",
+  "load.disconnected": "BOFT CLI와의 연결이 끊어졌습니다. 다시 연결 중…",
   "load.failed": "페이지를 불러오지 못했습니다. 새로고침하거나 시스템 브라우저에서 여세요.",
   "load.failed.detail": "페이지 로드 실패 ({code}): {description}",
   "load.failed.reason": "페이지 로드 실패: {description}",

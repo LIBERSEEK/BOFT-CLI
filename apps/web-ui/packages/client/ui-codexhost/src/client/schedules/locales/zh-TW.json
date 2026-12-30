@@ -126,7 +126,7 @@
   "page.searchPlaceholder": "搜尋排程名稱、提示詞或目標…",
   "page.subtitle": "依排程自動向現有對話、新建對話或群組對話傳送提示詞。",
   "page.title": "排程任務",
-  "page.unsupported.body": "更新並重新啟動 CodexHost 後即可啟用排程任務。",
+  "page.unsupported.body": "更新並重新啟動 BOFT CLI 後即可啟用排程任務。",
   "page.unsupported.title": "此 Host 暫不支援排程任務",
   "panel": "排程任務",
   "panel.close": "關閉排程任務",

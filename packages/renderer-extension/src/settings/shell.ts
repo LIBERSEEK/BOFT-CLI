@@ -122,7 +122,7 @@ export function mountRendererSettingsShell(
   const resolvedRegistry = registry ?? createDefaultRendererSettingsRegistry(messages);
   if (!ownerDocument.body) throw new Error("Renderer document body is unavailable");
   if (ownerDocument.querySelector(`[${SETTINGS_SHELL_ATTRIBUTE}]`)) {
-    throw new Error("A codexhost settings shell is already mounted");
+    throw new Error("A BOFT CLI settings shell is already mounted");
   }
 
   const root = ownerDocument.createElement("div");

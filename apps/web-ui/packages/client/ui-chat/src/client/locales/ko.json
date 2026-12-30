@@ -188,7 +188,7 @@
   "linkMenu.openBrowser": "브라우저에서 열기",
   "linkMenu.openFile": "기본 앱으로 열기",
   "linkMenu.openFolder": "상위 폴더 열기",
-  "linkMenu.openInCodexhost": "codexhost에서 열기",
+  "linkMenu.openInCodexhost": "BOFT CLI에서 열기",
   "linkMenu.saveAs": "다른 이름으로 저장…",
   "linkMenu.saveFailed": "다운로드를 시작할 수 없습니다",
   "message.accountStopped": "작업 중지됨",

@@ -477,7 +477,7 @@ export function createElectronNotificationPlatform(
       if (checkSupport() !== "granted")
         throw new Error("Desktop notifications are not supported on this system");
       const instance = new deps.Notification({
-        title: notification.title || "CodexHost",
+        title: notification.title || "BOFT CLI",
         body: notification.body,
         silent: notification.silent === true,
         ...(deps.iconPath ? { icon: deps.iconPath } : {}),
@@ -521,7 +521,7 @@ export function registerWindowsAumidViaReg(iconPath: string | null): void {
       { windowsHide: true },
       () => {},
     );
-  add("DisplayName", "CodexHost");
+  add("DisplayName", "BOFT CLI");
   if (iconPath) add("IconUri", iconPath);
 }
 

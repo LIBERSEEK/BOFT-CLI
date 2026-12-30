@@ -232,7 +232,7 @@ const ENGLISH = {
     },
     annualReport: {
       trigger: "Annual Journal",
-      eyebrow: "CodexHost Annual Journal",
+      eyebrow: "BOFT CLI Annual Journal",
       title: "{year} AI Coding Odyssey",
       creditsTitle: "{year} Compute Credits Journal",
       lightTitle: "{year} Coding Debut Journal",
@@ -262,7 +262,7 @@ const ENGLISH = {
       hostRemoteScanningHint:
         "Background scan is running — this page will appear automatically once ready. You can switch back anytime.",
       hostRemoteUnsupported:
-        "This remote machine is offline or needs a CodexHost update to support Annual Journal.",
+        "This remote machine is offline or needs a BOFT CLI update to support Annual Journal.",
       hostBackToLocal: "View This Machine",
       hostAllScanningBanner:
         "Scanning other machines in the background ({ready}/{total} ready) — will merge automatically.",
@@ -408,7 +408,7 @@ const ENGLISH = {
       posterOtherProjects: "Other projects",
       emptyTitle: "Your {year} Journal Awaits",
       emptyBody:
-        "No local usage records were found for {year} yet. Start a coding session with any Harness in CodexHost and your annual scrapbook will come alive here.",
+        "No local usage records were found for {year} yet. Start a coding session with any Harness in BOFT CLI and your annual scrapbook will come alive here.",
       emptyHint: "All journal stats stay 100% local on your machine.",
       maskedProjectPrefix: "Core Project",
       maskedSessionPrefix: "Epic Session",
@@ -754,7 +754,7 @@ const CHINESE: ConsoleMessages = {
     },
     annualReport: {
       trigger: "年度手账",
-      eyebrow: "CodexHost 年度手账",
+      eyebrow: "BOFT CLI 年度手账",
       title: "{year} 我的 AI 编程漫游记",
       creditsTitle: "{year} 算力积分手账",
       lightTitle: "{year} 编程启程手账",
@@ -782,7 +782,7 @@ const CHINESE: ConsoleMessages = {
       hostAllCount: "全部机器 · {count} 台",
       hostRemoteScanningTitle: "正在后台扫描「{host}」的 {year} 年度数据…",
       hostRemoteScanningHint: "后台仍在持续扫描，完成后会自动为你展示；也可以先切回本机浏览。",
-      hostRemoteUnsupported: "该远端机器当前离线，或需升级到支持年度手账的 CodexHost 版本。",
+      hostRemoteUnsupported: "该远端机器当前离线，或需升级到支持年度手账的 BOFT CLI 版本。",
       hostBackToLocal: "先看本机",
       hostAllScanningBanner:
         "后台正在扫描其他机器（已完成 {ready}/{total} 台），完毕后自动合并更新…",
@@ -928,7 +928,7 @@ const CHINESE: ConsoleMessages = {
       posterOtherProjects: "其他项目",
       emptyTitle: "你的 {year} 手账尚未落笔",
       emptyBody:
-        "暂未在本地读取到 {year} 年的有效用量记录。在 CodexHost 里和任意 Agent 开启第一场对话，你的专属年度手账就会在这里点亮。",
+        "暂未在本地读取到 {year} 年的有效用量记录。在 BOFT CLI 里和任意 Agent 开启第一场对话，你的专属年度手账就会在这里点亮。",
       emptyHint: "所有统计均在本地实时汇总，隐私零上传。",
       maskedProjectPrefix: "核心项目",
       maskedSessionPrefix: "史诗战役",

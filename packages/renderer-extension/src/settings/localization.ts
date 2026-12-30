@@ -177,7 +177,7 @@ const codexEngineEnglish: CodexEngineMessages = Object.freeze({
   otherManualNote:
     "Automatic npm update is unavailable for this installation. Upgrade manually using its original installer.",
   outdatedTitle: "Codex CLI version is too old",
-  outdatedDescription: "Detected {version}, but CodexHost requires Codex CLI {minimum} or newer.",
+  outdatedDescription: "Detected {version}, but BOFT CLI requires Codex CLI {minimum} or newer.",
   authRequiredTitle: "Codex login required",
   authRequiredDescription:
     "Run codex login in a terminal or sign in via Codex Desktop, then click Check again.",
@@ -197,7 +197,7 @@ const codexEngineEnglish: CodexEngineMessages = Object.freeze({
   versionCardTitle: "Codex CLI version",
   desktopVersionCardTitle: "Codex version",
   versionNote:
-    "Checks the latest @openai/codex release on npm. Updates reload an idle official backend without restarting CodexHost.",
+    "Checks the latest @openai/codex release on npm. Updates reload an idle official backend without restarting BOFT CLI.",
   notInstalledDescription:
     "Codex was not detected on this Host. Install @openai/codex CLI to use Codex without Codex Desktop.",
 });
@@ -231,7 +231,7 @@ const codexEngineChinese: CodexEngineMessages = Object.freeze({
   homebrewManualNote: "当前通过 Homebrew 安装，请使用 Homebrew 手动升级，避免被 npm 覆盖。",
   otherManualNote: "当前安装渠道不支持自动 npm 更新，请使用原安装方式手动升级。",
   outdatedTitle: "Codex CLI 版本过低",
-  outdatedDescription: "检测到版本 {version}，CodexHost 需要 {minimum} 或更高版本。",
+  outdatedDescription: "检测到版本 {version}，BOFT CLI 需要 {minimum} 或更高版本。",
   authRequiredTitle: "需要登录 Codex",
   authRequiredDescription:
     "请在终端运行 codex login 或通过 Codex Desktop 登录，然后点击「重新检测」。",
@@ -249,7 +249,7 @@ const codexEngineChinese: CodexEngineMessages = Object.freeze({
   versionCardTitle: "Codex CLI 版本",
   desktopVersionCardTitle: "Codex 版本",
   versionNote:
-    "检查 npm 上的最新 @openai/codex 版本。更新完成后会在空闲时安全重载官方引擎，无需重启 CodexHost。",
+    "检查 npm 上的最新 @openai/codex 版本。更新完成后会在空闲时安全重载官方引擎，无需重启 BOFT CLI。",
   notInstalledDescription:
     "当前 Host 未检测到 Codex。无需安装 Codex Desktop，通过 npm 安装 @openai/codex CLI 即可使用。",
 });
@@ -740,8 +740,8 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   idleReleaseHelpLabel: "About releasing idle sessions",
   idleReleaseHelp: Object.freeze([
     "After an Agent finishes replying, its background process may continue running and using memory. Keeping more sessions open may increase resource usage.",
-    "When enabled, codexhost periodically checks sessions and closes background instances once the idle timeout is reached and no tasks or interactions are pending, reducing resource usage. Chat history is not deleted. Opening the session again or sending a message restarts the process.",
-    "Even when automatic timeout release is turned off, codexhost still enforces a per-Harness idle session limit, reclaims abandoned prewarm drafts, and retries failed releases to prevent excessive background memory growth.",
+    "When enabled, BOFT CLI periodically checks sessions and closes background instances once the idle timeout is reached and no tasks or interactions are pending, reducing resource usage. Chat history is not deleted. Opening the session again or sending a message restarts the process.",
+    "Even when automatic timeout release is turned off, BOFT CLI still enforces a per-Harness idle session limit, reclaims abandoned prewarm drafts, and retries failed releases to prevent excessive background memory growth.",
   ]),
   idleReleaseTimeout: "Idle timeout",
   idleReleaseTimeoutDescription: `${IDLE_RELEASE_TIMEOUT_MINUTES_MIN}–${IDLE_RELEASE_TIMEOUT_MINUTES_MAX} minutes.`,
@@ -871,7 +871,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   dshLaunchPathLabel: "DSH launch path",
   dshLaunchPathPlaceholder: "Desktop folder or dsh CLI",
   dshLaunchPathHelp:
-    "Use an absolute path to fix detection or switch installations. Restart CodexHost to apply.",
+    "Use an absolute path to fix detection or switch installations. Restart BOFT CLI to apply.",
   dshLaunchPathReset: "Reset path",
   dshAdvancedSettings: "Advanced settings",
   dshCustomPath: "Advanced settings · Custom path",
@@ -882,14 +882,14 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   launchPathLabel: "Installed application path",
   launchPathPlaceholder: "Installation folder, e.g. D:\\program\\WorkBuddy",
   launchPathWorkbuddyHelp:
-    "This integration requires the WorkBuddy app. If it is not detected automatically, enter its installation folder. codexhost locates the required files inside it. Restart codexhost after saving to apply.",
+    "This integration requires the WorkBuddy app. If it is not detected automatically, enter its installation folder. BOFT CLI locates the required files inside it. Restart BOFT CLI after saving to apply.",
   launchPathZcodePlaceholder:
     "Application path, e.g. /Applications/ZCode.app or D:\\program\\ZCode",
   launchPathZcodeHelp:
-    "This integration requires the ZCode Desktop app. If it is not detected automatically, enter its application path (the .app bundle on macOS, the installation folder on Windows and Linux). codexhost locates the required files inside it. Restart codexhost after saving to apply.",
+    "This integration requires the ZCode Desktop app. If it is not detected automatically, enter its application path (the .app bundle on macOS, the installation folder on Windows and Linux). BOFT CLI locates the required files inside it. Restart BOFT CLI after saving to apply.",
   launchPathSave: "Save path",
   launchPathReset: "Clear override",
-  launchPathRestart: "Saved. Restart codexhost to apply; running sessions are unchanged.",
+  launchPathRestart: "Saved. Restart BOFT CLI to apply; running sessions are unchanged.",
   launchPathSaved: "This Host is using the saved override. Availability is checked separately.",
   launchPathAutomatic:
     "No saved override. Uses environment configuration, then automatic discovery.",
@@ -907,7 +907,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   launchPathCheckFailed:
     "Could not verify both paths. Nothing was saved. Reopen the engine to check again.",
   launchPathCleanup:
-    "Saved. Restart codexhost and verify the connection. Then clear the old path in {source} manually and restart again.",
+    "Saved. Restart BOFT CLI and verify the connection. Then clear the old path in {source} manually and restart again.",
   connectionOfficialWebsite: "Visit official website",
   connectionOpenHarnessWeb: "Open DeepSeek Harness Web",
   connectionInstall: "Install",
@@ -951,7 +951,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   harnessVersionUnsupported: "This Host or plugin does not support CLI version management.",
   harnessVersionManual: "Use the original installer to update this installation.",
   harnessVersionNote:
-    "Updates the Harness CLI on the selected Host, not the codexhost plugin. Existing sessions are not restarted; an update already started continues if you leave this page.",
+    "Updates the Harness CLI on the selected Host, not the BOFT CLI plugin. Existing sessions are not restarted; an update already started continues if you leave this page.",
   connectionErrorTitle: "Connection check failed",
   connectionErrorLog: "Error log",
   connectionOpenIssue: "Open GitHub Issue",
@@ -970,11 +970,11 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   connectionGroupLoading: "Loading shared Harness order…",
   connectionGroupSaving: "Saving shared Harness order…",
   connectionGroupSyncFailed:
-    "Could not sync Harness order. The last confirmed order is shown; check codexhost and retry your change.",
+    "Could not sync Harness order. The last confirmed order is shown; check BOFT CLI and retry your change.",
   connectionGroupUnavailable:
     "Harness order is read-only because this connection does not support it. The last confirmed order is kept.",
   connectionLocalHarnessUnsupported:
-    "This local connection does not support codexhost Harnesses. You can still use Codex. On Windows, if Agent environment is set to WSL, switch it to Windows in Codex Settings → General, then restart Desktop through codexhost. To use Harnesses installed in WSL, connect to WSL through Remote SSH instead.",
+    "This local connection does not support BOFT CLI Harnesses. You can still use Codex. On Windows, if Agent environment is set to WSL, switch it to Windows in Codex Settings → General, then restart Desktop through BOFT CLI. To use Harnesses installed in WSL, connect to WSL through Remote SSH instead.",
   pickerMoreAgentsLabel: "More agents",
   pickerManageLink: "Manage",
   pickerHideUnusedAgentsCta: "Hide unused agents",
@@ -995,9 +995,9 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateAvailable: "A new version is available.",
   updateReadyTooltip: "Restart to update to v{version}",
   updateReadyDetail: "v{version} is downloaded and verified. Restart to apply.",
-  updateFallbackBannerLabel: "CodexHost update available",
-  updateFallbackTitle: "CodexHost update available",
-  updateFallbackVersionAvailable: "CodexHost v{version} is available",
+  updateFallbackBannerLabel: "BOFT CLI update available",
+  updateFallbackTitle: "BOFT CLI update available",
+  updateFallbackVersionAvailable: "BOFT CLI v{version} is available",
   updateFallbackOpenUpdates: "Update",
   updateFallbackDismiss: "Dismiss update notice",
   updateBackgroundDownloading: "Downloading v{version} in the background...",
@@ -1007,7 +1007,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   updatePreferencesGroup: "Update preferences",
   updateBackgroundStagingTitle: "Download updates in the background",
   updateBackgroundStagingDescription:
-    "When off, CodexHost still checks for updates and notifies you, but downloads the package only when you start an update.",
+    "When off, BOFT CLI still checks for updates and notifies you, but downloads the package only when you start an update.",
   updatePreferencesSaveFailed: "Could not save update preference. Please try again.",
   updateNpmDownloadProgress: "Downloading npm packages ({completed}/{total} · {percent}%)",
   updateAndRestart: "Update",
@@ -1034,7 +1034,7 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateWaitingForIdleTitle: "Waiting for {count} session(s) to finish before restarting…",
   updateWaitingForIdleZeroTitle: "All sessions finished, preparing to restart…",
   updateWaitingForIdleDetail:
-    "CodexHost will install the update and restart automatically once active sessions finish.",
+    "BOFT CLI will install the update and restart automatically once active sessions finish.",
   updateWaitingForIdleDetailWithVersion:
     "Target v{version} · Will install and restart automatically once active sessions finish.",
   updateWaitingCancel: "Cancel waiting",
@@ -1131,9 +1131,9 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   githubStarWithGhTooltip:
     "Stars BytePioneer-AI/codex-host via your local GitHub CLI, without opening a browser",
   githubStarInBrowserTooltip: "Opens BytePioneer-AI/codex-host on GitHub in your browser",
-  githubStarCardLabel: "Support CodexHost on GitHub",
-  githubStarCardBody: "Enjoying CodexHost? A GitHub star helps more developers find it.",
-  githubStarCardThanks: "Thanks for starring CodexHost!",
+  githubStarCardLabel: "Support BOFT CLI on GitHub",
+  githubStarCardBody: "Enjoying BOFT CLI? A GitHub star helps more developers find it.",
+  githubStarCardThanks: "Thanks for starring BOFT CLI!",
   githubStarCardClose: "Dismiss",
   aboutDescription: "Product overview, open-source links, and local support tools.",
   aboutTagline: "BOFT CLI · Multi-Agent workbench synced across desktop, web, and mobile",
@@ -1291,7 +1291,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   idleReleaseHelpLabel: "自动释放空闲会话说明",
   idleReleaseHelp: Object.freeze([
     "Agent 回复结束后，后台进程可能仍在运行并占用内存。打开的会话越多，资源占用可能越大。",
-    "开启后，codexhost 会定期检查，在会话空闲达到设定时间、且没有任务或待处理交互时，自动关闭后台实例，减少资源占用。聊天记录不会删除，再次打开或发送消息时会重新启动该进程。",
+    "开启后，BOFT CLI 会定期检查，在会话空闲达到设定时间、且没有任务或待处理交互时，自动关闭后台实例，减少资源占用。聊天记录不会删除，再次打开或发送消息时会重新启动该进程。",
     "关闭自动释放后，仍会保留单个 Harness 的空闲会话数量上限、废弃预热草稿回收以及关闭失败重试，避免后台进程过多占用内存。",
   ]),
   idleReleaseTimeout: "空闲超时",
@@ -1416,7 +1416,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   connectionHostsScrollRight: "查看更多 Host",
   dshLaunchPathLabel: "DSH 启动路径",
   dshLaunchPathPlaceholder: "桌面端安装目录或 dsh 命令的绝对路径",
-  dshLaunchPathHelp: "自动发现失败或切换安装版本时填写。修改后重启 CodexHost 生效。",
+  dshLaunchPathHelp: "自动发现失败或切换安装版本时填写。修改后重启 BOFT CLI 生效。",
   dshLaunchPathReset: "恢复默认路径",
   dshAdvancedSettings: "高级设置",
   dshCustomPath: "高级设置 · 自定义路径",
@@ -1426,13 +1426,13 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   launchPathLabel: "应用安装路径",
   launchPathPlaceholder: "填写安装目录，例如 D:\\program\\WorkBuddy",
   launchPathWorkbuddyHelp:
-    "此接入依赖 WorkBuddy 应用。若未自动识别，请填写应用安装目录，codexhost 会自动定位所需文件。保存后重启 codexhost 生效。",
+    "此接入依赖 WorkBuddy 应用。若未自动识别，请填写应用安装目录，BOFT CLI 会自动定位所需文件。保存后重启 BOFT CLI 生效。",
   launchPathZcodePlaceholder: "填写应用路径，例如 /Applications/ZCode.app 或 D:\\program\\ZCode",
   launchPathZcodeHelp:
-    "此接入依赖 ZCode Desktop 应用。若未自动识别，请填写应用路径（macOS 为 .app，Windows 和 Linux 为安装目录），codexhost 会自动定位所需文件。保存后重启 codexhost 生效。",
+    "此接入依赖 ZCode Desktop 应用。若未自动识别，请填写应用路径（macOS 为 .app，Windows 和 Linux 为安装目录），BOFT CLI 会自动定位所需文件。保存后重启 BOFT CLI 生效。",
   launchPathSave: "保存路径",
   launchPathReset: "清除自定义路径",
-  launchPathRestart: "已保存，重启 codexhost 后生效；当前运行中的会话不受影响。",
+  launchPathRestart: "已保存，重启 BOFT CLI 后生效；当前运行中的会话不受影响。",
   launchPathSaved: "此 Host 正在使用已保存的路径；是否可用仍以连接检测结果为准。",
   launchPathAutomatic: "未设置自定义路径，使用环境变量配置或自动发现。",
   launchPathSaving: "正在保存…",
@@ -1445,7 +1445,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   launchPathOccupied: "此引擎已有自定义路径，已保留原设置。",
   launchPathCheckFailed: "无法确认两边的路径，未保存。请重新打开引擎检查。",
   launchPathCleanup:
-    "已保存。重启 codexhost 并确认连接正常后，再手动清除 {source} 的旧路径并再次重启。",
+    "已保存。重启 BOFT CLI 并确认连接正常后，再手动清除 {source} 的旧路径并再次重启。",
   connectionOfficialWebsite: "访问官网",
   connectionOpenHarnessWeb: "打开 DeepSeek Harness Web",
   connectionInstall: "安装",
@@ -1487,7 +1487,7 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   harnessVersionUnsupported: "当前 Host 或插件不支持 CLI 版本管理。",
   harnessVersionManual: "请使用原安装方式更新此 Harness。",
   harnessVersionNote:
-    "更新的是所选 Host 上的 Harness CLI，不是 codexhost 插件。已有会话不会重启；离开页面后已开始的更新仍会继续。",
+    "更新的是所选 Host 上的 Harness CLI，不是 BOFT CLI 插件。已有会话不会重启；离开页面后已开始的更新仍会继续。",
   connectionErrorTitle: "连接检查失败",
   connectionErrorLog: "错误日志",
   connectionOpenIssue: "提交 GitHub Issue",
@@ -1504,10 +1504,10 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   connectionGroupLoading: "正在读取共享 Harness 排序…",
   connectionGroupSaving: "正在保存共享 Harness 排序…",
   connectionGroupSyncFailed:
-    "Harness 排序同步失败，当前显示上次确认的顺序。请确认 codexhost 正常运行后重试修改。",
+    "Harness 排序同步失败，当前显示上次确认的顺序。请确认 BOFT CLI 正常运行后重试修改。",
   connectionGroupUnavailable: "此连接不支持修改 Harness 排序，已保留上次确认的顺序。",
   connectionLocalHarnessUnsupported:
-    "此本地连接不支持 codexhost Harness，仍可使用原生 Codex。在 Windows 上，如果 Agent environment 设为 WSL，请在 Codex「设置 → 常规」中切换到 Windows，再通过 codexhost 重启 Desktop。若要使用安装在 WSL 内的 Harness，请改用 Remote SSH 连接 WSL。",
+    "此本地连接不支持 BOFT CLI Harness，仍可使用原生 Codex。在 Windows 上，如果 Agent environment 设为 WSL，请在 Codex「设置 → 常规」中切换到 Windows，再通过 BOFT CLI 重启 Desktop。若要使用安装在 WSL 内的 Harness，请改用 Remote SSH 连接 WSL。",
   pickerMoreAgentsLabel: "更多 Agent",
   pickerManageLink: "管理",
   pickerHideUnusedAgentsCta: "收起不常用的 Agent",
@@ -1528,8 +1528,8 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   updateAvailable: "有新版本可用。",
   updateReadyTooltip: "重启以更新到 v{version}",
   updateReadyDetail: "v{version} 已在后台下载并校验完成，点击重启即可应用更新。",
-  updateFallbackBannerLabel: "CodexHost 更新提示",
-  updateFallbackTitle: "CodexHost 有新版本",
+  updateFallbackBannerLabel: "BOFT CLI 更新提示",
+  updateFallbackTitle: "BOFT CLI 有新版本",
   updateFallbackVersionAvailable: "有新版本 v{version}",
   updateFallbackOpenUpdates: "查看更新",
   updateFallbackDismiss: "关闭更新提示",
@@ -1649,8 +1649,8 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   githubStarring: "正在 Star…",
   githubStarWithGhTooltip: "通过本机 GitHub CLI 直接点 Star，不打开浏览器",
   githubStarInBrowserTooltip: "在浏览器中打开 GitHub 上的 BytePioneer-AI/codex-host",
-  githubStarCardLabel: "在 GitHub 支持 CodexHost",
-  githubStarCardBody: "CodexHost 用着顺手吗？点个 Star 支持一下开源吧。",
+  githubStarCardLabel: "在 GitHub 支持 BOFT CLI",
+  githubStarCardBody: "BOFT CLI 用着顺手吗？点个 Star 支持一下开源吧。",
   githubStarCardThanks: "感谢你的 Star 支持！",
   githubStarCardClose: "关闭",
   aboutDescription: "了解 BOFT CLI 的产品定位、开源仓库与本机工具入口。",

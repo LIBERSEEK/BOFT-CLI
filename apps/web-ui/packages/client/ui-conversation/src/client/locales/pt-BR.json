@@ -34,7 +34,7 @@
   "attachment.folderAmbiguous": "Não foi possível identificar qual pasta “{name}” você quis dizer; referencie-a com @",
   "attachment.folderLookupFailed": "Não foi possível localizar a pasta “{name}”: {message}",
   "attachment.folderNotFound": "A pasta “{name}” não foi encontrada neste computador; referencie-a com @",
-  "attachment.folderRemote": "Apenas pastas do computador que executa o CodexHost podem ser soltas aqui",
+  "attachment.folderRemote": "Apenas pastas do computador que executa o BOFT CLI podem ser soltas aqui",
   "attachment.folderTooMany": "Solte no máximo {count} pastas por vez",
   "attachment.pathUnavailable": "Não foi possível obter o caminho da pasta; arraste-a novamente",
   "attachment.pathUnsupported": "O caminho contém caracteres que não podem ser referenciados; renomeie e tente novamente",

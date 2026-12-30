@@ -357,7 +357,7 @@
   "markdown.linkMenu.openBrowser": "在瀏覽器中開啟",
   "markdown.linkMenu.openFile": "用預設應用程式開啟",
   "markdown.linkMenu.openFolder": "開啟所在資料夾",
-  "markdown.linkMenu.openInCodexhost": "在 CodexHost 中開啟",
+  "markdown.linkMenu.openInCodexhost": "在 BOFT CLI 中開啟",
   "markdown.linkMenu.previewImage": "預覽圖片",
   "markdown.mermaid.close": "關閉",
   "markdown.mermaid.diagram": "圖表",

@@ -119,7 +119,7 @@
   "sidechat.delete": "Delete Side Chat",
   "sidechat.deleteActive": "Stop this Side Chat before deleting it.",
   "sidechat.deleteCodex": "Codex will delete this Side Chat. The main conversation and other Side Chats are unaffected.",
-  "sidechat.deleteExternal": "CodexHost will remove this Side Chat and discard any context not yet sent to the Harness. The Harness history, main conversation, and other Side Chats are unaffected.",
+  "sidechat.deleteExternal": "BOFT CLI will remove this Side Chat and discard any context not yet sent to the Harness. The Harness history, main conversation, and other Side Chats are unaffected.",
   "sidechat.deleteFailed": "Could not confirm deletion. Refresh the list before trying again.",
   "sidechat.deleteTitle": "Delete “{title}”?",
   "sidechat.deleteUnknown": "Unable to confirm whether this Side Chat has stopped. Refresh and try again.",

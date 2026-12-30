@@ -119,7 +119,7 @@
   "sidechat.delete": "Supprimer le chat latéral",
   "sidechat.deleteActive": "Arrêtez ce chat latéral avant de le supprimer.",
   "sidechat.deleteCodex": "Codex supprimera ce chat latéral. La conversation principale et les autres chats latéraux restent intacts.",
-  "sidechat.deleteExternal": "CodexHost supprimera ce chat latéral et effacera tout contexte non encore envoyé au Harness. L'historique du Harness, la conversation principale et les autres chats latéraux restent intacts.",
+  "sidechat.deleteExternal": "BOFT CLI supprimera ce chat latéral et effacera tout contexte non encore envoyé au Harness. L'historique du Harness, la conversation principale et les autres chats latéraux restent intacts.",
   "sidechat.deleteFailed": "Impossible de confirmer la suppression. Actualisez la liste avant de réessayer.",
   "sidechat.deleteTitle": "Supprimer « {title} » ?",
   "sidechat.deleteUnknown": "Impossible de confirmer l'arrêt de ce chat latéral. Actualisez et réessayez.",

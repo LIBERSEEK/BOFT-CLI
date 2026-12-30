@@ -126,7 +126,7 @@
   "page.searchPlaceholder": "Pesquisar agendamentos, prompts ou destinos…",
   "page.subtitle": "Envie prompts automaticamente para Threads, novas sessões ou chats em grupo de forma agendada.",
   "page.title": "Agendamentos",
-  "page.unsupported.body": "Atualize e reinicie o CodexHost para ativar tarefas agendadas.",
+  "page.unsupported.body": "Atualize e reinicie o BOFT CLI para ativar tarefas agendadas.",
   "page.unsupported.title": "Este Host não oferece suporte a agendamentos",
   "panel": "Agendamentos",
   "panel.close": "Fechar Agendamentos",

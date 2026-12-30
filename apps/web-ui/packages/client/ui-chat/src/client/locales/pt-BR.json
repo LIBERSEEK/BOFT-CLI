@@ -188,7 +188,7 @@
   "linkMenu.openBrowser": "Abrir no navegador",
   "linkMenu.openFile": "Abrir no app padrão",
   "linkMenu.openFolder": "Abrir pasta de destino",
-  "linkMenu.openInCodexhost": "Abrir no codexhost",
+  "linkMenu.openInCodexhost": "Abrir no BOFT CLI",
   "linkMenu.saveAs": "Salvar como…",
   "linkMenu.saveFailed": "Não foi possível iniciar o download",
   "message.accountStopped": "Tarefa interrompida",

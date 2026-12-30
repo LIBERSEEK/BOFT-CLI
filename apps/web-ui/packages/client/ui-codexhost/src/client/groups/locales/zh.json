@@ -382,7 +382,7 @@
   "markdown.linkMenu.openBrowser": "在浏览器中打开",
   "markdown.linkMenu.openFile": "用默认应用打开",
   "markdown.linkMenu.openFolder": "打开所在文件夹",
-  "markdown.linkMenu.openInCodexhost": "在 CodexHost 中打开",
+  "markdown.linkMenu.openInCodexhost": "在 BOFT CLI 中打开",
   "markdown.linkMenu.previewImage": "预览图片",
   "markdown.mermaid.close": "关闭",
   "markdown.mermaid.diagram": "图表",

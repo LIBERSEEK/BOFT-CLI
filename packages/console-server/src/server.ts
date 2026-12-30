@@ -198,7 +198,7 @@ export function startConsoleServer(options: ConsoleServerOptions): Promise<Runni
 
   const loadInspect = (): Promise<InspectDocument> => {
     const launcher = options.installation.launcherExecutable;
-    if (!launcher) return Promise.reject(new Error("codexhost Launcher was not found"));
+    if (!launcher) return Promise.reject(new Error("BOFT CLI Launcher was not found"));
     const now = Date.now();
     if (!inspectCache || now - inspectCache.at > INSPECT_CACHE_MS) {
       const value = inspect(launcher);
@@ -418,7 +418,7 @@ export function startConsoleServer(options: ConsoleServerOptions): Promise<Runni
     }
     if (route === "POST /api/stop") {
       if (stopping) {
-        sendJson(response, 409, { error: "正在停止 codexhost" });
+        sendJson(response, 409, { error: "正在停止 BOFT CLI" });
         return;
       }
       const command = serviceCommand(options.installation, "stop");
@@ -594,7 +594,7 @@ export function startConsoleServer(options: ConsoleServerOptions): Promise<Runni
       route === "GET /api/update/recovery" ||
       route === "POST /api/update/recovery/dismiss"
     ) {
-      sendJson(response, 503, { error: "Codex Desktop with codexhost is not running" });
+      sendJson(response, 503, { error: "Codex Desktop with BOFT CLI is not running" });
       return;
     }
     if (route === "POST /api/update/check") {

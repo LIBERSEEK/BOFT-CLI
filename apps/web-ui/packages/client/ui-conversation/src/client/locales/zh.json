@@ -36,7 +36,7 @@
   "attachment.folderAmbiguous": "无法确定是哪个名为“{name}”的文件夹，请用 @ 引用要用的那个",
   "attachment.folderLookupFailed": "查找文件夹“{name}”失败：{message}",
   "attachment.folderNotFound": "在这台电脑上找不到文件夹“{name}”，请用 @ 引用",
-  "attachment.folderRemote": "只能拖入运行 CodexHost 的这台电脑上的文件夹",
+  "attachment.folderRemote": "只能拖入运行 BOFT CLI 的这台电脑上的文件夹",
   "attachment.folderTooMany": "一次最多拖入 {count} 个文件夹",
   "attachment.pathUnavailable": "无法获取文件夹路径，请重新拖入",
   "attachment.pathUnsupported": "路径含有无法引用的字符，请改名后再试",
