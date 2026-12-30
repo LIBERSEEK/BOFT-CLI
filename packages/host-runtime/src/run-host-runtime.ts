@@ -473,14 +473,15 @@ export async function runFullHostRuntime(
   const consoleOpener = consoleEntry
     ? createHostConsoleOpener({ entrypoint: consoleEntry, environment: input.environment })
     : undefined;
+
   const runBody = async (): Promise<number> => {
     if (!isRemoteUnixListenerInvocation(input.arguments)) {
       const externalUrlOpener =
         input.environment.CODEXHOST_REMOTE_SSH_MANAGED === "1"
           ? undefined
           : createLauncherExternalUrlOpener(input.environment);
-      const desktopShellOpener = createHostDesktopShellOpener(input.environment);
       const webOpener = createHostWebOpener(input.environment);
+      const desktopShellOpener = createHostDesktopShellOpener(input.environment);
       const remoteControlPlan = createRemoteControlAppServerPlan({
         arguments: input.arguments,
         environment: input.environment,
@@ -599,6 +600,7 @@ export async function runFullHostRuntime(
               ...(updateCoordinator ? { updateCoordinator } : {}),
               ...(consoleOpener ? { consoleOpener } : {}),
               ...(webOpener ? { webOpener } : {}),
+              ...(desktopShellOpener ? { desktopShellOpener } : {}),
             };
             const roomLocks = new Map<string, Promise<unknown>>();
             const host = new AppServerHost({
@@ -607,7 +609,6 @@ export async function runFullHostRuntime(
               usageStatistics,
               annualReport,
               ...common,
-              ...(desktopShellOpener ? { desktopShellOpener } : {}),
               remoteControlGroupRooms: { locks: roomLocks, primary: true },
               arguments: input.arguments,
               // Every Remote Control client shares this backend and Mapping Store.

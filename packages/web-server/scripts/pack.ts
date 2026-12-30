@@ -156,6 +156,7 @@ const assets = new WebAssets({
   repoRoot: frontendRoot,
   plugins: CLIENT_PLUGINS,
   globals: CLIENT_GLOBALS,
+  title: "BOFT CLI",
 });
 const plugins = assets.exportPlugins(join(out, "web"));
 
