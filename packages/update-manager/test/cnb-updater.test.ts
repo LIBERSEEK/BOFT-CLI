@@ -1216,13 +1216,15 @@ describe("zero-ID release download counter ping", () => {
     expect(pingAborted).toBe(true);
     expect(Date.now() - started).toBeLessThan(1_000);
 
-    // Non-blocking: stageArtifact resolves immediately even if reportDownload hangs/rejects.
-    const stageStarted = Date.now();
+    // Keep the ping pending until staging finishes. Download and disk latency are unrelated.
+    const ping = Promise.withResolvers<boolean>();
+    const assetName = "boft-cli-0.45.0-macos-arm64.dmg";
+    let reportedAsset: string | undefined;
     const staged = await stageArtifact({
       stateDirectory: path.join(root, "state"),
       version: "0.45.0",
       target: "macos-arm64",
-      assetName: "boft-cli-0.45.0-macos-arm64.dmg",
+      assetName,
       source: officialSource,
       download: async (_src, dest) => {
         await writeFile(dest, payloadBytes, { flag: "wx", mode: 0o600 });
@@ -1231,9 +1233,13 @@ describe("zero-ID release download counter ping", () => {
           finalUrl: "https://asset.cnb.cool/blobs/boft-cli-0.45.0-macos-arm64.dmg",
         };
       },
-      reportDownload: () => Promise.reject(new Error("ping boom")),
+      reportDownload: (report) => {
+        reportedAsset = report.assetName;
+        return ping.promise;
+      },
     });
+    expect(reportedAsset).toBe(assetName);
+    ping.reject(new Error("ping boom"));
     expect(staged.version).toBe("0.45.0");
-    expect(Date.now() - stageStarted).toBeLessThan(500);
   });
 });

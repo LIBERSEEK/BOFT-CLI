@@ -1,7 +1,7 @@
 /** Restrained monochrome in-page AI drafting composer for blank Markdown documents and Excalidraw whiteboards. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { ArrowUp02Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { ArrowUpIcon, CloseIcon } from "@solar-icons/react/linear";
 import { UiIcon, observeComposition } from "@deepseek-ai/dsh-client-ui-primitives";
 import { artifactsStore } from "../artifacts-store.ts";
 import css from "./ArtifactBlankAiBar.module.css";
@@ -109,14 +109,14 @@ export function buildBlankArtifactDraftPrompt(params: BlankArtifactDraftPromptPa
     if (useZh) {
       return [
         link,
-        `请基于以下需求直接绘制这份白板初稿，输出有效的 .excalidraw 场景 JSON，并使用 \`codexhost artifact\` 更新已有产物（\`--artifact-id ${params.artifactId}\`，入口文件 \`${params.entryPath}\`）的新版本，不要另建无关文件。`,
+        `请基于以下需求直接绘制这份白板初稿，输出有效的 .excalidraw 场景 JSON。先运行 \`codexhost artifact read ${params.artifactId} --json\` 获取当前版本与内容，再运行 \`codexhost artifact update ${params.artifactId} --base-version <当前版本> ...\` 更新入口文件 \`${params.entryPath}\` 的新版本，不要另建无关文件。`,
         "",
         `需求：${request}`,
       ].join("\n");
     }
     return [
       link,
-      `Sketch an initial whiteboard for the request below as valid .excalidraw scene JSON, and publish a new version to the existing artifact via \`codexhost artifact\` (\`--artifact-id ${params.artifactId}\`, entry \`${params.entryPath}\`) instead of creating an unrelated file.`,
+      `Sketch an initial whiteboard for the request below as valid .excalidraw scene JSON. First run \`codexhost artifact read ${params.artifactId} --json\` to inspect the current version and content, then publish a new version of entry \`${params.entryPath}\` via \`codexhost artifact update ${params.artifactId} --base-version <current-version> ...\` instead of creating an unrelated file.`,
       "",
       `Request: ${request}`,
     ].join("\n");
@@ -125,14 +125,14 @@ export function buildBlankArtifactDraftPrompt(params: BlankArtifactDraftPromptPa
   if (useZh) {
     return [
       link,
-      `请基于以下需求直接起草这份 Markdown 文档，并使用 \`codexhost artifact\` 更新已有产物（\`--artifact-id ${params.artifactId}\`，入口文件 \`${params.entryPath}\`）的新版本，不要另建无关文件。`,
+      `请基于以下需求直接起草这份 Markdown 文档。先运行 \`codexhost artifact read ${params.artifactId} --json\` 获取当前版本与内容，再运行 \`codexhost artifact update ${params.artifactId} --base-version <当前版本> ...\` 更新入口文件 \`${params.entryPath}\` 的新版本，不要另建无关文件。`,
       "",
       `需求：${request}`,
     ].join("\n");
   }
   return [
     link,
-    `Draft this Markdown document for the request below and publish a new version to the existing artifact via \`codexhost artifact\` (\`--artifact-id ${params.artifactId}\`, entry \`${params.entryPath}\`) instead of creating an unrelated file.`,
+    `Draft this Markdown document for the request below. First run \`codexhost artifact read ${params.artifactId} --json\` to inspect the current version and content, then publish a new version of entry \`${params.entryPath}\` via \`codexhost artifact update ${params.artifactId} --base-version <current-version> ...\` instead of creating an unrelated file.`,
     "",
     `Request: ${request}`,
   ].join("\n");
@@ -333,7 +333,7 @@ export function ArtifactBlankAiBar({
             title={copy.dismissAria}
             onClick={onDismiss}
           >
-            <UiIcon icon={Cancel01Icon} size={13} />
+            <UiIcon icon={CloseIcon} size={13} />
           </button>
           <span className={css.divider} aria-hidden="true" />
           <button
@@ -345,7 +345,7 @@ export function ArtifactBlankAiBar({
             title={copy.submitAria}
             onClick={() => void handleSubmit()}
           >
-            <UiIcon icon={ArrowUp02Icon} size={15} />
+            <UiIcon icon={ArrowUpIcon} size={15} />
           </button>
         </div>
       </div>

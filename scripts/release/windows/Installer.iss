@@ -36,6 +36,10 @@ Type: files; Name: "{userprograms}\BOFT console.lnk"
 ; Clean up legacy standalone shell binary and prior Electron shell files before extracting the new tree.
 Type: files; Name: "{app}\libexec\codexhost-shell.exe"
 Type: filesandordirs; Name: "{app}\libexec\codexhost-shell"
+; Remove legacy lowercase shortcuts before [Icons] recreates them so NTFS updates filename casing.
+Type: files; Name: "{userdesktop}\codexhost.lnk"
+Type: files; Name: "{userprograms}\codexhost.lnk"
+Type: files; Name: "{userprograms}\codexhost console.lnk"
 
 [Icons]
 Name: "{userdesktop}\BOFT CLI"; Filename: "{app}\bin\codexhost-start.exe"; WorkingDir: "{app}"

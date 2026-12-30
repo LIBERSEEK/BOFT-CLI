@@ -28,7 +28,7 @@ import {
   type ReactNode,
 } from "react";
 import clsx from "clsx";
-import { ArrowDown01Icon, PencilEdit02Icon, SidebarLeftIcon } from "@hugeicons/core-free-icons";
+import { AltArrowDownIcon, PanelLeftCloseIcon, PenNewSquareIcon } from "@solar-icons/react/linear";
 import {
   FishLogo,
   isDarwinDesktop,
@@ -436,7 +436,7 @@ export function SidebarRoot({
             {renderSlot("sidebar.brand.mark", { size: 24 }, { fallback: <FishLogo size={24} /> })}
           </span>
         )}
-        <UiIcon icon={SidebarLeftIcon} className={css.panelIcon} size={18} />
+        <UiIcon icon={PanelLeftCloseIcon} className={css.panelIcon} size={18} />
         {!wide && renderSlot("sidebar.toggle.badge", {})}
       </button>
     </Tooltip>
@@ -630,7 +630,7 @@ export function SidebarRoot({
           >
             <span className={css.newSessionLabelMask}>
               <span className={css.newSessionContent}>
-                <UiIcon icon={PencilEdit02Icon} size={wide ? 16 : windowsTitlebar ? 15 : 17} />
+                <UiIcon icon={PenNewSquareIcon} size={wide ? 16 : windowsTitlebar ? 15 : 17} />
                 {wide && (
                   <span className={clsx(css.newSessionLabel, css.wide)}>{t("session.new")}</span>
                 )}
@@ -653,7 +653,7 @@ export function SidebarRoot({
               onClick={togglePanelsExpanded}
             >
               <UiIcon
-                icon={ArrowDown01Icon}
+                icon={AltArrowDownIcon}
                 className={clsx(
                   css.panelToggleChevron,
                   panelsExpanded && css.panelToggleChevronOpen,

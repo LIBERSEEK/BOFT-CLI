@@ -66,6 +66,12 @@ describe("platform packagers", () => {
     expect(source).toContain("iconutil -c icns");
     expect(source).toContain("CFBundleIconFile");
     expect(source).toContain("codexhost.icns");
+    expect(source).toMatch(/<key>CFBundleDisplayName<\/key>\s*<string>BOFT CLI<\/string>/u);
+    expect(source).toMatch(/<key>CFBundleName<\/key>\s*<string>BOFT CLI<\/string>/u);
+    expect(source).toMatch(/<key>CFBundleExecutable<\/key>\s*<string>codexhost<\/string>/u);
+    expect(source).toMatch(
+      /<key>CFBundleIdentifier<\/key>\s*<string>com\.codexhost\.app<\/string>/u,
+    );
     expect(source).toContain("NSMicrophoneUsageDescription");
     expect(source).toMatch(/<key>LSMinimumSystemVersion<\/key>\s*<string>13\.0<\/string>/u);
     const shellPlist = createMacosShellInfoPlist("0.26.1");
@@ -79,12 +85,6 @@ describe("platform packagers", () => {
     expect(dmgCreator).toContain('"--app-drop-link"');
     expect(source).not.toContain("COMPAT_APP_NAME");
     expect(source).not.toContain("chflags hidden");
-    expect(source).toMatch(/<key>CFBundleDisplayName<\/key>\s*<string>BOFT CLI<\/string>/);
-    expect(source).toMatch(/<key>CFBundleName<\/key>\s*<string>BOFT CLI<\/string>/);
-    expect(source).toMatch(
-      /<key>CFBundleIdentifier<\/key>\s*<string>com\.codexhost\.app<\/string>/,
-    );
-    expect(source).toMatch(/<key>CFBundleExecutable<\/key>\s*<string>codexhost<\/string>/);
     expect(dmgCreator).toContain('"BOFT.app"');
     expect(dmgCreator).toContain("installer-background.png");
     expect(dmgCreator).not.toContain("layout_dmg_window");
@@ -532,7 +532,7 @@ describe("platform packagers", () => {
     expect(installer).not.toContain('Name: "{userprograms}\\BOFT console";');
     expect(installer).toContain("AppId={{8A7B4E80-A650-4D47-9D05-8D4D7F13E67E}");
     const legacyShortcutCleanup = installer
-      .match(/\[InstallDelete\]([^[]*)/)?.[1]
+      .match(/\[InstallDelete\]([\s\S]*?)(?:\r?\n\[|$)/)?.[1]
       .trim()
       .split(/\r?\n/)
       .filter((line) => line.length > 0 && !line.startsWith(";"));
@@ -541,6 +541,9 @@ describe("platform packagers", () => {
       'Type: files; Name: "{userprograms}\\BOFT console.lnk"',
       'Type: files; Name: "{app}\\libexec\\codexhost-shell.exe"',
       'Type: filesandordirs; Name: "{app}\\libexec\\codexhost-shell"',
+      'Type: files; Name: "{userdesktop}\\codexhost.lnk"',
+      'Type: files; Name: "{userprograms}\\codexhost.lnk"',
+      'Type: files; Name: "{userprograms}\\codexhost console.lnk"',
     ]);
     expect(resources).toContain('.set("ProductName", "BOFT CLI")');
     expect(resources).toContain('.set("FileDescription", file_description)');
@@ -549,8 +552,21 @@ describe("platform packagers", () => {
     expect(installer).toContain('Filename: "{app}\\bin\\codexhost-start.exe"');
     expect(installer).toContain("PrivilegesRequired=lowest");
     expect(installer).toContain("DisableProgramGroupPage=yes");
+    expect(installer.split(/\r?\n/)).toContain('Type: files; Name: "{userdesktop}\\codexhost.lnk"');
+    expect(installer.split(/\r?\n/)).toContain(
+      'Type: files; Name: "{userprograms}\\codexhost.lnk"',
+    );
+    expect(installer.split(/\r?\n/)).toContain(
+      'Type: files; Name: "{userprograms}\\codexhost console.lnk"',
+    );
     expect(installer.split(/\r?\n/)).toContain(
       'Name: "{userdesktop}\\BOFT CLI"; Filename: "{app}\\bin\\codexhost-start.exe"; WorkingDir: "{app}"',
+    );
+    expect(installer.split(/\r?\n/)).toContain(
+      'Name: "{userprograms}\\BOFT CLI"; Filename: "{app}\\bin\\codexhost-start.exe"; WorkingDir: "{app}"; AppUserModelID: "com.codexhost.shell"',
+    );
+    expect(installer.split(/\r?\n/)).toContain(
+      'Name: "{userprograms}\\BOFT CLI console"; Filename: "{app}\\bin\\codexhost-start.exe"; Parameters: "--console"; WorkingDir: "{app}"',
     );
     expect(installer).toContain("ArchitecturesAllowed=x64compatible");
     expect(installer).toContain("ArchitecturesAllowed=arm64");

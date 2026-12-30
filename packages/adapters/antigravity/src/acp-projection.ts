@@ -39,6 +39,7 @@ import { createTwoFilesPatch } from "diff";
 import type { AntigravityAcpConfigOption, AntigravityAcpEvent } from "./acp-types.js";
 import { safeSplitAntigravityModelAndEffort } from "./model-catalog.js";
 import type { NativeCompactionEvent, NativeReplayEvent } from "./native-replay.js";
+import { visiblePlannerText } from "./reply-text.js";
 import {
   isDiscoveredAntigravitySkill,
   type DiscoveredAntigravitySkills,
@@ -1115,6 +1116,7 @@ export function projectReplayedEventsToTurns(params: {
   nativeSessionId: string;
   cwd: string;
   events: readonly NativeReplayEvent[];
+  rawReplyText?: boolean;
   eventTimestamps?: readonly (number | undefined)[];
   outputLimit?: number;
 }): HostTurnSnapshot[] {
@@ -1261,6 +1263,16 @@ export function projectReplayedEventsToTurns(params: {
     status: "cancelled",
     reason: "No terminal tool status in native history",
   });
+  // Only assembled replies have the complete Markdown fences and context headers.
+  if (!params.rawReplyText) {
+    for (const turn of turns) {
+      for (const { item } of turn.items) {
+        if (item.type !== "agentMessage") continue;
+        item.text = visiblePlannerText(item.text);
+        if (!item.text.trim()) delete item.phase;
+      }
+    }
+  }
   return turns;
 }
 

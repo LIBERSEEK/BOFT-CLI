@@ -1,6 +1,6 @@
 /** Group Chat composer `+` menu for image and file attachment picking. */
 import { useMemo } from "react";
-import { Image01Icon } from "@hugeicons/core-free-icons";
+import { GalleryIcon } from "@solar-icons/react/linear";
 import type { TranslateNS } from "@deepseek-ai/dsh-client-ui-slots";
 import {
   IconPaperclipOutlineRegular,
@@ -36,7 +36,7 @@ export function GroupAttachMenu({
       {
         id: "image",
         label: t("composer.attachImage"),
-        icon: <UiIcon icon={Image01Icon} size={14} aria-hidden="true" />,
+        icon: <UiIcon icon={GalleryIcon} size={14} aria-hidden="true" />,
       },
       {
         id: "file",
