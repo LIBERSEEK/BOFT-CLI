@@ -271,7 +271,7 @@ it("keeps a custom control address and creates no token when registration fails"
 
 it("reports how to proceed when the running Web does not support pairing", async () => {
   const f = await fixture(false);
-  await expect(pairWeb(f.loginUrl)).rejects.toThrow("codexhost web --background");
+  await expect(pairWeb(f.loginUrl)).rejects.toThrow("boft web --background");
   expect(existsSync(f.data.path("access-token.json"))).toBe(false);
 });
 
