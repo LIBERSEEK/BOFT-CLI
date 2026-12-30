@@ -2160,7 +2160,12 @@ export function createAccountsSettingsPage(
       if (!freshFlags.harnessAccounts) void refreshHarnessAccounts();
       void credentialImports.refresh();
       if (!freshFlags.codex) load();
-      else if (!freshFlags.codexUsage) loadUsage(accounts);
+      else if (
+        !freshFlags.codexUsage ||
+        accounts.some((account) => !usageByAccountId.has(account.accountId))
+      ) {
+        loadUsage(accounts);
+      }
 
       return () => {
         detachBodyPointerGuards();

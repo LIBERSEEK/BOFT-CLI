@@ -2800,6 +2800,21 @@ describe("Renderer Codex Accounts page", () => {
 
     cleanup?.();
     scope.dispose();
+
+    // Immediately reopening Settings with a fresh cached codex snapshot must re-fetch API balance.
+    const content2 = document.createElement("main");
+    const scope2 = new RendererSettingsPageScope();
+    const cleanup2 = page.mount({
+      content: content2 as unknown as HTMLElement,
+      signal: scope2.signal,
+      runLatest: (operation, handlers) => scope2.runLatest(operation, handlers),
+    });
+    await vi.waitFor(() => expect(inspectCodexAccountUsage).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(visibleText(content2)).toContain("USD 42.50"));
+    expect(client.listCodexAccounts).toHaveBeenCalledTimes(1);
+
+    cleanup2?.();
+    scope2.dispose();
   });
 
   it("opens an API Account siteUrl via client.openExternalUrl and falls back to window.open", async () => {
