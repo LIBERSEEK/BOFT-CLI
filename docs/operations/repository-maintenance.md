@@ -123,3 +123,17 @@ npm run test --workspace=@codexhost/repository-automation
 ```
 
 定向测试覆盖标题与标签所有权、CI 完整性、等待/失败/恢复、日志提取与脱敏、分页、只读预览、过期快照和发布校验。真实 Actions 写入测试需部署到可信分支并明确启用后执行。
+
+## 合并上游后的品牌同步
+
+合并 `upstream/main` 时，纯品牌文案冲突可以采用上游文案。先人工合并同一文件中的功能改动、BOFT 专属文案和资源，再执行同步并审阅差异。
+
+```bash
+npm run brand:sync
+npm run check:brand
+npm run check:i18n
+```
+
+同步范围包括各包的 locale JSON、Desktop Shell 与 Renderer/Console 源码，以及 CLI 帮助和 npm 安装包帮助。产品名使用 BOFT CLI，命令示例使用 `boft`。官方账号、云服务、中转和插件规范等例外及其理由记录在 `tools/brand-rules.json`。
+
+`npm run check:brand` 只读，逐处报告文件、行列和替换建议。CI 的 `npm run lint` 包含该检查。
