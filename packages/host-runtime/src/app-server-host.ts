@@ -561,7 +561,7 @@ import {
   type CodexAccountControl,
 } from "./account/codex-account-control.js";
 import { projectCodexAccountAuth } from "./account/codex-account-auth-projection.js";
-import { inspectCodexApiAccountCredits } from "./account/codex-api-usage.js";
+import { inspectCodexApiAccountBalance } from "./account/codex-api-usage.js";
 import { inspectCodexHomeAuth, type CodexHomeAuthInspection } from "./account/codex-home-auth.js";
 import { CodexResetCreditsError, consumeCodexResetCredit } from "./account/codex-reset-credits.js";
 
@@ -5644,14 +5644,14 @@ export class AppServerHost {
         const snapshot = await this.#codexAccountSnapshot(false, true);
         const account = snapshot.accounts.find((candidate) => candidate.accountId === accountId);
         if (snapshot.currentAccountId === accountId && account?.authKind === "api") {
-          const accountCredits = await inspectCodexApiAccountCredits(
+          const accountBalance = await inspectCodexApiAccountBalance(
             this.#officialRuntimeScope.permanentHome,
             { env: this.#options.environment ?? process.env },
           );
           const result = codexAccountUsageResultSchema.parse({
             accountId,
             usage: null,
-            ...(accountCredits ? { accountCredits } : {}),
+            ...(accountBalance ? { accountBalance } : {}),
             freshness: "live",
             observedAt: new Date().toISOString(),
           });

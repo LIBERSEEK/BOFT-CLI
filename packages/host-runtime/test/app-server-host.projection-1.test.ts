@@ -41,12 +41,12 @@ import {
 } from "./app-server-host-fixture.js";
 
 describe("AppServerHost HarnessAdapter projection", () => {
-  it("lists the API Account and queries its Provider for remaining credits", async () => {
+  it("lists the API Account and queries its Provider for the account balance", async () => {
     const fixture = createFixture({ environment: { FIXTURE_PROVIDER_KEY: "provider-key" } });
     const codexHome = path.join(fixture.mappingStoreDirectory, "codex-home");
     const fetch = vi
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(Response.json({ remaining: 12.5, unit: "USD" }));
+      .mockResolvedValue(Response.json({ remaining: 12.5, unit: "usd" }));
     try {
       mkdirSync(codexHome, { recursive: true });
       writeFileSync(path.join(codexHome, "auth.json"), JSON.stringify({ api_key: "openai-key" }));
@@ -80,12 +80,13 @@ env_key = "FIXTURE_PROVIDER_KEY"
         params: { accountId: "00000000-0000-4000-8000-000000000001" },
       });
       const usage = await fixture.collector.waitFor((message) => requestId(message, 904));
-      // A balance has no quota to measure against, so it must not claim "0% used".
-      expect((usage.result as JsonObject).accountCredits).toEqual({
-        remaining: 12.5,
-        unit: "USD",
-        periodType: "unknown",
+      expect(usage.result).toMatchObject({
+        accountId: "00000000-0000-4000-8000-000000000001",
+        usage: null,
+        accountBalance: { amount: 12.5, currency: "USD" },
+        freshness: "live",
       });
+      expect(usage.result).not.toHaveProperty("accountCredits");
       expect(fetch).toHaveBeenCalledWith(
         "https://provider.example/v1/usage",
         expect.objectContaining({

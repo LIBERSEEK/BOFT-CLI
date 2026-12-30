@@ -1,13 +1,8 @@
-import type { AccountCreditsSnapshot } from "@codexhost/shared-contracts";
+import type { AccountBalanceSnapshot } from "@codexhost/shared-contracts";
 
 import { inspectCodexHomeApiUsageSource, type CodexApiUsageSource } from "./codex-home-auth.js";
 
 const REQUEST_TIMEOUT_MS = 15_000;
-
-export interface CodexApiUsageSnapshot {
-  readonly remaining: number;
-  readonly unit: string;
-}
 
 export interface InspectCodexApiUsageInput {
   readonly fetch?: typeof fetch;
@@ -50,36 +45,28 @@ export function codexApiUsageUrl(baseUrl: string): string {
   return parsed.toString();
 }
 
-export function extractCodexApiUsage(response: unknown): CodexApiUsageSnapshot | null {
+export function extractCodexApiUsage(response: unknown): AccountBalanceSnapshot | null {
   if (!isRecord(response)) return null;
   const quota = isRecord(response.quota) ? response.quota : undefined;
-  const remaining =
+  const amount =
     finiteNumber(response.remaining) ??
     finiteNumber(quota?.remaining) ??
     finiteNumber(response.balance);
-  if (remaining === undefined) return null;
+  if (amount === undefined) return null;
   const isValid = boolean(response.is_active) ?? boolean(response.isValid) ?? true;
   if (!isValid) throw new Error("Codex API usage is inactive");
-  return {
-    remaining,
-    unit: text(response.unit) ?? text(quota?.unit) ?? "USD",
-  };
+  const unit = text(response.unit) ?? text(quota?.unit);
+  let currency = "credits";
+  if (unit && unit.length <= 8 && unit.toLowerCase() !== "credits") {
+    currency = /^[A-Za-z]{3}$/u.test(unit) ? unit.toUpperCase() : unit;
+  }
+  return { amount: Math.max(0, amount), currency };
 }
 
-export function projectCodexApiUsageToCredits(
-  usage: CodexApiUsageSnapshot,
-): AccountCreditsSnapshot {
-  return {
-    remaining: usage.remaining,
-    unit: usage.unit,
-    periodType: "unknown",
-  };
-}
-
-export async function inspectCodexApiAccountCredits(
+export async function inspectCodexApiAccountBalance(
   codexHome: string,
   input: InspectCodexApiUsageInput = {},
-): Promise<AccountCreditsSnapshot | null> {
+): Promise<AccountBalanceSnapshot | null> {
   const source =
     input.source === undefined
       ? await inspectCodexHomeApiUsageSource(codexHome, input.env)
@@ -100,6 +87,5 @@ export async function inspectCodexApiAccountCredits(
   if (!response.ok) {
     throw new Error(`Codex API usage request failed (${response.status})`);
   }
-  const usage = extractCodexApiUsage(await response.json());
-  return usage ? projectCodexApiUsageToCredits(usage) : null;
+  return extractCodexApiUsage(await response.json());
 }

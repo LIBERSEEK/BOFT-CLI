@@ -324,7 +324,6 @@ export const accountCreditsSnapshotObjectSchema = z
     label: z.string().min(1).optional(),
     scope: accountCreditsScopeSchema.optional(),
     localizations: harnessLocalizationsSchema.optional(),
-    remaining: z.number().finite().optional(),
     usedPercent: usagePercentSchema.optional(),
     resetsAt: z.string().min(1).optional(),
     periodType: accountCreditsPeriodSchema,
@@ -334,26 +333,12 @@ export const accountCreditsSnapshotObjectSchema = z
   })
   .strict();
 
-export const accountCreditsSnapshotSchema = accountCreditsSnapshotObjectSchema
-  .refine(
-    (value) =>
-      value.usedPercent !== undefined ||
-      value.creditBalance !== undefined ||
-      (value.remaining !== undefined && value.unit !== undefined),
-    {
-      message:
-        "Account credits snapshot must include a percentage, remaining balance, or credit balance",
-    },
-  )
-  .superRefine((credits, context) => {
-    if (credits.remaining !== undefined && !credits.unit) {
-      context.addIssue({
-        code: "custom",
-        message: "Account remaining credits require a unit",
-        path: ["unit"],
-      });
-    }
-  });
+export const accountCreditsSnapshotSchema = accountCreditsSnapshotObjectSchema.refine(
+  (value) => value.usedPercent !== undefined || value.creditBalance !== undefined,
+  {
+    message: "Account credits snapshot must include either usedPercent or creditBalance",
+  },
+);
 
 export type AccountResetCredits = z.infer<typeof accountResetCreditsSchema>;
 export type AccountCreditBalance = z.infer<typeof accountCreditBalanceSchema>;
