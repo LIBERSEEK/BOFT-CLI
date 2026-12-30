@@ -95,10 +95,7 @@ function isSecondaryConsoleError(line: string): boolean {
   return (
     line === "codexhost launcher: codexhost console could not be started" ||
     line === "codexhost launcher: codexhost console returned no address" ||
-    line === "codexhost launcher: codexhost open failed" ||
-    line === "boft launcher: boft console could not be started" ||
-    line === "boft launcher: boft console returned no address" ||
-    line === "boft launcher: boft open failed"
+    line === "codexhost launcher: codexhost open failed"
   );
 }
 
@@ -114,7 +111,6 @@ export function summarizeLauncherStderr(stderr: string | Buffer): string | null 
         !line.startsWith("(Use `node --trace-warnings") &&
         !line.startsWith("codexhost console: http://127.0.0.1:") &&
         !line.startsWith("codexhost web:") &&
-        !line.startsWith("boft console: http://127.0.0.1:") &&
         !line.startsWith("boft web:"),
     );
 
@@ -148,14 +144,7 @@ export function summarizeLauncherStderr(stderr: string | Buffer): string | null 
   }
 
   let cleaned = chosen;
-  for (const prefix of [
-    "codexhost launcher:",
-    "codexhost console:",
-    "codexhost:",
-    "boft launcher:",
-    "boft console:",
-    "boft:",
-  ]) {
+  for (const prefix of ["codexhost launcher:", "codexhost console:", "codexhost:", "boft:"]) {
     if (cleaned.startsWith(prefix)) {
       const rest = cleaned.slice(prefix.length).trim();
       if (rest.length > 0) {

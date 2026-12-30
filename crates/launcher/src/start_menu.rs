@@ -14,7 +14,7 @@ fn resolve_launcher_path_with(
 ) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
     let directory = executable
         .parent()
-        .ok_or("codexhost Start Menu executable has no parent directory")?;
+        .ok_or("BOFT CLI Start Menu executable has no parent directory")?;
     let canonical = canonicalize_file(&directory.join("codexhost.exe"))?;
     Ok(normalize(&canonical))
 }
@@ -68,7 +68,7 @@ fn main() {
     let argument = std::env::args().nth(1);
     if argument.as_deref() == Some("--autostart") {
         // Login startup has no UI, including on failure. The Launcher records
-        // background startup failures for `boft status`.
+        // background startup failures for `codexhost status`.
         std::process::exit(run_autostart().map_or(1, |status| status.code().unwrap_or(1)));
     }
     if argument.as_deref() == Some(CONSOLE_ARGUMENT) {

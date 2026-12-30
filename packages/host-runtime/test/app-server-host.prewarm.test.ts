@@ -568,7 +568,7 @@ describe("external Thread prewarm lifecycle", () => {
       expect(reply.error).toEqual({
         code: -32075,
         message:
-          "External Session shutdown could not be confirmed. Retry to confirm release after the current shutdown attempt settles. If the Session stays blocked, stop any residual Harness processes and restart the codexhost Host.",
+          "External Session shutdown could not be confirmed. Retry to confirm release after the current shutdown attempt settles. If the Session stays blocked, stop any residual Harness processes and restart the BOFT CLI Host.",
       });
       expect(close).toHaveBeenCalledTimes(2);
       expect(open).not.toHaveBeenCalled();

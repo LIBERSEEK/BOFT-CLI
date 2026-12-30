@@ -85,7 +85,7 @@ export function createHostConsoleOpener(
         child.stderr?.on("data", (chunk: Buffer) => (stderr = append(stderr, chunk)));
         const timer = setTimeout(() => {
           child.kill();
-          reject(new Error("codexhost console did not open in time"));
+          reject(new Error("BOFT CLI console did not open in time"));
         }, OPEN_TIMEOUT_MS);
         child.once("error", (error) => {
           clearTimeout(timer);
@@ -99,7 +99,7 @@ export function createHostConsoleOpener(
             return;
           }
           const detail = stderr.trim().split(/\r?\n/u).at(-1);
-          reject(new Error(detail || "codexhost console could not be opened"));
+          reject(new Error(detail || "BOFT CLI console could not be opened"));
         });
       });
     },

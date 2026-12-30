@@ -129,7 +129,7 @@ export function issueUrl(report: DiagnosticReport, home?: string): string {
   }
   lines.push(
     "",
-    "<!-- Attach the diagnostics file exported from the BOFT CLI console if it helps. -->",
+    "<!-- Attach the diagnostics file exported from the codexhost console if it helps. -->",
   );
   const title =
     report.summary.state === "startup-failed"

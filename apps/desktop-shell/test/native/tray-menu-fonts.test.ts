@@ -363,7 +363,7 @@ describe("tray and menu controller", () => {
         "Windows",
         "Start Menu",
         "Programs",
-        "CodexHost.lnk",
+        "BOFT CLI.lnk",
       );
       fs.mkdirSync(path.dirname(link), { recursive: true });
       fs.mkdirSync(icons, { recursive: true });
@@ -382,7 +382,7 @@ describe("tray and menu controller", () => {
       const save = (file: string, shortcut: typeof original) =>
         fs.writeFileSync(file, JSON.stringify(shortcut));
       const desktop = path.join(root, "Desktop");
-      const desktopLink = path.join(desktop, "CodexHost.lnk");
+      const desktopLink = path.join(desktop, "BOFT CLI.lnk");
       const installed = {
         ...original,
         target: path.join(root, "bin", "codexhost-start.exe"),

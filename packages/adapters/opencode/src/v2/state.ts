@@ -95,7 +95,7 @@ export function v2Locator(ref: NativeSessionRef): {
     (locator.executionPolicy !== "default" && locator.executionPolicy !== "unattended-full-access")
   ) {
     throw new Error(
-      "This Session requires an OpenCode v2 Native Ref; v1 histories are not migrated by codexhost",
+      "This Session requires an OpenCode v2 Native Ref; v1 histories are not migrated by BOFT CLI",
     );
   }
   return { directory: locator.directory, executionPolicy: locator.executionPolicy };

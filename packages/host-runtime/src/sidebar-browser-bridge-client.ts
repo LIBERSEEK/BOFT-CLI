@@ -455,7 +455,7 @@ async function sendBridgeHttpRequest(
     }
     throw new SidebarBrowserBridgeClientError(
       "SIDEBAR_BROWSER_UNAVAILABLE",
-      "Sidebar browser bridge is unreachable. Ensure CodexHost Web or Desktop Shell is running.",
+      "Sidebar browser bridge is unreachable. Ensure BOFT CLI Web or Desktop Shell is running.",
       { cause: error instanceof Error ? error.message : String(error) },
     );
   }
@@ -560,7 +560,7 @@ export async function forwardSidebarBrowserBridgeRequest(
   }
   throw new SidebarBrowserBridgeClientError(
     "SIDEBAR_BROWSER_UNAVAILABLE",
-    "Sidebar browser is unavailable. Start CodexHost Web or Desktop Shell so the sidebar browser bridge is active.",
+    "Sidebar browser is unavailable. Start BOFT CLI Web or Desktop Shell so the sidebar browser bridge is active.",
   );
 }
 

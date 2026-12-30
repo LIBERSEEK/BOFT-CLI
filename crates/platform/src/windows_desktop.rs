@@ -261,7 +261,7 @@ impl ActivatedProcessGuard {
         let existing = previous.contains(&process_id);
         if existing && managed {
             return Err(PlatformError::Invalid(
-                "AppX activated an existing Codex Desktop. Quit it before starting codexhost."
+                "AppX activated an existing Codex Desktop. Quit it before starting BOFT CLI."
                     .into(),
             ));
         }

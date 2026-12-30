@@ -44,6 +44,7 @@ import {
   type ExternalClientServer,
 } from "./external-client-server.js";
 import { installDelegationSkills } from "./delegation-skill.js";
+import { BOFT_DELEGATION_SKILL_DIGESTS } from "./boft-delegation-skill-digests.js";
 import { installSidebarBrowserSkill } from "./sidebar-browser-skill.js";
 import { ensureUiCardsSkill } from "./ui-cards-skill.js";
 import { ensureArtifactsSkill } from "./artifacts/skill.js";
@@ -274,7 +275,10 @@ export async function prepareDelegationRuntime(input: {
     [DELEGATION_RUNTIME_ENDPOINT_ENV]: server.endpoint,
     [DELEGATION_RUNTIME_TOKEN_ENV]: token,
   };
-  await installDelegationSkills({ environment: input.environment })
+  await installDelegationSkills({
+    environment: input.environment,
+    previousManagedDigests: BOFT_DELEGATION_SKILL_DIGESTS,
+  })
     .then((results) => {
       for (const result of results) {
         if (result.status === "conflict") {

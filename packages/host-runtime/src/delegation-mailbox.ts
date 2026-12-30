@@ -6,7 +6,7 @@ import { DelegationControlError, type ThreadSendMailboxResult } from "./delegati
 import type { PersistedWatch } from "./delegation-watch-store.js";
 
 export const MAILBOX_HEADER =
-  "[boft mailbox] Messages sent to you while you were busy, oldest first:";
+  "[codexhost mailbox] Messages sent to you while you were busy, oldest first:";
 
 export interface MailboxEntryLike extends PersistedWatch {
   senderTitle?: string;
@@ -228,8 +228,8 @@ export function formatMailboxQueuedResult(input: {
       : {}),
     ...(input.watch ? { watch: input.watch } : {}),
     next: {
-      read: `boft thread read ${input.threadId}`,
-      wait: `boft thread wait ${input.threadId} --timeout-ms 30000`,
+      read: `codexhost thread read ${input.threadId}`,
+      wait: `codexhost thread wait ${input.threadId} --timeout-ms 30000`,
     },
   };
 }

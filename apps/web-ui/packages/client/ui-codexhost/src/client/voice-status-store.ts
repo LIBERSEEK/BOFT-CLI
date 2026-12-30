@@ -342,14 +342,14 @@ const FALLBACK_VOICE_COPY: Partial<Record<ImportLocaleKey, string>> = {
   "voice.cancel": "Cancel recording",
   "voice.discard": "Discard",
   "voice.error.browser-unsupported":
-    "Browsers block microphone access on HTTP pages (not an app restriction). Open CodexHost over HTTPS (such as Tailscale HTTPS or Relay) or localhost, or use your phone keyboard's built-in dictation.",
+    "Browsers block microphone access on HTTP pages (not an app restriction). Open BOFT CLI over HTTPS (such as Tailscale HTTPS or Relay) or localhost, or use your phone keyboard's built-in dictation.",
   "voice.error.shell-unsupported":
-    "This desktop app version cannot record audio. Update and restart CodexHost.",
+    "This desktop app version cannot record audio. Update and restart BOFT CLI.",
   "voice.error.recording-unsupported": "This browser does not support audio recording.",
   "voice.error.permission-denied":
     "Microphone access is blocked. Allow the microphone in the site settings next to the address bar, then try again.",
   "voice.error.shell-permission-denied":
-    "Microphone access is blocked. Allow microphone access for CodexHost in System Settings, then try again.",
+    "Microphone access is blocked. Allow microphone access for BOFT CLI in System Settings, then try again.",
   "voice.error.no-microphone": "No microphone found. Check the system input device.",
   "voice.error.record-failed":
     "Could not access the microphone. Check the browser and the input device.",

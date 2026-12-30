@@ -9,8 +9,7 @@ use crate::runtime_delivery::{self, ResolvedShell, RuntimeDemand};
 use crate::services::{graphical_session, open_for_launch};
 use crate::startup_record::{self, StartupOutcome, data_directory};
 
-const APP_USAGE: &str =
-    "usage: codexhost app [--onboarding | --tray | --install-runtime [--force]]";
+const APP_USAGE: &str = "usage: boft app [--onboarding | --tray | --install-runtime [--force]]";
 
 #[derive(Debug, PartialEq, Eq)]
 enum AppCommand {
@@ -74,7 +73,7 @@ fn launch_tray_with(
         return Err("Desktop shell tray mode requires a graphical session".into());
     }
     let shell = resolve_cached_shell()?.ok_or(
-        "No installed or cached desktop shell runtime is available for tray mode; run `codexhost app` or `codexhost app --install-runtime` first",
+        "No installed or cached desktop shell runtime is available for tray mode; run `boft app` or `boft app --install-runtime` first",
     )?;
     ensure_start_allowed()?;
     start_tray(&shell)
@@ -127,7 +126,7 @@ fn choose_surface(
     }
     match shell {
         Some(shell) => Ok(AppSurface::Shell(shell)),
-        None if onboarding => Err("The codexhost desktop shell is required for onboarding"),
+        None if onboarding => Err("The BOFT CLI desktop shell is required for onboarding"),
         None => Ok(AppSurface::Web),
     }
 }
@@ -145,7 +144,7 @@ fn launch_shell_with_repair_and_fallback(
     };
     if resolved.from_cache {
         eprintln!(
-            "codexhost: cached desktop shell failed to start ({first_error}); attempting a one-time runtime repair"
+            "boft: cached desktop shell failed to start ({first_error}); attempting a one-time runtime repair"
         );
         match repair_runtime() {
             Ok(Some(repaired)) => match spawn_shell(&repaired, onboarding, true) {
@@ -155,7 +154,7 @@ fn launch_shell_with_repair_and_fallback(
                         return Err(second_error);
                     }
                     eprintln!(
-                        "codexhost: the desktop shell still failed to start after repair ({second_error}); opening Web in the browser instead"
+                        "boft: the desktop shell still failed to start after repair ({second_error}); opening Web in the browser instead"
                     );
                 }
             },
@@ -164,7 +163,7 @@ fn launch_shell_with_repair_and_fallback(
                     return Err(first_error);
                 }
                 eprintln!(
-                    "codexhost: the desktop shell failed to start ({first_error}); opening Web in the browser instead"
+                    "boft: the desktop shell failed to start ({first_error}); opening Web in the browser instead"
                 );
             }
             Err(repair_error) => {
@@ -175,7 +174,7 @@ fn launch_shell_with_repair_and_fallback(
                     .into());
                 }
                 eprintln!(
-                    "codexhost: could not repair the desktop runtime ({repair_error}); opening Web in the browser instead"
+                    "boft: could not repair the desktop runtime ({repair_error}); opening Web in the browser instead"
                 );
             }
         }
@@ -184,7 +183,7 @@ fn launch_shell_with_repair_and_fallback(
             return Err(first_error);
         }
         eprintln!(
-            "codexhost: the desktop shell failed to start ({first_error}); opening Web in the browser instead"
+            "boft: the desktop shell failed to start ({first_error}); opening Web in the browser instead"
         );
     }
     open_web_fallback()
@@ -201,7 +200,7 @@ fn open_app(installed: &InstalledResources, onboarding: bool) -> Result<(), Box<
         AppSurface::Web => return open_for_launch(&crate::default_launch_options(), true),
         AppSurface::WebFallback(reason) => {
             eprintln!(
-                "codexhost: the desktop shell is unavailable ({reason}); opening Web in the browser instead"
+                "boft: the desktop shell is unavailable ({reason}); opening Web in the browser instead"
             );
             return open_for_launch(&crate::default_launch_options(), true);
         }
@@ -259,7 +258,7 @@ pub fn ensure_persistent_tray(data: &Path) {
         return;
     }
     if let Err(error) = desktop_shell::ensure_tray(&shell, data) {
-        eprintln!("codexhost: could not start persistent tray: {error}");
+        eprintln!("boft: could not start persistent tray: {error}");
     }
 }
 
@@ -680,7 +679,7 @@ mod tests {
         );
         assert_eq!(
             choose_surface(Some(Ok(None)), true, true),
-            Err("The codexhost desktop shell is required for onboarding")
+            Err("The BOFT CLI desktop shell is required for onboarding")
         );
     }
 

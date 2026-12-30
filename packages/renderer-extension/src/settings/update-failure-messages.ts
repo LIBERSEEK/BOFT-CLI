@@ -33,7 +33,7 @@ export const UPDATE_FAILURE_CHINESE: Readonly<Record<string, string>> = Object.f
   "Launcher exited before the background Updater started":
     "应用在后台更新程序启动前已退出，未进行安装。",
   "macOS application is running from App Translocation":
-    "当前应用正从系统临时隔离目录运行，无法自动更新。请将 codexhost.app 移至「应用程序」目录后重新打开再试。",
+    "当前应用正从系统临时隔离目录运行，无法自动更新。请将 BOFT.app 移至「应用程序」目录后重新打开再试。",
   "macOS application directory is not writable":
     "应用所在目录没有写入权限，未进行安装。请确认当前账号可写入「应用程序」目录，或手动下载安装包替换。",
   "macOS application bundle is not writable":

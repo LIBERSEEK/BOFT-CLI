@@ -247,7 +247,7 @@ export const DELEGATION_HELP = `usage:
   boft events
 
 Use <command> --help for its options. Use harness list to discover targets.
-Outside a boft session, the CLI reads private cli-credentials.json from the local data directory automatically. The Host and its external listener must be running. No client add or token environment variable is needed; these calls share the local-cli identity. Explicit client credentials override discovery.
+Outside a BOFT CLI session, the CLI reads private cli-credentials.json from the local data directory automatically. The Host and its external listener must be running. No client add or token environment variable is needed; these calls share the local-cli identity. Explicit client credentials override discovery.
 ${COMMON_HELP}
 `;
 

@@ -709,7 +709,7 @@ export function RemotePeersPanel({
                   (view.kind === "ready" ? (view.latestVersion ?? undefined) : undefined),
               }
             : {}),
-          recommendedCommand: result.recommendedCommand ?? "codexhost update",
+          recommendedCommand: result.recommendedCommand ?? "boft update",
           ...(result.fallbackCommand ? { fallbackCommand: result.fallbackCommand } : {}),
         });
         return;
@@ -721,7 +721,7 @@ export function RemotePeersPanel({
           ...(result.currentVersion ? { currentVersion: result.currentVersion } : {}),
           ...(result.targetVersion ? { targetVersion: result.targetVersion } : {}),
           ...(result.error ? { reason: result.error } : {}),
-          recommendedCommand: result.recommendedCommand ?? "codexhost update",
+          recommendedCommand: result.recommendedCommand ?? "boft update",
           ...(result.fallbackCommand ? { fallbackCommand: result.fallbackCommand } : {}),
         });
         return;

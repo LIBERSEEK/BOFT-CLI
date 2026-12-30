@@ -846,7 +846,7 @@ function seedHistory(
 function projectName(cwd: string): string {
   const normalized = cwd.replace(/[\\/]+$/u, "");
   const name = normalized.split(/[\\/]/u).at(-1)?.trim();
-  return name ? name.slice(0, 240) : "CodexHost";
+  return name ? name.slice(0, 240) : "BOFT CLI";
 }
 
 function sessionState(

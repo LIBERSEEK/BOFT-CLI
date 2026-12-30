@@ -461,7 +461,7 @@ function buildBaseEnvAccount(environment: NodeJS.ProcessEnv): HarnessAuthAccount
 function oauthConflictWarningMessage(): string {
   return (
     "CLAUDE_CODE_OAUTH_TOKEN is set in the host environment and overrides native Claude CLI Keychain OAuth; " +
-    "CodexHost suppresses it for managed sessions while an OAuth slot is active."
+    "BOFT CLI suppresses it for managed sessions while an OAuth slot is active."
   );
 }
 

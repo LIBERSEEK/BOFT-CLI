@@ -6,7 +6,7 @@ const STORAGE_SHARED_TABS_KEY = "codexhost.sharedTabIds";
 const STORAGE_GROUP_ID_KEY = "codexhost.tabGroupId";
 const STORAGE_APP_ICON_KEY = "codexhost.appIcon";
 const KEEPALIVE_ALARM = "codexhost-keepalive";
-const GROUP_TITLE = "CodexHost";
+const GROUP_TITLE = "BOFT CLI";
 const GROUP_COLOR = "blue";
 const DEBUGGER_PROTOCOL_VERSION = "1.3";
 const TOOLBAR_ICONS = new Set();
@@ -225,7 +225,7 @@ async function addTabToCodexGroup(tabId, windowId) {
 
 async function attachDebugger(tabId) {
   if (!sharedTabIds.has(tabId)) {
-    throw new Error(`Tab ${tabId} is not shared with CodexHost.`);
+    throw new Error(`Tab ${tabId} is not shared with BOFT CLI.`);
   }
   const gen = sharedGenerations.get(tabId) ?? 0;
   const inflight = inFlightAttaches.get(tabId);
@@ -233,7 +233,7 @@ async function attachDebugger(tabId) {
     if (inflight.gen === gen) return await inflight.promise;
     await inflight.promise.catch(() => {});
     if (!isCurrentSharedGeneration(tabId, gen)) {
-      throw new Error(`Tab ${tabId} is not shared with CodexHost.`);
+      throw new Error(`Tab ${tabId} is not shared with BOFT CLI.`);
     }
   }
   const existing = attachedTabs.get(tabId);
@@ -309,7 +309,7 @@ async function shareTab(tabId) {
   await ensureInitialized();
   const tab = await chrome.tabs.get(tabId);
   if (!isShareableUrl(tab.url || tab.pendingUrl || "")) {
-    throw new Error("Only http:// and https:// pages can be shared with CodexHost.");
+    throw new Error("Only http:// and https:// pages can be shared with BOFT CLI.");
   }
   if (!sharedTabIds.has(tabId)) {
     bumpShareGeneration(tabId);
@@ -419,7 +419,7 @@ function handleNativeMessage(message) {
   if (!message) return;
   const { jsonrpc, id, method, params, error, result } = message;
   if (jsonrpc !== "2.0") throw new Error("Expected JSON-RPC 2.0");
-  if (method === "host.offline") throw new Error(params?.reason || "CodexHost is not running.");
+  if (method === "host.offline") throw new Error(params?.reason || "BOFT CLI is not running.");
   if (id === "register" && !method && !connected) {
     if (error) throw new Error(`${error.code}: ${error.message}`);
     if (result?.protocolVersion !== 2 || result.instanceId !== instanceId)

@@ -26,7 +26,7 @@ export function createHostDesktopShellOpener(
       ).catch(() => null);
       if (!runtime || runtime.distribution === "development") {
         throw new Error(
-          "The CodexHost window is unavailable in a development build; run npm start app",
+          "The BOFT CLI window is unavailable in a development build; run npm start app",
         );
       }
       return new Promise((resolve, reject) => {
@@ -45,7 +45,7 @@ export function createHostDesktopShellOpener(
           else {
             reject(
               new Error(
-                stderr.trim().split(/\r?\n/u).at(-1) || "The CodexHost window could not be opened",
+                stderr.trim().split(/\r?\n/u).at(-1) || "The BOFT CLI window could not be opened",
               ),
             );
           }

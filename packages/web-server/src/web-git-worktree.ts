@@ -342,7 +342,7 @@ export async function removeManagedWorktree(
   if (!deps.worktreeStorage) {
     throw new RpcError(
       WEB_GIT_ERROR_CODES.commandFailed,
-      "Managed worktree cleanup requires an active CodexHost runtime.",
+      "Managed worktree cleanup requires an active BOFT CLI runtime.",
     );
   }
 
@@ -389,7 +389,7 @@ export async function removeManagedWorktree(
     ) {
       throw new RpcError(
         WEB_GIT_ERROR_CODES.commandFailed,
-        "Connected CodexHost runtime does not support managed worktree cleanup.",
+        "Connected BOFT CLI runtime does not support managed worktree cleanup.",
       );
     }
     throw new RpcError(

@@ -127,7 +127,7 @@ export class CursorInteractions extends AcpInteractions {
     return {
       outcome: {
         outcome: "rejected",
-        reason: "This Cursor extension is not supported by codexhost",
+        reason: "This Cursor extension is not supported by BOFT CLI",
       },
     };
   }

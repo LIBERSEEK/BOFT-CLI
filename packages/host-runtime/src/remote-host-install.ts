@@ -228,7 +228,7 @@ function managedBlockRange(contents: string): { start: number; end: number } | n
 
 class MalformedManagedProfileBlockError extends Error {
   constructor() {
-    super("Shell profile contains a malformed codexhost remote SSH block");
+    super("Shell profile contains a malformed BOFT CLI remote SSH block");
     this.name = "MalformedManagedProfileBlockError";
   }
 }

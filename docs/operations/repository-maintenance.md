@@ -134,6 +134,13 @@ npm run check:brand
 npm run check:i18n
 ```
 
-同步范围包括各包的 locale JSON、Desktop Shell 与 Renderer/Console 源码，以及 CLI 帮助和 npm 安装包帮助。产品名使用 BOFT CLI，命令示例使用 `boft`。官方账号、云服务、中转和插件规范等例外及其理由记录在 `tools/brand-rules.json`。
+品牌工具默认扫描 Web UI、Desktop Shell、Chrome 扩展、各包和 Adapter 的产品源码、Rust 源码，以及发布和 Web 构建用到的文案。测试、生成产物、外部 vendor、文档、OpenSpec、服务端独立项目及 Android、iOS、Wiki 不在扫描范围内。
+
+- 界面、弹窗、通知、CLI 帮助和面向用户的报错使用 BOFT CLI。给用户的命令示例使用 `boft`。
+- Agent 提示词、托管 Skill、方括号会话标记、`next` 命令、调试日志、协议字段和文件名沿用上游。官方 CodexHost 账号、云服务和插件规范，以及许可证和版权归属保留原文。机器字段和其他例外及理由记录在 `tools/brand-rules.json`。
+- 改动报错前搜索生产端、消费端、脚本、翻译表和测试。用作全文、前缀或翻译匹配的字符串要同步两端。跨版本仍需匹配的值保留英文键，可单独更新展示给用户的译文。
+- 委派 Skill 正文跟随上游。已发行的 BOFT 版本摘要记录在 `packages/host-runtime/src/boft-delegation-skill-digests.ts`，由 Host 启动时传给安装器。
+
+合并后可用 `git archive upstream/main` 导出到临时目录，再调用 `tools/brand-sync.mjs` 的 `syncBrand(root)` 比对生成结果。分别核对仓库地址、npm 包、可执行文件路径等发行配置及格式差异。第二次运行同步应报告零替换。
 
 `npm run check:brand` 只读，逐处报告文件、行列和替换建议。CI 的 `npm run lint` 包含该检查。

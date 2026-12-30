@@ -423,7 +423,7 @@ describe("DelegationWatchService across a Host Runtime restart", () => {
         threadId: "child",
         label: "child",
         outcome: "timedOut",
-        note: "Not stopped after 10 s; run 'boft thread watch' again to keep waiting.",
+        note: "Not stopped after 10 s; run 'codexhost thread watch' again to keep waiting.",
       },
     ]);
   });

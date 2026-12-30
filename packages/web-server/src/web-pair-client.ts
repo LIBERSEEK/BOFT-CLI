@@ -148,7 +148,7 @@ export async function callLocalRpc(
     if (code === "gateway/not-found" && method === RELAY_PAIR_METHOD) {
       throw new LocalRpcError(
         code,
-        "The running Web service does not support pairing. Use Connect Devices, or run `codexhost web --background` from the current installation before retrying.",
+        "The running Web service does not support pairing. Use Connect Devices, or run `boft web --background` from the current installation before retrying.",
         details ?? {},
       );
     }
