@@ -189,7 +189,7 @@ export class V2Adapter implements HarnessAdapter {
           throw new Error("OpenCode returned a different Native Session or directory");
         if (info.revert)
           throw new Error(
-            "Clear the staged OpenCode v2 revert before using this Session in codexhost",
+            "Clear the staged OpenCode v2 revert before using this Session in BOFT CLI",
           );
         if ((await client.session.active())[info.id])
           throw new Error("OpenCode Session is already running");

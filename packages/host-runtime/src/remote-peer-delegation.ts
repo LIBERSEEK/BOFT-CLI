@@ -406,7 +406,7 @@ export function createRemotePeerDelegationClient(
       if (bridges.length === 0) {
         throw new DelegationControlError(
           "RUNTIME_UNREACHABLE",
-          "Remote peer delegation bridge is unavailable. Start codexhost Web with paired remote peers.",
+          "Remote peer delegation bridge is unavailable. Start BOFT CLI Web with paired remote peers.",
         );
       }
       const remainingTimeout = (): number | undefined => {

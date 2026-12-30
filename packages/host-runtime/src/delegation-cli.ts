@@ -185,7 +185,7 @@ async function requestRuntime(input: {
     throw new DelegationControlError(
       "RUNTIME_UNREACHABLE",
       kind === "client"
-        ? "Host Runtime could not be reached through the external client listener. Check that codexhost is running and the listener port is not turned off."
+        ? "Host Runtime could not be reached through the external client listener. Check that BOFT CLI is running and the listener port is not turned off."
         : "Host Runtime could not be reached. If this command runs inside native Codex, use a session sandbox that permits local Runtime connections or run the command explicitly outside the sandbox.",
       { cause: error instanceof Error ? error.message : String(error) },
     );

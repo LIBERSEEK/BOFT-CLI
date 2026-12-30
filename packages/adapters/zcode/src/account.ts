@@ -460,7 +460,7 @@ export async function providerRuntimeHeaders(
       return {
         headersApplied: false,
         errorMessage:
-          "codexhost supports ZCode Start Plan and Personal Coding Plan; Team Coding Plan is not supported",
+          "BOFT CLI supports ZCode Start Plan and Personal Coding Plan; Team Coding Plan is not supported",
       };
     const credential = await readCredentials(installation, environment);
     const channel = await readLoginChannel(credential);

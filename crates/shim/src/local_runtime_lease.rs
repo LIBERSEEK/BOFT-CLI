@@ -182,7 +182,7 @@ impl LocalRuntimeLease {
         let desktop_process_id = process_snapshot.parent_id;
         if desktop_process_id == 0 {
             return Err(
-                io::Error::other("codexhost Shim parent process identity is unavailable").into(),
+                io::Error::other("BOFT CLI Shim parent process identity is unavailable").into(),
             );
         }
         let record = OwnerRecord {
@@ -256,7 +256,7 @@ impl LocalRuntimeLease {
                 }
             };
             if owner.process_id == process_id {
-                return Err("current codexhost Shim already owns the local Host Runtime".into());
+                return Err("current BOFT CLI Shim already owns the local Host Runtime".into());
             }
             match owner_shim_state(&owner, processes)? {
                 OwnerShimState::Valid => {}

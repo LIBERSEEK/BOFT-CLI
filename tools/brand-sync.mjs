@@ -2,28 +2,18 @@
 import { globSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { JSDOM } from "jsdom";
+import { JSDOM, VirtualConsole } from "jsdom";
 import ts from "typescript";
 
 const rules = JSON.parse(readFileSync(new URL("./brand-rules.json", import.meta.url), "utf8"));
 const delegationHelp = "packages/host-runtime/src/delegation-cli-help.ts";
-const rustSources = [
-  "crates/launcher/src/cli_help.rs",
-  "crates/launcher/src/app_launch.rs",
-  "crates/launcher/src/main.rs",
-  "crates/launcher/src/runtime_delivery.rs",
-  "crates/launcher/src/services.rs",
-  "crates/launcher/src/shortcut.rs",
-  "crates/updater/src/install.rs",
-];
 const npmRelease = "scripts/release/prepare-npm.mjs";
 const scopes = [
-  "{apps,packages}/**/{locale,locales,*-locales}/**/*.json",
-  "packages/{renderer-extension,console-server}/src/**/*.{ts,tsx,mts,cts}",
-  "apps/desktop-shell/src/**/*.{ts,tsx,mts,cts}",
-  "apps/desktop-shell/ui/**/*.{html,js,mjs}",
-  delegationHelp,
-  ...rustSources,
+  "apps/{web-ui,desktop-shell,chrome-extension}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,html,json,webmanifest}",
+  "packages/{*,adapters/*}/src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,html,json,webmanifest}",
+  "crates/*/src/**/*.rs",
+  "packages/web-server/scripts/pack.ts",
+  "scripts/release/macos-shell-bundle.mjs",
   npmRelease,
 ];
 
@@ -38,14 +28,20 @@ const germanCompound = new RegExp(
   String.raw`(?<=\bRemote-)${upstreamBrand}(?!${attached})|(?<!${attached}|\.)${upstreamBrand}(?=-(?:${rules.germanProductSuffixes})(?!\p{L}))`,
   "gu",
 );
-const protectedText = /<!--[^]*?-->|(?:[\w+.-]+:\/\/|www\.)[^\s<>"'`]+/gu;
+const protectedText = new RegExp(
+  [
+    String.raw`<!--[^]*?-->|(?:[\w+.-]+:\/\/|www\.)[^\s<>"'\x60]+`,
+    ...rules.protectedFragments.map(({ pattern }) => pattern),
+  ].join("|"),
+  "gu",
+);
 const commandWord = new RegExp("^[ \\t]+(?:" + rules.commandWords + ")(?![\\w-])", "u");
 const commandAction = new RegExp("^[ \\t]+(?:" + rules.commandActions + ")(?![\\w-])", "u");
 const executableText = new Set(rules.executableText);
 const visibleAttribute =
   /^(?:alt|title|aria-label|aria-description|placeholder|label|description)$/iu;
 const technicalProperty =
-  /^(?:class|className|id|src|href|role|style|type|tag|modelProvider|providerId|cliVersion|keywords|user-?agent|data-.*)$/iu;
+  /^(?:class|className|id|src|href|role|style|type|tag|modelProvider|providerId|cliVersion|keywords|user-?agent|data-.*|protocol|clientInfo|next|namespace|origin)$/iu;
 const technicalMethod =
   /^(?:addEventListener|removeEventListener|hasAttribute|removeAttribute|querySelector(?:All)?|getElementById|matches|closest|includes|startsWith|endsWith|setUserAgent|registerSchemesAsPrivileged)$/u;
 
@@ -57,7 +53,13 @@ function isCommand(text, start, end, cli) {
   const option = /^[ \t]+(?:--?[A-Za-z]|\[(?:--?|<)|<)/u;
   if (option.test(after) || (word && (commandAction.test(tail) || option.test(tail)))) return true;
   if (cli && start === 0 && after.startsWith(":")) return true;
-  if (/^[ \t]+(?:CLI\b|命令行|命令列)/u.test(after)) return true;
+  if (/^[ \t]+(?:CLI\b(?![ \t]+session\b)|命令行|命令列)/u.test(after)) return true;
+  if (
+    word &&
+    commandAction.test(tail) &&
+    /^[ \t]+[·|]/u.test(tail.slice(commandAction.exec(tail)[0].length))
+  )
+    return true;
   if (executableText.has(text)) return true;
   if (/\b(?:usage|alias):[ \t]*$/iu.test(before)) return true;
   if (/`$/u.test(before) && (word || /^[ \t]*(?:`|$)/u.test(after) || /^ 0`/u.test(after)))
@@ -141,6 +143,7 @@ function decodeHtml(view) {
 function scanText(view, context, edits, { cli = false, key } = {}) {
   const { text } = view;
   if (!text.includes(rules.sourceBrand) && !text.includes(rules.sourceCommand)) return;
+  if (rules.protectedLinePrefixes.some(({ prefix }) => text.trimStart().startsWith(prefix))) return;
   if (
     key &&
     rules.localeExceptions.some(
@@ -195,6 +198,15 @@ function scanJson(view, context, edits) {
   visit(source);
 }
 
+function scanPlist(view, context, edits) {
+  const displayValue =
+    /<key>(?:CFBundleDisplayName|CFBundleName|NS\w+UsageDescription)<\/key>\s*<string>([^<]*)<\/string>/gu;
+  for (const match of view.text.matchAll(displayValue)) {
+    const start = match.index + match[0].indexOf("<string>") + "<string>".length;
+    scanText(sliceView(view, start, start + match[1].length), context, edits);
+  }
+}
+
 function isTechnical(node, source, cli) {
   for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
     if (
@@ -244,7 +256,7 @@ function isTechnical(node, source, cli) {
       const method = callee.split(".").at(-1);
       if (
         technicalMethod.test(method) ||
-        /^(?:path\.|require$|import$|CustomEvent$|spawn(?:Sync)?$|execFile(?:Sync)?$)/u.test(
+        /^(?:path\.|join$|resolve$|Symbol$|require$|import$|CustomEvent$|spawn(?:Sync)?$|execFile(?:Sync)?$)/u.test(
           callee,
         ) ||
         /\.classList\./u.test(callee)
@@ -257,6 +269,7 @@ function isTechnical(node, source, cli) {
         return true;
       if (
         (!cli && /^console\./u.test(callee)) ||
+        /(?:stderr|diagnosticOutput)\.write$/iu.test(callee) ||
         /^(?:debug|logStartup|appendStartup|writeStartup|recordDiagnostic)/u.test(method)
       )
         return true;
@@ -289,17 +302,22 @@ function scanTypeScript(view, context, edits, { cli = false, generated = false }
   const file = generated ? "embedded.js" : context.file;
   const source = ts.createSourceFile(file, view.text, ts.ScriptTarget.Latest, true);
   function scanLiteral(literal, node) {
+    if (context.file.startsWith("packages/adapters/") && literal.text === rules.sourceCommand)
+      return;
     if (!literal.text.includes(rules.sourceBrand) && !literal.text.includes(rules.sourceCommand))
       return;
     if (
       !generated &&
       (/^#![^\n]*\bnode\b/u.test(literal.text) ||
+        literal.text.startsWith("(async () => {") ||
         node.parent.name?.getText(source) === "MISSING_BUNDLE_SCRIPT")
     ) {
       scanTypeScript(literal, context, edits, {
         cli: context.file === npmRelease,
         generated: true,
       });
+    } else if (literal.text.startsWith("<?xml") && literal.text.includes("<plist ")) {
+      scanPlist(literal, context, edits);
     } else if (/^\s*<(?:!doctype\s|[a-z][\w-]*[\s>])/iu.test(literal.text)) {
       scanHtml(literal, context, edits);
     } else {
@@ -342,7 +360,10 @@ function scanTypeScript(view, context, edits, { cli = false, generated = false }
 }
 
 function scanHtml(view, context, edits) {
-  const dom = new JSDOM(view.text, { includeNodeLocations: true });
+  const dom = new JSDOM(view.text, {
+    includeNodeLocations: true,
+    virtualConsole: new VirtualConsole(),
+  });
   function visit(node) {
     const location = dom.nodeLocation(node);
     if (node.localName === "style") return;
@@ -397,7 +418,9 @@ function scanHtml(view, context, edits) {
 }
 
 function scanRust(view, context, edits) {
-  const tokens = /\/\/[^\r\n]*|\/\*|\br(#+)?"|"(?:[^"\\]|\\[^])*"/gu;
+  const tokens =
+    /\/\/[^\r\n]*|\/\*|#\[cfg\([^\]]*\btest\b[^\]]*\)\]\s*(?:#\[[^\]]*\]\s*)*mod\s+\w+\s*\{|\b(?:br|r)(#+)?"|"(?:[^"\\]|\\[^])*"|'(?:[^'\\\n]|\\[^\n])'|[{}]/gu;
+  let testDepth = 0;
   for (let token; (token = tokens.exec(view.text));) {
     if (token[0].startsWith("//")) continue;
     if (token[0] === "/*") {
@@ -409,42 +432,70 @@ function scanRust(view, context, edits) {
       tokens.lastIndex = depth ? view.text.length : comments.lastIndex;
       continue;
     }
-    if (token[0].startsWith("r")) {
+    if (token[0].startsWith("#[cfg")) {
+      testDepth = 1;
+    } else if (token[0] === "{" || token[0] === "}") {
+      if (testDepth) testDepth += token[0] === "{" ? 1 : -1;
+    } else if (token[0].startsWith("'")) {
+      continue;
+    } else if (!token[0].startsWith('"')) {
       const end = view.text.indexOf('"' + (token[1] ?? ""), tokens.lastIndex);
       if (end === -1) break;
-      scanText(sliceView(view, tokens.lastIndex, end), context, edits, { cli: true });
+      if (!testDepth) scanRustText(sliceView(view, tokens.lastIndex, end), context, edits);
       tokens.lastIndex = end + 1 + (token[1]?.length ?? 0);
-    } else {
-      scanText(
+    } else if (!testDepth) {
+      scanRustText(
         decodeString(sliceView(view, token.index + 1, tokens.lastIndex - 1)),
         context,
         edits,
-        { cli: true },
       );
     }
   }
+}
+
+function scanRustText(view, context, edits) {
+  if (view.text.startsWith("<?xml") && view.text.includes("<plist ")) {
+    scanPlist(view, context, edits);
+    return;
+  }
+  if (view.text === rules.sourceCommand) {
+    if (rules.rustDisplayNames.includes(context.file)) scanText(view, context, edits);
+    return;
+  }
+  scanText(view, context, edits, { cli: true });
 }
 
 export function syncBrand(root, { check = false } = {}) {
   const files = new Set(
     globSync(scopes, {
       cwd: root,
-      exclude: ["**/node_modules", "**/dist", "**/build", "**/coverage"],
+      exclude: [
+        "**/node_modules",
+        "**/dist",
+        "**/build",
+        "**/coverage",
+        "**/vendor",
+        "**/{docs,test,tests,__tests__,fixtures,__fixtures__}",
+        "**/*.{test,spec}.*",
+        "**/{test,tests}.rs",
+      ],
     }).map((file) => file.split(path.sep).join("/")),
   );
   const changes = [];
+  let scanned = 0;
   for (const file of [...files].sort()) {
+    const exceptions = rules.sourceExceptions.filter((rule) => rule.file === file);
+    if (rules.excludedSources.some((rule) => path.matchesGlob(file, rule.glob))) continue;
+    scanned += 1;
     const absolutePath = path.join(root, file);
     const original = readFileSync(absolutePath, "utf8");
-    const context = {
-      file,
-      exceptions: rules.sourceExceptions.filter((rule) => rule.file === file),
-    };
+    if (!/[Cc]odex|\\[ux]|&(?:#|[a-z]+;)/u.test(original)) continue;
+    const context = { file, exceptions };
     const view = sourceView(original);
     const edits = [];
-    if (file.endsWith(".json")) scanJson(view, context, edits);
+    if (file.endsWith(".json") || file.endsWith(".webmanifest")) scanJson(view, context, edits);
     else if (file.endsWith(".html")) scanHtml(view, context, edits);
-    else if (rustSources.includes(file)) scanRust(view, context, edits);
+    else if (file.endsWith(".rs")) scanRust(view, context, edits);
     else scanTypeScript(view, context, edits, { cli: file === delegationHelp });
     if (!edits.length) continue;
     const positions = ts.computeLineStarts(original);
@@ -465,7 +516,7 @@ export function syncBrand(root, { check = false } = {}) {
     }
     if (!check) writeFileSync(absolutePath, parts.join("") + original.slice(cursor));
   }
-  return changes;
+  return { changes, scanned };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -475,7 +526,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 2;
   } else {
     const check = args[0] === "--check";
-    const changes = syncBrand(path.resolve(import.meta.dirname, ".."), { check });
+    const { changes, scanned } = syncBrand(path.resolve(import.meta.dirname, ".."), { check });
     if (check) {
       for (const { file, line, column, key, before, replacement } of changes) {
         console.error(
@@ -500,7 +551,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         (check ? " pending" : " applied") +
         " replacements in " +
         files +
-        " files.",
+        " files (" +
+        scanned +
+        " scanned).",
     );
   }
 }

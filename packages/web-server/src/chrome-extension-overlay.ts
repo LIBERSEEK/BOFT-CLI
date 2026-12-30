@@ -38,14 +38,14 @@ function toOverlayRenderState(state: SidebarBrowserControlState): OverlayRenderS
     case "user_control":
       return {
         kind: "user_control",
-        agentLabel: state.previousAgentLabel ?? "CodexHost Agent",
+        agentLabel: state.previousAgentLabel ?? "BOFT CLI Agent",
         actionText: "",
         reason: state.handoffReason ?? "",
       };
     default:
       return {
         kind: "idle",
-        agentLabel: state.boundAgentLabel ?? "CodexHost Agent",
+        agentLabel: state.boundAgentLabel ?? "BOFT CLI Agent",
         actionText: "",
         reason: "",
       };
@@ -114,7 +114,7 @@ export function buildChromeOverlayScript(state: OverlayRenderState): string {
     if (!label || !btn) return;
 
     const isZh = String(navigator.language || "").toLowerCase().startsWith("zh");
-    const name = nextState.agentLabel || "CodexHost Agent";
+    const name = nextState.agentLabel || "BOFT CLI Agent";
 
     if (nextState.kind === "agent") {
       label.textContent = isZh
@@ -138,7 +138,7 @@ export class ChromeTabOverlayController {
 
   private lastState: OverlayRenderState = {
     kind: "idle",
-    agentLabel: "CodexHost Agent",
+    agentLabel: "BOFT CLI Agent",
     actionText: "",
     reason: "",
   };
@@ -222,7 +222,7 @@ export class ChromeTabOverlayController {
     this.cdp.off("Runtime.executionContextsCleared", this.onExecutionContextsCleared);
     this.lastState = {
       kind: "idle",
-      agentLabel: "CodexHost Agent",
+      agentLabel: "BOFT CLI Agent",
       actionText: "",
       reason: "",
     };

@@ -319,7 +319,7 @@ impl Display for PlatformError {
             Self::Unsupported(message) => write!(formatter, "{message}"),
             Self::NotFound(message) => write!(formatter, "{message}"),
             Self::UnmanagedDesktopConflict => formatter.write_str(
-                "Codex Desktop is already running outside BOFT CLI; completely quit it before starting boft",
+                "Codex Desktop is already running outside BOFT CLI; completely quit it before starting BOFT CLI",
             ),
             Self::AppxActivation(message) | Self::Invalid(message) => write!(formatter, "{message}"),
             Self::ProcessInspection {

@@ -55,7 +55,7 @@ export const REMOTE_FAILURE_CHINESE: Readonly<Record<string, string>> = Object.f
   "Remote connection configuration could not be removed. Check file permissions":
     "无法移除远程连接配置，请检查文件权限",
   "The remote codexhost platform package is missing or incomplete. Reinstall @liberseek/boft-cli on the remote computer, then retry":
-    "远程电脑缺少或不完整的 BOFT 平台组件。请在远程电脑上重新安装 @liberseek/boft-cli 后重试",
+    "远程电脑缺少或不完整的 BOFT CLI 平台组件。请在远程电脑上重新安装 @liberseek/boft-cli 后重试",
   "Another remote installation is in progress. Wait and check again":
     "另一项远程安装正在进行，请稍后重新检测",
   "Remote service was installed but could not start. Check the remote service and retry connecting":
@@ -65,8 +65,8 @@ export const REMOTE_FAILURE_CHINESE: Readonly<Record<string, string>> = Object.f
   "Unexpected SSH inspection response": "SSH 检测返回了无法识别的结果",
   "SSH installation failed; check the remote computer and retry":
     "SSH 安装失败，请检查远程电脑后重试",
-  "SSH installation helper is unavailable. Update local BOFT and restart.":
-    "SSH 安装组件不可用，请更新本机 BOFT 后重启",
+  "SSH installation helper is unavailable. Update local codexhost and restart.":
+    "SSH 安装组件不可用，请更新本机 BOFT CLI 后重启",
   "SSH installation must run from the local computer": "SSH 安装只能从本机发起",
   "An SSH operation is already running for this connection": "这个连接已有 SSH 操作正在进行",
 

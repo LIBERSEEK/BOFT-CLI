@@ -235,7 +235,7 @@ function noticeNote(watch: Watch, graceMs: { local: number; remote: number }): s
       const answerTarget = watch.hostId ? ref : "<thread>";
       const watchCommand = (questions: readonly string[]) =>
         [
-          `boft thread watch ${commandArg(ref)}`,
+          `codexhost thread watch ${commandArg(ref)}`,
           ...questions.map(
             (id) => `--skip-question${id.startsWith("--") ? "=" : " "}${commandArg(id)}`,
           ),
@@ -245,10 +245,10 @@ function noticeNote(watch: Watch, graceMs: { local: number; remote: number }): s
       const rearm = watch.interactionId
         ? `run \`${watchCommand([...new Set([...skipped, watch.interactionId])])}\`. Add \`--skip-question <id>\` for each other Question that \`thread read\` shows the user still needs to answer.`
         : `run \`${afterAnswer}\` after they answer.`;
-      return `Waiting for an answer${request}. Read the current Question with 'boft thread read ${ref}'. Answer it yourself with 'boft thread answer ${answerTarget} --interaction <id> --answers-file <file>' and run \`${afterAnswer}\` again whenever the task, context, or reasonable technical judgment is enough to proceed. Only when it genuinely requires the user's own decision or additional authorization, do not ask the user the same Question again in a message or with a tool (they can already see and answer it in that Thread); briefly tell the user it is waiting there and ${rearm}`;
+      return `Waiting for an answer${request}. Read the current Question with 'codexhost thread read ${ref}'. Answer it yourself with 'codexhost thread answer ${answerTarget} --interaction <id> --answers-file <file>' and run \`${afterAnswer}\` again whenever the task, context, or reasonable technical judgment is enough to proceed. Only when it genuinely requires the user's own decision or additional authorization, do not ask the user the same Question again in a message or with a tool (they can already see and answer it in that Thread); briefly tell the user it is waiting there and ${rearm}`;
     }
     case "timedOut":
-      return `Not stopped after ${formatWatchDuration(watch.timeoutMs)}; run 'boft thread watch' again to keep waiting.`;
+      return `Not stopped after ${formatWatchDuration(watch.timeoutMs)}; run 'codexhost thread watch' again to keep waiting.`;
     case "unreadable": {
       const effectiveGraceMs = watch.hostId ? graceMs.remote : graceMs.local;
       return `Could not be read for ${Math.round(effectiveGraceMs / 1_000)} s, so its state is unknown (${watch.lastReadError ?? "unknown error"}).`;

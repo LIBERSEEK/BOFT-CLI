@@ -97,7 +97,7 @@ export interface PairMessages {
 }
 
 const ZH: PairMessages = {
-  wizardBanner: "codexhost web pair · 远程配对向导",
+  wizardBanner: "boft web pair · 远程配对向导",
   languagePrompt: "选择语言 / Language (↑↓ / 1-2 选择，Enter 确认，Esc 退出)",
   languageDefaultBadge: "[默认]",
   languageSummary: "语言",
@@ -171,10 +171,10 @@ const ZH: PairMessages = {
   waitingWebRestartPublicUrl: "正在保存公网地址并等待 Web 原位重启完成…",
   lanNoAddressError: "未检测到可供其他设备访问的局域网或 Tailscale IP 地址。",
   lanForegroundUnavailable:
-    "当前 Web 运行在前台模式，不支持动态切换局域网监听；请用 `codexhost web --host 0.0.0.0` 或后台模式重试。",
+    "当前 Web 运行在前台模式，不支持动态切换局域网监听；请用 `boft web --host 0.0.0.0` 或后台模式重试。",
   publicUrlForegroundUnavailable:
     "当前 Web 运行在前台模式，不支持通过配对修改公网地址；请改用 `--public-url` 启动参数或后台模式。",
-  restartTimeoutError: "等待后台 Web 重启就绪超时，请检查 `codexhost status` 后重试。",
+  restartTimeoutError: "等待后台 Web 重启就绪超时，请检查 `boft status` 后重试。",
   outputHeader: "请在「添加远程主机」中填入以下信息，或直接用手机扫码登录：",
   outputUrlLabel: "  URL:   ",
   outputTokenLabel: "  Token: ",
@@ -186,7 +186,7 @@ const ZH: PairMessages = {
 };
 
 const EN: PairMessages = {
-  wizardBanner: "codexhost web pair · Remote Pairing Wizard",
+  wizardBanner: "boft web pair · Remote Pairing Wizard",
   languagePrompt: "选择语言 / Language (↑↓ / 1-2 to select, Enter to confirm, Esc to exit)",
   languageDefaultBadge: "[Default]",
   languageSummary: "Language",
@@ -268,7 +268,7 @@ const EN: PairMessages = {
     "Web is running in foreground mode and cannot toggle LAN dynamically. Start with `--host 0.0.0.0` or use background mode.",
   publicUrlForegroundUnavailable:
     "Web is running in foreground mode and cannot save Public URL dynamically. Pass `--public-url` on startup or use background mode.",
-  restartTimeoutError: "Timed out waiting for background Web to restart. Check `codexhost status`.",
+  restartTimeoutError: "Timed out waiting for background Web to restart. Check `boft status`.",
   outputHeader: "Enter these values in Add Remote Host:",
   outputUrlLabel: "  URL:   ",
   outputTokenLabel: "  Token: ",

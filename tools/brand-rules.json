@@ -10,21 +10,34 @@
     "The automatic update did not complete. Run this command in a terminal instead, then quit Codex and relaunch it with codexhost.",
     "如需手动更新，请在终端运行以下命令。更新完成后，请退出 Codex 并通过 codexhost 重新启动。",
     "自动更新未能完成，请改用下列命令在终端手动更新。完成后请退出 Codex 并通过 codexhost 重新启动。",
-    "Rust launcher/shim. Without Codex Desktop, codexhost opens Web."
+    "Rust launcher/shim. Without Codex Desktop, codexhost opens Web.",
+    "exec codexhost \"$@\""
   ],
   "localeExceptions": [
-    { "keyPrefix": "accountSync.", "reason": "官方 CodexHost 账号、云同步与云服务。" },
+    {
+      "keyPrefix": "accountSync.",
+      "reason": "官方 CodexHost 账号、云同步与云服务。"
+    },
     {
       "keys": ["share.goToLogin", "share.officialLoginRequired"],
       "reason": "托管分享要求登录官方 CodexHost 账号。"
     },
-    { "keyPrefix": "shareSettings.official", "reason": "官方托管分享、域名和账号。" },
+    {
+      "keyPrefix": "shareSettings.official",
+      "reason": "官方托管分享、域名和账号。"
+    },
     {
       "keys": ["remotePeers.bind.description", "remotePeers.bind.signedOut"],
       "reason": "配对使用官方 CodexHost 账号。"
     },
-    { "keys": ["connectDevices.relay.off"], "reason": "指官方中转服务。" },
-    { "keys": ["extensions.create.promptTemplate"], "reason": "引用上游 CodexHost 插件开发规范。" }
+    {
+      "keys": ["connectDevices.relay.off"],
+      "reason": "指官方中转服务。"
+    },
+    {
+      "keys": ["extensions.create.promptTemplate"],
+      "reason": "引用上游 CodexHost 插件开发规范。"
+    }
   ],
   "sourceExceptions": [
     {
@@ -67,11 +80,6 @@
       "reason": "仅在启动跟踪开启时写入的开发者日志。"
     },
     {
-      "file": "crates/launcher/src/app_launch.rs",
-      "texts": ["The codexhost desktop shell is required for onboarding"],
-      "reason": "内部 Onboarding 启动错误和对应测试。"
-    },
-    {
       "file": "crates/launcher/src/main.rs",
       "textPrefixes": [
         "[codexhost startup +",
@@ -79,16 +87,7 @@
         "usage: codexhost internal ",
         "codexhost internal exec-disclaimed "
       ],
-      "texts": [
-        "codexhost delegation cannot find Node: {} does not exist and {CODEXHOST_CLI_NODE_PATH_ENV} is not an absolute path. Run this command inside a codexhost-managed session; if a shell environment policy filters variables, keep {CODEXHOST_CLI_NODE_PATH_ENV}.",
-        "Codex Desktop exited before starting the codexhost Host chain",
-        "a codexhost Desktop is starting or running; completely quit it before using --windows-direct",
-        "codexhost control endpoint is still active without a live Desktop; completely quit Codex Desktop and retry",
-        "The npm diagnostic console needs Node.js on PATH. Run `codexhost console` from a terminal with Node.js available.",
-        "codexhost {action} failed",
-        "the codexhost desktop shell",
-        "codexhost{}"
-      ],
+      "texts": ["codexhost {action} failed", "the codexhost desktop shell", "codexhost{}"],
       "reason": "启动诊断、stderr 兼容前缀、内部命令与错误、可执行文件名。"
     },
     {
@@ -107,6 +106,473 @@
       "textPrefixes": ["codexhost updater:"],
       "texts": ["codexhost"],
       "reason": "Updater 日志前缀与安装目录名。"
+    },
+    {
+      "file": "apps/web-ui/packages/client/ui-codexhost/src/client/CreateWebExtensionDialog.tsx",
+      "texts": [
+        "Please read the codexhost plugin authoring guide:",
+        "Build a codexhost plugin (manifestVersion: 2) for me with this goal:",
+        "请先阅读 codexhost 插件开发规范：",
+        "帮我开发一个 codexhost 插件（manifestVersion: 2），需求如下："
+      ],
+      "reason": "发送给 Agent 的插件开发说明。"
+    },
+    {
+      "file": "apps/web-ui/packages/client/ui-codexhost/src/client/artifacts/artifacts-api-extra.ts",
+      "textPrefixes": ["{\"type\":\"excalidraw\""],
+      "reason": "Excalidraw 文件的来源字段。"
+    },
+    {
+      "file": "crates/launcher/src/autostart.rs",
+      "textPrefixes": ["codexhost: could not refresh autostart:"],
+      "reason": "后台自启动诊断日志。"
+    },
+    {
+      "file": "crates/launcher/src/installation_layout.rs",
+      "texts": ["codexhost{}"],
+      "reason": "可执行文件名。"
+    },
+    {
+      "file": "crates/launcher/src/start_menu.rs",
+      "textPrefixes": ["codexhost console could not open:"],
+      "reason": "开发者诊断日志。"
+    },
+    {
+      "file": "crates/platform/src/proxy_environment.rs",
+      "textPrefixes": ["codexhost: automatic macOS proxy", "codexhost: could not read "],
+      "reason": "系统代理探测诊断日志。"
+    },
+    {
+      "file": "crates/shim/src/remote_lifecycle.rs",
+      "texts": ["codexhost remote app-server listener"],
+      "reason": "共享 Host 进程标题。"
+    },
+    {
+      "file": "crates/updater/src/request.rs",
+      "texts": ["codexhost{}", "npm codexhost launcher"],
+      "reason": "二进制文件名和更新请求的具体文件标识。"
+    },
+    {
+      "file": "crates/updater/src/services.rs",
+      "texts": ["codexhost{}"],
+      "reason": "可执行文件名。"
+    },
+    {
+      "file": "packages/desktop-control/src/renderer-draft-prewarm-runtime.ts",
+      "textPrefixes": [
+        "codexhost Remote Control bridge:",
+        "if ($descriptor.schemaVersion -ne 1)",
+        "if (-not [System.IO.Path]::IsPathRooted",
+        "if ($null -eq $owner)"
+      ],
+      "reason": "内部诊断与 Remote Control 启动脚本。"
+    },
+    {
+      "file": "packages/host-runtime/src/account/codex-wham-client.ts",
+      "reason": "Codex 账号请求的 User-Agent。",
+      "function": "buildCodexWhamUserAgent"
+    },
+    {
+      "file": "packages/host-runtime/src/aqua-harness-broker.ts",
+      "texts": ["codexhost 0 Aqua harness broker"],
+      "reason": "Aqua Broker 进程标题。"
+    },
+    {
+      "file": "packages/host-runtime/src/remote-control-app-server.ts",
+      "texts": ["codexhost remote-control app-server bridge"],
+      "reason": "Remote Control 进程标题。"
+    },
+    {
+      "file": "packages/host-runtime/src/remote-host-install.ts",
+      "texts": [
+        "# codexhost remote SSH wrapper v1",
+        "# >>> codexhost remote SSH >>>",
+        "# <<< codexhost remote SSH <<<",
+        "codexhost Shim",
+        "codexhost Host Runtime"
+      ],
+      "reason": "用户 shell 配置持久化标记与内部远程安装文件类型。"
+    },
+    {
+      "file": "packages/host-runtime/src/run-host-runtime.ts",
+      "texts": ["codexhost remote app-server listener"],
+      "reason": "与 Shim 共用的远程监听进程标题。"
+    },
+    {
+      "file": "packages/host-runtime/src/delegation-runtime-connection.ts",
+      "texts": ["codexhost client add <name>"],
+      "reason": "外部 Agent 注册指令。"
+    },
+    {
+      "file": "packages/host-runtime/src/delegation-worktree.ts",
+      "texts": ["user.name=CodexHost"],
+      "reason": "Git 提交作者归属。"
+    },
+    {
+      "file": "packages/host-runtime/src/remote-peer-delegation.ts",
+      "textPrefixes": ["codexhost thread read ", "codexhost thread wait "],
+      "reason": "供 Agent 阅读的 next 指令。"
+    },
+    {
+      "file": "packages/shared-contracts/src/artifacts-pure.ts",
+      "texts": ["codexhost", "codexhost:"],
+      "reason": "制品 URI 和文件来源标识。"
+    },
+    {
+      "file": "packages/shared-contracts/src/updates.ts",
+      "textPrefixes": ["CodexHost restarted to finish an update"],
+      "reason": "注入恢复会话的 Agent 提示。"
+    },
+    {
+      "file": "packages/update-manager/src/cnb-release.ts",
+      "texts": ["R2 mirror is only supported for the official codexhost repository"],
+      "reason": "官方 CodexHost 仓库。"
+    },
+    {
+      "file": "packages/update-manager/src/distribution.ts",
+      "texts": ["codexhost"],
+      "reason": "更新安装路径。"
+    },
+    {
+      "file": "packages/update-manager/src/update-manager.ts",
+      "texts": ["npm codexhost launcher"],
+      "reason": "更新请求的具体文件标识。"
+    },
+    {
+      "file": "packages/web-server/scripts/pack.ts",
+      "texts": ["codexhost"],
+      "reason": "打包的可执行文件名。"
+    },
+    {
+      "file": "packages/web-server/src/chrome-extension-bridge.ts",
+      "reason": "注入 Agent 的 Chrome 交接操作说明。",
+      "textPrefixes": ["请改为使用我已连接的本机原生 Chrome 浏览器"]
+    },
+    {
+      "file": "packages/web-server/src/development-restart.ts",
+      "texts": ["codexhost"],
+      "reason": "打包的可执行文件名。"
+    },
+    {
+      "file": "packages/web-server/src/main.ts",
+      "texts": ["codexhost"],
+      "reason": "可执行文件名和 session-source 配置值。"
+    },
+    {
+      "file": "packages/web-server/src/sidebar-browser-collab.ts",
+      "textPrefixes": [
+        "A native 0 dialog is blocking the page",
+        "Page is paused by a native 0 dialog"
+      ],
+      "reason": "返回给 Agent 的浏览器操作说明。"
+    },
+    {
+      "file": "packages/web-server/src/sidebar-browser-dialog.ts",
+      "textPrefixes": ["action required: run "],
+      "reason": "返回给 Agent 的浏览器操作说明。"
+    },
+    {
+      "file": "packages/web-server/src/transport.ts",
+      "textPrefixes": ["codexhost: no handler for "],
+      "reason": "传输层诊断信息。"
+    },
+    {
+      "file": "packages/session-runtime/src/projector.ts",
+      "texts": ["codexhost"],
+      "reason": "Model Provider 协议字段。"
+    },
+    {
+      "file": "packages/adapters/codebuddy/src/command.ts",
+      "textPrefixes": ["This Session runs inside codexhost."],
+      "reason": "注入 CodeBuddy 会话的委派说明。"
+    },
+    {
+      "file": "crates/updater/src/ssh.rs",
+      "textPrefixes": [
+        "CLI_SPEC=",
+        "{node}set -e;",
+        "if command -v codexhost ",
+        "CLI=$(command -v ",
+        "command -v npm >/dev/null 2>&1 || exit 56;",
+        "codexhost remote status ",
+        "{ sleep 20; "
+      ],
+      "reason": "远程安装 shell 脚本与协议探测。"
+    },
+    {
+      "file": "packages/web-server/src/account-client.ts",
+      "texts": ["CodexHost Web"],
+      "reason": "官方云设备登记的客户端名称。"
+    },
+    {
+      "file": "crates/launcher/src/internal_commands.rs",
+      "textPrefixes": ["usage: codexhost internal "],
+      "reason": "内部命令的用法。"
+    },
+    {
+      "file": "packages/web-server/src/workspaces.ts",
+      "texts": ["codexhost"],
+      "reason": "Workspace 来源协议字段。"
+    },
+    {
+      "file": "packages/host-runtime/src/local-shared-host.ts",
+      "texts": ["codexhost"],
+      "reason": "共享 Host 的可执行文件名。"
+    },
+    {
+      "file": "packages/shared-contracts/src/host-extension-management.ts",
+      "texts": ["codexhost"],
+      "reason": "扩展管理协议 schema。"
+    },
+    {
+      "file": "packages/adapters/pi/src/pi-credential-imports.ts",
+      "textPrefixes": ["// Managed by codexhost."],
+      "reason": "生成的 Provider 模块记录管理归属。"
+    },
+    {
+      "file": "packages/adapters/opencode/src/server-connection.ts",
+      "texts": ["codexhost"],
+      "reason": "OpenCode 本地服务用户名。"
+    },
+    {
+      "file": "packages/desktop-control/src/renderer-host-rpc-routing.ts",
+      "texts": ["Draft route Model must be a codexhost transport carrier"],
+      "reason": "内部路由错误。"
+    },
+    {
+      "file": "packages/desktop-control/src/renderer-draft-prewarm-runtime.ts",
+      "texts": ["Draft route Model must be a codexhost transport carrier"],
+      "reason": "内部路由错误。"
+    },
+    {
+      "file": "packages/protocol-core/src/thread-management.ts",
+      "texts": ["thread/list cursor is not a codexhost cursor"],
+      "reason": "游标兼容诊断。"
+    },
+    {
+      "file": "packages/host-runtime/src/external-client-routes.ts",
+      "texts": ["browser run-code is only permitted inside a managed CodexHost session"],
+      "reason": "Agent 浏览器工具约束。"
+    },
+    {
+      "file": "packages/host-runtime/src/sidebar-browser-bridge-client.ts",
+      "texts": ["browser run-code is only permitted inside a managed CodexHost session"],
+      "reason": "Agent 浏览器工具约束。"
+    },
+    {
+      "file": "packages/adapters/qwen-code/src/sdk-transport.ts",
+      "texts": ["No active codexhost Turn"],
+      "reason": "返回给 Qwen Agent 的工具调用拒绝原因。"
     }
+  ],
+  "protectedLinePrefixes": [
+    {
+      "prefix": "Copyright ",
+      "reason": "许可证与版权归属。"
+    },
+    {
+      "prefix": "codexhost launcher:",
+      "reason": "Launcher、Console 和 Updater 共享的诊断前缀及完整失败文案。"
+    },
+    {
+      "prefix": "codexhost console:",
+      "reason": "Launcher、Console 和 Updater 共享的诊断前缀及完整失败文案。"
+    },
+    {
+      "prefix": "codexhost updater:",
+      "reason": "Launcher、Console 和 Updater 共享的诊断前缀及完整失败文案。"
+    },
+    {
+      "prefix": "codexhost console could not be started",
+      "reason": "Launcher、Console 和 Updater 共享的诊断前缀及完整失败文案。"
+    },
+    {
+      "prefix": "codexhost console returned no address",
+      "reason": "Launcher、Console 和 Updater 共享的诊断前缀及完整失败文案。"
+    },
+    {
+      "prefix": "codexhost open failed",
+      "reason": "Launcher、Console 和 Updater 共享的诊断前缀及完整失败文案。"
+    },
+    {
+      "prefix": "codexhost shim:",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "codexhost tool proxy:",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "codexhost update handoff:",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "codexhost host supervisor:",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "warn codexhost ",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "debug codexhost ",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "codexhost service registry ",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "codexhost runtime installer:",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "codexhost codex install failed:",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "codexhost codex update failed:",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "codexhost harness installation ",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "codexhost app-server ",
+      "reason": "开发者日志或内部协议诊断。"
+    },
+    {
+      "prefix": "Remote connection management is unavailable. Restart Codex through codexhost",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "codexhost was installed but is not on the remote PATH. Update this remote manually",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "codexhost was not detected over SSH. Install it on the remote computer or add it to the login shell PATH, then retry",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "The active codexhost does not match the global npm installation. Uninstall only the remote service, or remove the package manually on the remote computer",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "The remote service was uninstalled, but removing the codexhost package failed. Check npm permissions on the remote computer and retry",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "The remote codexhost platform package is missing or incomplete. Reinstall",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "Another codexhost update is active; finish it before retrying",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "The remote platform package is missing; reinstall codexhost on the remote computer",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "SSH installation is unavailable; update local codexhost and restart",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "Version management is unavailable; update codexhost on this host and reconnect",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "codexhost restart exited with",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "codexhost services did not become ready after restart",
+      "reason": "远程与更新失败翻译的英文查找键，兼容旧版本进程。"
+    },
+    {
+      "prefix": "codexhost: Codex account switch rollback incomplete:",
+      "reason": "开发者账号回滚日志。"
+    },
+    {
+      "prefix": "SSH installation helper is unavailable. Update local codexhost and restart.",
+      "reason": "保持生产端与匹配端的英文查找键或开发日志。"
+    },
+    {
+      "prefix": "codexhost remote:",
+      "reason": "保持生产端与匹配端的英文查找键或开发日志。"
+    },
+    {
+      "prefix": "codexhost Desktop Controller:",
+      "reason": "保持生产端与匹配端的英文查找键或开发日志。"
+    },
+    {
+      "prefix": "codexhost npm release:",
+      "reason": "保持生产端与匹配端的英文查找键或开发日志。"
+    }
+  ],
+  "excludedSources": [
+    {
+      "glob": "packages/host-runtime/src/{artifacts/**,sidebar-browser-cli.ts,sidebar-browser-skill.ts,ui-cards-*.ts,host-skills-prompt.ts,delegation-skill.ts,delegation-mailbox.ts,delegation-watch*.ts,delegation-mention-rewrite.ts,external-client-mcp.ts,role-store.ts}",
+      "reason": "给 Agent 的工具、托管 Skill、注入提示词和委派协议。"
+    },
+    {
+      "glob": "packages/shared-contracts/src/{thread-watch-notice,ui-card-receipt}.ts",
+      "reason": "上下游共用的会话标记和卡片回执解析。"
+    },
+    {
+      "glob": "crates/platform/src/autostart*.rs",
+      "reason": "系统服务单元、注册表项名和自动启动兼容标记。"
+    },
+    {
+      "glob": "packages/shared-contracts/src/browser-handback-notice.ts",
+      "reason": "向 Agent 注入的浏览器交接标记和操作说明。"
+    },
+    {
+      "glob": "apps/web-ui/packages/client/ui-codexhost/src/client/artifacts/viewer/ArtifactBlankAiBar.tsx",
+      "reason": "发送给 Agent 的制品创作操作说明。"
+    },
+    {
+      "glob": "crates/*/src/**/*_tests.rs",
+      "reason": "Rust 测试模块。"
+    },
+    {
+      "glob": "packages/adapters/*/src/**/{*delegation*,sample}.ts",
+      "reason": "Adapter 委派桥、会话提示与示例 Agent。"
+    },
+    {
+      "glob": "packages/web-server/src/peer-ssh-remote-commands.ts",
+      "reason": "通过 SSH 执行的命令与安装、探测和恢复脚本。"
+    }
+  ],
+  "protectedFragments": [
+    {
+      "pattern": "\\[(?:CodexHost|codexhost) [^\\]\\r\\n]+\\]",
+      "reason": "注入会话的标记，供 Agent 或解析器识别。"
+    },
+    {
+      "pattern": "(?:(?:LGPL|MIT)-licensed |Copyright \\(c\\) )(?:CodexHost|codexhost)",
+      "reason": "许可证与版权归属。"
+    },
+    {
+      "pattern": "\"protocol\"\\s*:\\s*\"codexhost\"",
+      "reason": "SSH 脚本匹配的协议字段。"
+    },
+    {
+      "pattern": "ChatGPT \\(codexhost\\)(?:\\.lnk)?",
+      "reason": "Windows 的独立 ChatGPT 任务栏条目。"
+    },
+    {
+      "pattern": "(?:CodexHost|codexhost) account\\b",
+      "reason": "上游官方账号。"
+    },
+    {
+      "pattern": "<key>CFBundleExecutable</key>\\s*<string>(?:CodexHost|codexhost)</string>",
+      "reason": "macOS bundle 的可执行文件名。"
+    }
+  ],
+  "rustDisplayNames": [
+    "crates/platform/src/windows_task_dialog.rs",
+    "crates/platform/src/windows_ui.rs"
   ]
 }

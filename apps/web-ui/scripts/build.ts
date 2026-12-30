@@ -66,6 +66,7 @@ const { plugins } = JSON.parse(readFileSync(resolve(root, "import-manifest.json"
   plugins: string[];
 };
 process.env.DSH_CLIENT_TITLE = "BOFT CLI";
+
 const directories = new Map<string, string>();
 for (const file of globSync("packages/*/*/package.json", { cwd: root })) {
   const manifest = JSON.parse(readFileSync(resolve(root, file), "utf8")) as { name: string };

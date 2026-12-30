@@ -147,7 +147,7 @@ async function controllerEnvironment(path: string | readonly string[]) {
   );
   if (unique.size !== 1)
     throw new Error(
-      "Desktop descriptor unavailable or ambiguous. Start codexhost Desktop, or set CODEXHOST_DESKTOP_RUNTIME_DESCRIPTOR to its private desktop-runtime-v1.json path.",
+      "Desktop descriptor unavailable or ambiguous. Start BOFT CLI Desktop, or set CODEXHOST_DESKTOP_RUNTIME_DESCRIPTOR to its private desktop-runtime-v1.json path.",
     );
   const value = [...unique.values()][0];
   if (!value) throw new Error("Desktop descriptor unavailable");

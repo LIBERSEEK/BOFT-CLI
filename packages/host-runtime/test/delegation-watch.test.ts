@@ -1,4 +1,4 @@
-import { parseThreadWatchNotice } from "@codexhost/shared-contracts";
+import { parseThreadWatchNotice, parseUiCardReceiptMessages } from "@codexhost/shared-contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -250,10 +250,14 @@ describe("DelegationWatchService", () => {
       const notice = parseThreadWatchNotice(fake.sent[0]!.message)?.[0];
       expect(notice).toMatchObject({ threadId: "child", outcome });
       if (outcome === "needsInput") {
-        expect.soft(notice?.note).toContain("`boft thread watch child --skip-question known-1`");
         expect
           .soft(notice?.note)
-          .toContain("`boft thread watch child --skip-question known-1 --skip-question known-2`");
+          .toContain("`codexhost thread watch child --skip-question known-1`");
+        expect
+          .soft(notice?.note)
+          .toContain(
+            "`codexhost thread watch child --skip-question known-1 --skip-question known-2`",
+          );
       }
       await expect(service.watches()).resolves.toEqual({ watches: [] });
     },
@@ -293,10 +297,10 @@ describe("DelegationWatchService", () => {
       await vi.advanceTimersByTimeAsync(POLL_MS);
       expect(fake.sent).toHaveLength(1);
       expect(fake.sent[0]?.message).toContain("request interaction-1, Turn turn-child");
-      expect(fake.sent[0]?.message).toContain("boft thread answer");
+      expect(fake.sent[0]?.message).toContain("codexhost thread answer");
       expect(fake.sent[0]?.message).toContain("do not ask the user the same Question");
       expect(fake.sent[0]?.message).toContain(
-        "`boft thread watch child --skip-question interaction-1`",
+        "`codexhost thread watch child --skip-question interaction-1`",
       );
       expect(fake.sent[0]?.message).toContain("Add `--skip-question <id>` for each other Question");
       await expect(service.watches()).resolves.toEqual({ watches: [] });
@@ -324,7 +328,7 @@ describe("DelegationWatchService", () => {
         threadId: "child",
         label: "child",
         outcome: "timedOut",
-        note: "Not stopped after 29 min; run 'boft thread watch' again to keep waiting.",
+        note: "Not stopped after 29 min; run 'codexhost thread watch' again to keep waiting.",
       },
     ]);
   });
@@ -340,7 +344,7 @@ describe("DelegationWatchService", () => {
         threadId: "child",
         label: "child",
         outcome: "timedOut",
-        note: "Not stopped after 15 s; run 'boft thread watch' again to keep waiting.",
+        note: "Not stopped after 15 s; run 'codexhost thread watch' again to keep waiting.",
       },
     ]);
   });
@@ -418,6 +422,27 @@ describe("DelegationWatchService", () => {
     await expect(service.watches()).resolves.toEqual({ watches: [] });
   });
 
+  it("delivers queued UI card receipts in a mailbox the client can parse", async () => {
+    const fake = runtime({ coord: { status: "running" } });
+    const service = new DelegationWatchService(fake, { pollIntervalMs: POLL_MS });
+    fake.sendFailures.push(busy());
+    const receipt = [
+      "[codexhost ui-card receipt]",
+      "cardId: c1",
+      "title: Pick one",
+      "status: submitted",
+      "selectedLabel: A",
+    ].join("\n");
+    await expect(service.mail({ threadId: "coord", message: receipt })).resolves.toMatchObject({
+      delivery: "mailbox",
+    });
+    fake.update("coord", { status: "completed" });
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(parseUiCardReceiptMessages(fake.sent[0]?.message ?? "")).toEqual(
+      parseUiCardReceiptMessages(receipt),
+    );
+  });
+
   it("keeps mailbox messages for a busy Thread and delivers them with due notices as one Turn", async () => {
     const senderId = "line）%";
     const fake = runtime({
@@ -451,7 +476,7 @@ describe("DelegationWatchService", () => {
     expect(fake.sent[0]?.threadId).toBe("coord");
     expect(fake.sent[0]?.message).toBe(
       [
-        "[boft mailbox] Messages sent to you while you were busy, oldest first:",
+        "[codexhost mailbox] Messages sent to you while you were busy, oldest first:",
         "",
         "--- From [权限主包](thread://line%EF%BC%89%25), sent 2 s ago ---",
         "first",
@@ -460,7 +485,7 @@ describe("DelegationWatchService", () => {
         "second",
         "line two",
         "",
-        "[boft thread watch] Read each Thread's result, then continue your task:",
+        "[codexhost thread watch] Read each Thread's result, then continue your task:",
         "",
         "- [child](thread://child): completed",
       ].join("\n"),

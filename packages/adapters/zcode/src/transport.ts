@@ -287,12 +287,12 @@ export class CliTransport {
       reply({
         result: {
           ok: false,
-          error: { code: "backend_unavailable", message: "codexhost has no ZCode browser" },
+          error: { code: "backend_unavailable", message: "BOFT CLI has no ZCode browser" },
           elapsedMs: 0,
         },
       });
     // automation/* and offPeak/* included: codexhost enables neither tool surface.
-    else reply({ error: { code: -32601, message: "Method not supported by codexhost" } });
+    else reply({ error: { code: -32601, message: "Method not supported by BOFT CLI" } });
   }
 
   #write(message: unknown) {

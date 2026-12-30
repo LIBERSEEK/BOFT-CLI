@@ -2811,7 +2811,7 @@ it("forwards member/session reset and room reset to remote peers with projected 
       assert.equal(unsupported.error.code, "groups/unsupported");
       assert.match(
         unsupported.error.message,
-        /This Host version does not support resetting group member sessions; update codexhost and try again\./u,
+        /This Host version does not support resetting group member sessions; update BOFT CLI and try again\./u,
       );
     }
   }

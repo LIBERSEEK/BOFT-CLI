@@ -498,7 +498,7 @@ export class RemotePeerTerminals {
         kind: "error",
         code: "terminal/unavailable",
         message:
-          "Remote host does not support remote sidebar terminals. Please upgrade codexhost on the remote host.",
+          "Remote host does not support remote sidebar terminals. Please upgrade BOFT CLI on the remote host.",
         details: { reason: "upgrade-required", hostId },
       };
     }
@@ -568,7 +568,7 @@ export class RemotePeerTerminals {
           ok: false,
           code: "terminal/unavailable",
           message:
-            "Remote host does not support remote sidebar terminals. Please upgrade codexhost on the remote host.",
+            "Remote host does not support remote sidebar terminals. Please upgrade BOFT CLI on the remote host.",
           details: { reason: "upgrade-required" },
         };
       }
@@ -1035,7 +1035,7 @@ export class RemotePeerTerminals {
           if (status === 404 || status === 501) {
             failAndClose(
               "terminal/unavailable",
-              "Remote host does not support remote sidebar terminals. Please upgrade codexhost on the remote host.",
+              "Remote host does not support remote sidebar terminals. Please upgrade BOFT CLI on the remote host.",
               { reason: "upgrade-required" },
             );
           } else if (status === 401 || status === 403) {

@@ -848,14 +848,14 @@ self.addEventListener("push", (event) => {
   try {
     message = event.data ? event.data.json() : {};
   } catch {
-    message = { title: "CodexHost", body: event.data ? event.data.text() : "" };
+    message = { title: "BOFT CLI", body: event.data ? event.data.text() : "" };
   }
   const hostId = typeof message.hostId === "string" ? message.hostId.trim() : "";
   const hostName = typeof message.hostName === "string" ? message.hostName.trim() : "";
   event.waitUntil(
     (async () => {
       // Web Push requires a visible notification even while the app is in the foreground.
-      await self.registration.showNotification(message.title || "CodexHost", {
+      await self.registration.showNotification(message.title || "BOFT CLI", {
         body: message.body || "",
         tag: message.tag || undefined,
         renotify: Boolean(message.tag),

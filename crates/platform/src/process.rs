@@ -1159,7 +1159,7 @@ impl ObservedProcessTree {
                     .iter()
                     .filter(|p| p.reason == PendingReason::UnknownSchemaPresent)
                     .count(),
-                recommended_action: "upgrade codexhost or inspect the service registry manually",
+                recommended_action: "upgrade BOFT CLI or inspect the service registry manually",
             };
             if let Ok(json) = serde_json::to_string(&warning) {
                 eprintln!("warn codexhost unknown service registry schema {json}");

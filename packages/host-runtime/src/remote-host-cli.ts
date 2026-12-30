@@ -105,7 +105,7 @@ export async function runRemoteHostCli(input: {
           "  boft remote status",
           "  boft remote uninstall",
           "",
-          "Installs and manages a headless boft Remote Host for SSH sessions.",
+          "Installs and manages a headless BOFT CLI Remote Host for SSH sessions.",
           "On macOS, --session desktop uses the logged-in desktop keychain. Locking the screen is supported; logging out stops its tasks.",
         ].join("\n") + "\n",
       );
@@ -141,7 +141,7 @@ export async function runRemoteHostCli(input: {
     return 0;
   } catch (error) {
     diagnosticOutput.write(
-      `boft remote: ${error instanceof Error ? error.message : String(error)}\n`,
+      `codexhost remote: ${error instanceof Error ? error.message : String(error)}\n`,
     );
     return 1;
   }

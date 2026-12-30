@@ -75,7 +75,7 @@ describe("Host desktop shell opener", () => {
         CODEXHOST_LAUNCHER_EXECUTABLE: launcher,
         CODEXHOST_HOST_RUNTIME_PATH: runtime,
       })?.open(),
-    ).rejects.toThrow("The CodexHost window is unavailable in a development build");
+    ).rejects.toThrow("The BOFT CLI window is unavailable in a development build");
     expect(spawn).not.toHaveBeenCalled();
   });
 

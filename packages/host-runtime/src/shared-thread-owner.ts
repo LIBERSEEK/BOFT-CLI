@@ -325,7 +325,7 @@ export class SharedThreadOwner {
       request: async (method, params) => {
         if (closed) throw new Error("Shared Thread client is closed");
         if (this.#admissionClosed && isNewTaskAdmissionMethod(method, params)) {
-          return { error: { code: -32090, message: "CodexHost is stopping" } };
+          return { error: { code: -32090, message: "BOFT CLI is stopping" } };
         }
         if (method === SHARED_SECTIONS_WATCH_METHOD) {
           this.#sectionClients.add(publish);

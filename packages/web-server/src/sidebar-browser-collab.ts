@@ -397,7 +397,7 @@ export class SidebarBrowserCollabController {
       if (tab === undefined) {
         return errorResponse(
           "SIDEBAR_BROWSER_UNAVAILABLE",
-          "No connected Chrome extension was found. Install and connect the CodexHost Chrome Extension first.",
+          "No connected Chrome extension was found. Install and connect the BOFT CLI Chrome Extension first.",
         );
       }
       tab.bindCollab({

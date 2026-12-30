@@ -438,10 +438,10 @@ describe("remote SSH Host installation", () => {
         issues: expect.arrayContaining(["shell profile contains a malformed managed block"]),
       });
       await expect(installRemoteHost(options)).rejects.toThrow(
-        "Shell profile contains a malformed codexhost remote SSH block",
+        "Shell profile contains a malformed BOFT CLI remote SSH block",
       );
       await expect(uninstallRemoteHost(options)).rejects.toThrow(
-        "Shell profile contains a malformed codexhost remote SSH block",
+        "Shell profile contains a malformed BOFT CLI remote SSH block",
       );
     } finally {
       await rm(home, { recursive: true, force: true });

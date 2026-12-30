@@ -486,7 +486,7 @@ it("signs in with links, cookies, and bearer tokens, keeping the access token ou
   assert.equal(invalidQueried.status, 401);
   assert.equal(invalidQueried.headers["set-cookie"], undefined);
   assert.match(invalidQueried.body, /not valid/u);
-  assert.doesNotMatch(invalidQueried.body, /codexhost web pair/u);
+  assert.doesNotMatch(invalidQueried.body, /boft web pair/u);
 
   // Login from any address, with the cookie then good for documents and the status probe.
   const login = await send(base, "/api/auth/login", {
@@ -566,14 +566,14 @@ it("offers terminal pairing when a token is rejected at a LAN address or remappe
     const link = await send(base, `/?token=${LOCAL_TOKEN}`, { headers: { host } });
     assert.equal(link.status, 401);
     assert.equal(link.headers["set-cookie"], undefined);
-    assert.match(link.body, /role="alert">[^<]*codexhost web pair/u);
+    assert.match(link.body, /role="alert">[^<]*boft web pair/u);
 
     const api = await send(base, "/api/auth/status", {
       headers: { ...bearer(LOCAL_TOKEN), host, "accept-language": "zh-CN" },
     });
     assert.equal(api.status, 401);
     assert.equal(api.headers["content-type"], "text/plain; charset=utf-8");
-    assert.match(api.body, /codexhost web pair/u);
+    assert.match(api.body, /boft web pair/u);
 
     const signIn = (token: string) =>
       send(base, "/api/auth/login", {
@@ -583,7 +583,7 @@ it("offers terminal pairing when a token is rejected at a LAN address or remappe
       });
     const login = await signIn(LOCAL_TOKEN);
     assert.equal(login.status, 401);
-    assert.match(login.body, /本机令牌仅适用于[^"\n]+codexhost web pair/u);
+    assert.match(login.body, /本机令牌仅适用于[^"\n]+boft web pair/u);
     assert.equal(login.body, (await signIn("not-a-token")).body);
   }
 });

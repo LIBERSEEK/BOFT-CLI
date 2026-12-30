@@ -126,7 +126,7 @@ fn choose_surface(
     }
     match shell {
         Some(shell) => Ok(AppSurface::Shell(shell)),
-        None if onboarding => Err("The codexhost desktop shell is required for onboarding"),
+        None if onboarding => Err("The BOFT CLI desktop shell is required for onboarding"),
         None => Ok(AppSurface::Web),
     }
 }
@@ -679,7 +679,7 @@ mod tests {
         );
         assert_eq!(
             choose_surface(Some(Ok(None)), true, true),
-            Err("The codexhost desktop shell is required for onboarding")
+            Err("The BOFT CLI desktop shell is required for onboarding")
         );
     }
 

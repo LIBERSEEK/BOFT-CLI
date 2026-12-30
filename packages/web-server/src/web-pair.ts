@@ -285,7 +285,7 @@ async function runInteractiveWizard(
       },
     ];
     locale = await selectMenu<PairLocale>({
-      header: "codexhost web pair · 远程配对向导 / Remote Pairing Wizard",
+      header: "boft web pair · 远程配对向导 / Remote Pairing Wizard",
       prompt: pairMessages(defaultLocale).languagePrompt,
       options: langOptions,
       initialIndex: defaultLocale === "zh" ? 0 : 1,

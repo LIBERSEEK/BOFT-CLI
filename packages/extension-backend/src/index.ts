@@ -861,11 +861,11 @@ export class ExtensionBackendProcess {
                 request.op === "windowOpen"
                   ? error instanceof Error && error.message
                     ? error.message.slice(0, 512)
-                    : "CodexHost Desktop Shell managed windows are unavailable"
+                    : "BOFT CLI Desktop Shell managed windows are unavailable"
                   : request.op === "windowClose"
-                    ? "Could not close the CodexHost Desktop Shell window"
+                    ? "Could not close the BOFT CLI Desktop Shell window"
                     : request.op === "showHost"
-                      ? "Could not open the CodexHost Desktop Shell window"
+                      ? "Could not open the BOFT CLI Desktop Shell window"
                       : request.op === "watchUnread" || request.op === "unwatchUnread"
                         ? "Could not subscribe to Host Thread unread state"
                         : request.op === "watchNotifications" ||

@@ -453,7 +453,7 @@ fn delegation_node(bundled: &Path, host_node: Option<OsString>) -> Result<PathBu
     match host_node.map(PathBuf::from) {
         Some(node) if node.is_absolute() => Ok(node),
         _ => Err(format!(
-            "codexhost delegation cannot find Node: {} does not exist and {CODEXHOST_CLI_NODE_PATH_ENV} is not an absolute path. Run this command inside a codexhost-managed session; if a shell environment policy filters variables, keep {CODEXHOST_CLI_NODE_PATH_ENV}.",
+            "BOFT CLI delegation cannot find Node: {} does not exist and {CODEXHOST_CLI_NODE_PATH_ENV} is not an absolute path. Run this command inside a codexhost-managed session; if a shell environment policy filters variables, keep {CODEXHOST_CLI_NODE_PATH_ENV}.",
             bundled.display()
         )),
     }
@@ -1213,7 +1213,7 @@ fn supervise_desktop(
 fn host_chain_failure_message(outcome: HostChainWaitOutcome) -> Option<&'static str> {
     match outcome {
         HostChainWaitOutcome::DesktopExited => {
-            Some("Codex Desktop exited before starting the codexhost Host chain")
+            Some("Codex Desktop exited before starting the BOFT CLI Host chain")
         }
         HostChainWaitOutcome::TimedOut => {
             Some("Codex Desktop did not start the BOFT CLI Host chain before timeout")
@@ -1737,7 +1737,7 @@ fn launch_gui(
     let _launcher_guard = if windows_direct {
         let guard_path = runtime_instance::guard_path(&default_descriptor_path()?);
         runtime_instance::try_acquire_launcher_guard(&guard_path)?
-            .ok_or("a codexhost Desktop is starting or running; completely quit it before using --windows-direct")?
+            .ok_or("a BOFT CLI Desktop is starting or running; completely quit it before using --windows-direct")?
     } else {
         match acquire_launcher_ownership(&installation, Duration::from_secs(120))? {
             LauncherOwnership::Acquired(guard) => {
@@ -1815,7 +1815,7 @@ fn launch_gui(
             StartupState::CleanLaunch => {
                 if descriptor_present && control_endpoint_ready {
                     return Err(
-                        "codexhost control endpoint is still active without a live Desktop; completely quit Codex Desktop and retry"
+                        "BOFT CLI control endpoint is still active without a live Desktop; completely quit Codex Desktop and retry"
                             .into(),
                     );
                 }
@@ -1972,7 +1972,7 @@ fn run_console_command(action: &str) -> Result<(), Box<dyn Error>> {
     {
         let program = if cfg!(windows) { "node.exe" } else { "node" };
         resolve_executable_on_path(Path::new(program))
-            .ok_or("The npm diagnostic console needs Node.js on PATH. Run `codexhost console` from a terminal with Node.js available.")?
+            .ok_or("The npm diagnostic console needs Node.js on PATH. Run `boft console` from a terminal with Node.js available.")?
     } else {
         resolve_default_node(node)?
     };
@@ -2753,7 +2753,7 @@ mod tests {
     fn confirmed_desktop_exit_has_a_distinct_message_from_host_chain_timeout() {
         assert_eq!(
             host_chain_failure_message(HostChainWaitOutcome::DesktopExited),
-            Some("Codex Desktop exited before starting the codexhost Host chain")
+            Some("Codex Desktop exited before starting the BOFT CLI Host chain")
         );
         assert_eq!(
             host_chain_failure_message(HostChainWaitOutcome::TimedOut),

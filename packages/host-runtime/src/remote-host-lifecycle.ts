@@ -456,7 +456,7 @@ export async function stopRemoteHost(
   if (current.state === "stopped") return { state: "stopped", changed: false, socketPath };
   if (current.state !== "running") {
     throw new Error(
-      current.message ?? `Remote Host socket is not owned by codexhost: ${socketPath}`,
+      current.message ?? `Remote Host socket is not owned by BOFT CLI: ${socketPath}`,
     );
   }
   await stopManagedListener(lifecycle, manifest, socketPath, environment);
@@ -489,7 +489,7 @@ export async function restartRemoteHost(
   const socketPath = socketPathFor(environment);
   const current = await lifecycle.probeProtocol(manifest, socketPath, environment);
   if (current.state === "conflict") {
-    throw new Error(`Remote Host socket is not owned by codexhost: ${socketPath}`);
+    throw new Error(`Remote Host socket is not owned by BOFT CLI: ${socketPath}`);
   }
   if (current.state !== "stopped") {
     // A hung listener may not answer the probe. The native terminator still checks its owner.

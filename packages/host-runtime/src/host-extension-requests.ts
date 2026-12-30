@@ -31,7 +31,7 @@ const SAFE_EXACT_MESSAGES = new Set([
   "Host extensions are closing",
   "Extension staging aborted",
   "Requested extension version is not yet available from the registry; please try again",
-  "Extension update was interrupted when CodexHost closed",
+  "Extension update was interrupted when BOFT CLI closed",
   "Too many extension package files",
   "Too many extension package entries",
   "Extension index exceeds size limit",

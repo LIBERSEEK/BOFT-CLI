@@ -625,7 +625,7 @@ describe("DeepSeek public generation selector", () => {
       error: {
         code: "authenticationRequired",
         message:
-          "检测到配置的端点上已有 DeepSeek Harness Modern Web 实例，但当前 codexhost 实例没有其认证凭据。请关闭该 DSH Web 实例，然后重新运行连接诊断。\nA DeepSeek Harness Modern Web instance is listening at the configured endpoint, but this codexhost instance does not have its authentication credentials. Close that DSH Web instance, then run connection diagnostics again.",
+          "检测到配置的端点上已有 DeepSeek Harness Modern Web 实例，但当前 BOFT CLI 实例没有其认证凭据。请关闭该 DSH Web 实例，然后重新运行连接诊断。\nA DeepSeek Harness Modern Web instance is listening at the configured endpoint, but this BOFT CLI instance does not have its authentication credentials. Close that DSH Web instance, then run connection diagnostics again.",
         retryable: false,
         stage: "wire-handshake",
         diagnostic: "externalModernWeb",

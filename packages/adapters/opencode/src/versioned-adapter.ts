@@ -191,7 +191,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
           : 1;
       if (nativeMajor !== detected.major)
         throw new Error(
-          `This OpenCode Session requires v${nativeMajor}; selected CLI is v${detected.major}. Select the matching installation with CODEXHOST_OPENCODE_COMMAND. codexhost does not migrate histories.`,
+          `This OpenCode Session requires v${nativeMajor}; selected CLI is v${detected.major}. Select the matching installation with CODEXHOST_OPENCODE_COMMAND. BOFT CLI does not migrate histories.`,
         );
     }
     const pinned = { ...options, ...(detected.executable ? { command: detected.executable } : {}) };

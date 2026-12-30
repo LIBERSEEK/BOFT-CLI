@@ -402,7 +402,7 @@ export class RemoteGitReadonly {
           kind: "error",
           code: WEB_GIT_ERROR_CODES.remoteUnsupported,
           message:
-            "Remote SSH host does not support read-only Git inspection. Please upgrade codexhost on the remote host.",
+            "Remote SSH host does not support read-only Git inspection. Please upgrade BOFT CLI on the remote host.",
           details: { reason: "upgrade-required", transport: "ssh" },
         };
       }
@@ -484,7 +484,7 @@ export class RemoteGitReadonly {
         kind: "error",
         code: WEB_GIT_ERROR_CODES.remoteUnsupported,
         message:
-          "Remote peer does not support read-only Git inspection. Please upgrade codexhost on the remote host.",
+          "Remote peer does not support read-only Git inspection. Please upgrade BOFT CLI on the remote host.",
         details: { reason: "upgrade-required", transport },
       };
     }
@@ -578,7 +578,7 @@ export class RemoteGitReadonly {
         await upstream.body?.cancel().catch(() => undefined);
         throw new RpcError(
           WEB_GIT_ERROR_CODES.remoteUnsupported,
-          "Remote host does not support read-only Git inspection. Please upgrade codexhost on the remote host.",
+          "Remote host does not support read-only Git inspection. Please upgrade BOFT CLI on the remote host.",
           { reason: "upgrade-required", transport: resolved.transport },
         );
       }

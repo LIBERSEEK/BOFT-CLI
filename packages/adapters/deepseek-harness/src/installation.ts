@@ -24,9 +24,9 @@ import {
 } from "./generation-selector.js";
 
 const DESKTOP_UPDATE_NOTICE = {
-  en: "Quit CodexHost and any DSH commands. Update in the DeepSeek Harness desktop app, then reopen CodexHost.",
+  en: "Quit BOFT CLI and any DSH commands. Update in the DeepSeek Harness desktop app, then reopen BOFT CLI.",
   "zh-CN":
-    "如需更新，请退出 CodexHost 并结束其他 DSH 命令。在 DeepSeek Harness 桌面端更新后，重新打开 CodexHost。",
+    "如需更新，请退出 BOFT CLI 并结束其他 DSH 命令。在 DeepSeek Harness 桌面端更新后，重新打开 BOFT CLI。",
 } as const;
 
 function installationNotice(

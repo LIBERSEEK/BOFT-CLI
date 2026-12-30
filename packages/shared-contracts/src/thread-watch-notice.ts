@@ -13,7 +13,7 @@ import { encodeThreadLinkComponent } from "./thread-link.js";
  * header only asks it to judge the actual work and carry on with its task.
  */
 export const THREAD_WATCH_NOTICE_HEADER =
-  "[boft thread watch] Read each Thread's result, then continue your task:";
+  "[codexhost thread watch] Read each Thread's result, then continue your task:";
 
 export const THREAD_WATCH_NOTICE_OUTCOMES = [
   "completed",

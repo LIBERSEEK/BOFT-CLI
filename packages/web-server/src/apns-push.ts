@@ -317,7 +317,7 @@ export class ApnsPushNotifier {
   ) {
     let fallbackHostId: string | undefined;
     this.hostIdProvider = options.hostId ?? (() => (fallbackHostId ??= relayIdentity(data).id));
-    this.hostNameProvider = options.hostName ?? (() => "CodexHost");
+    this.hostNameProvider = options.hostName ?? (() => "BOFT CLI");
     this.isOwnerValid = options.isOwnerValid;
     this.customFetchProvided = options.fetchImpl !== undefined;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
@@ -367,7 +367,7 @@ export class ApnsPushNotifier {
   }
 
   get hostName(): string {
-    return this.hostNameProvider().trim() || "CodexHost";
+    return this.hostNameProvider().trim() || "BOFT CLI";
   }
 
   /** Returns a shallow snapshot of authorized devices. */

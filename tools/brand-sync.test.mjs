@@ -35,7 +35,7 @@ afterEach(() => {
 it("edits only JSON value ranges and applies official exceptions across languages", () => {
   const en = "apps/web-ui/sample/locales/en.json";
   const zh = "apps/web-ui/sample/locales/zh.json";
-  const de = "packages/sample/settings-locales/de.json";
+  const de = "packages/sample/src/settings-locales/de.json";
   const lines = [
     String.raw`  "z.CodexHost" : "请更新codexhost，然后运行 codexhost role list。\n\u0043odexHost {version}",`,
     '  "accountSync.title": "CodexHost Account",',
@@ -59,13 +59,13 @@ it("edits only JSON value ranges and applies official exceptions across language
     .replace("更新codexhost，然后运行 codexhost", "更新BOFT CLI，然后运行 boft")
     .replace(String.raw`\u0043odexHost {version}`, "BOFT CLI {version}")
     .replace('["CodexHost.",', '["BOFT CLI.",');
-  expect(syncBrand(root)).toHaveLength(10);
+  expect(syncBrand(root).changes).toHaveLength(10);
   expect(read(root, en)).toBe(expected);
   expect(read(root, zh)).toBe(expected);
   expect(read(root, de)).toBe(
     '{ "role": "BOFT CLI-Rolle / BOFT CLI-Plugin / codexhost-delegation" }',
   );
-  expect(syncBrand(root)).toEqual([]);
+  expect(syncBrand(root).changes).toEqual([]);
 });
 
 it("finds JSX, strings and templates while protecting syntax and machine values", () => {
@@ -84,8 +84,14 @@ it("finds JSX, strings and templates while protecting syntax and machine values"
   ].join("\n");
   const matchedError =
     'throw new Error("SSH installation is unavailable; update local codexhost and restart");';
-  const root = fixture({ [file]: input, [remote]: matchedError });
-  expect(syncBrand(root)).toHaveLength(7);
+  const controller = "packages/desktop-control/src/remote-connections-control.ts";
+  const embeddedError = [
+    "const code = `(async () => {",
+    '  return {error:{message:"Remote connection management is unavailable. Restart Codex through codexhost"}};',
+    "})();`;",
+  ].join("\n");
+  const root = fixture({ [file]: input, [remote]: matchedError, [controller]: embeddedError });
+  expect(syncBrand(root).changes).toHaveLength(7);
   expect(read(root, file)).toBe(
     input
       .replace("Open CodexHost", "Open BOFT CLI")
@@ -97,6 +103,7 @@ it("finds JSX, strings and templates while protecting syntax and machine values"
       .replace("codexhost ${args", "boft ${args"),
   );
   expect(read(root, remote)).toBe(matchedError);
+  expect(read(root, controller)).toBe(embeddedError);
 });
 
 it("edits Shell HTML and CLI help at their displayed text ranges", () => {
@@ -123,7 +130,7 @@ it("edits Shell HTML and CLI help at their displayed text ranges", () => {
     [rust]: 'fn help() -> &\'static str { /* "CodexHost" */ r#"codexhost web --pair"# }',
     [npm]: launcher,
   });
-  expect(syncBrand(root)).toHaveLength(12);
+  expect(syncBrand(root).changes).toHaveLength(12);
   expect(read(root, html)).toBe(
     '<title>BOFT CLI</title><!-- CodexHost --><div data-name="CodexHost" title=BOFT&#32;CLI>BOFT CLI</div><script>document.title = "BOFT CLI"</script>',
   );
@@ -138,7 +145,7 @@ it("edits Shell HTML and CLI help at their displayed text ranges", () => {
       '"  boft", "boft status", "BOFT CLI help"',
     ),
   );
-  expect(syncBrand(root, { check: true })).toEqual([]);
+  expect(syncBrand(root, { check: true }).changes).toEqual([]);
 });
 
 it("checks native launcher and updater prompts while preserving protocol strings", () => {
@@ -154,7 +161,7 @@ it("checks native launcher and updater prompts while preserving protocol strings
     [updater]: 'format!("Could not move CodexHost to /Applications");',
   });
 
-  expect(syncBrand(root, { check: true }).map(({ file }) => file)).toEqual([
+  expect(syncBrand(root, { check: true }).changes.map(({ file }) => file)).toEqual([
     ...launcherFiles.sort().flatMap((file) => [file, file]),
     updater,
   ]);
@@ -163,7 +170,53 @@ it("checks native launcher and updater prompts while preserving protocol strings
   expect(read(root, "crates/launcher/src/main.rs")).toBe(
     'eprintln!("BOFT CLI is ready. Run \x60boft status\x60 for details.");\n' + protocol,
   );
-  expect(syncBrand(root, { check: true })).toEqual([]);
+  expect(syncBrand(root, { check: true }).changes).toEqual([]);
+});
+
+it("scans published sources and preserves machine-readable contracts", () => {
+  const manifest = "apps/chrome-extension/manifest.json";
+  const worker = "apps/web-ui/apps/web/public/sw.js";
+  const host = "packages/host-runtime/src/run-host-runtime.ts";
+  const launcher = "crates/launcher/src/console.rs";
+  const ignored = [
+    "apps/ios-shell/src/message.ts",
+    "apps/web-ui/test/fixture.ts",
+    "packages/sample/src/notice.test.ts",
+    "packages/host-runtime/src/delegation-skill.ts",
+    "packages/host-runtime/src/artifacts/skill.ts",
+    "services/relay/src/message.ts",
+  ];
+  const notice = 'const notice = "CodexHost is ready";';
+  const hostSource = [
+    'const title = "codexhost remote app-server listener";',
+    'const header = "[CodexHost Resume] Continue your task";',
+    'const result = { protocol: "codexhost", next: { read: "codexhost thread read abc" } };',
+    'process.stderr.write("codexhost: internal diagnostic");',
+    notice,
+  ].join("\n");
+  const launcherSource = [
+    'const URL: &str = "codexhost console: ";',
+    'const FAILURE: &str = "codexhost console returned no address";',
+    'const LAUNCHER: &str = "codexhost";',
+    '#[cfg(test)] mod tests { fn fixture() { let copied = "CodexHost fixture"; } }',
+  ].join("\n");
+  const root = fixture({
+    ...Object.fromEntries(ignored.map((file) => [file, notice])),
+    [manifest]: '{"name":"CodexHost Browser Bridge"}',
+    [worker]: 'self.registration.showNotification("CodexHost");',
+    [host]: hostSource,
+    [launcher]: launcherSource,
+  });
+
+  const { changes, scanned } = syncBrand(root);
+  expect(scanned).toBe(4);
+  expect(changes.map(({ file }) => file)).toEqual([manifest, worker, host]);
+  expect(read(root, manifest)).toBe('{"name":"BOFT CLI Browser Bridge"}');
+  expect(read(root, worker)).toBe('self.registration.showNotification("BOFT CLI");');
+  expect(read(root, host)).toBe(hostSource.replace('"CodexHost is ready"', '"BOFT CLI is ready"'));
+  expect(read(root, launcher)).toBe(launcherSource);
+  for (const file of ignored) expect(read(root, file)).toBe(notice);
+  expect(syncBrand(root, { check: true }).changes).toEqual([]);
 });
 
 it("reports each source position and exits nonzero in check mode without writing", () => {

@@ -15,7 +15,7 @@ const DRAFT_IDLE_RELEASE_TIMEOUT_MS = 2 * 60_000;
 const CLOSE_RETRY_INITIAL_BACKOFF_MS = 60_000;
 const CLOSE_RETRY_MAX_BACKOFF_MS = 15 * 60_000;
 const CLOSE_FAILURE =
-  "External Session shutdown could not be confirmed. Retry to confirm release after the current shutdown attempt settles. If the Session stays blocked, stop any residual Harness processes and restart the codexhost Host.";
+  "External Session shutdown could not be confirmed. Retry to confirm release after the current shutdown attempt settles. If the Session stays blocked, stop any residual Harness processes and restart the BOFT CLI Host.";
 
 interface Activity {
   lastActivity: number;

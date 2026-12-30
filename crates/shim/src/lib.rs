@@ -662,7 +662,7 @@ fn stop_detached_listener(child: &mut std::process::Child) {
 fn ensure_remote_listener_environment() -> ShimResult<()> {
     if let Some(launcher_id) = env::var_os(LAUNCHER_PID_ENV) {
         return Err(format!(
-            "refusing to start the managed remote listener inside a local codexhost Desktop session (Launcher PID {}); the remote SSH bootstrap leaked into a local process, so start remote listeners only from an SSH session",
+            "refusing to start the managed remote listener inside a local BOFT CLI Desktop session (Launcher PID {}); the remote SSH bootstrap leaked into a local process, so start remote listeners only from an SSH session",
             launcher_id.to_string_lossy()
         )
         .into());
@@ -815,9 +815,9 @@ fn child_command(
     if !desktop_helper && should_start_host_runtime(arguments) {
         if inherited_remote_profile {
             if is_managed_remote_listener(arguments) {
-                return Err("managed remote listener inherited a local codexhost Launcher session; start remote listeners only from an SSH session".into());
+                return Err("managed remote listener inherited a local BOFT CLI Launcher session; start remote listeners only from an SSH session".into());
             }
-            return Err("local Desktop inherited remote Host bootstrap; restart through codexhost with a clean local environment".into());
+            return Err("local Desktop inherited remote Host bootstrap; restart through BOFT CLI with a clean local environment".into());
         }
         match host_paths {
             (Some(node_path), Some(runtime_path)) => {

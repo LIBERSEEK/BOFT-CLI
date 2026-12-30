@@ -23,7 +23,7 @@ export async function runRemoteSshSetup(
     ? path.resolve(directory, "../../../target/debug", binary)
     : path.resolve(directory, "../libexec", binary);
   await access(helper).catch(() => {
-    throw new Error("SSH installation helper is unavailable. Update local BOFT and restart.");
+    throw new Error("SSH installation helper is unavailable. Update local codexhost and restart.");
   });
   return new Promise((resolve, reject) => {
     const child = spawn(helper, ["ssh"], {

@@ -17,6 +17,10 @@ use crate::installation_layout::is_source_checkout_build;
 use crate::{NPM_LAUNCHER_PATH_ENV, NPM_NODE_PATH_ENV};
 use crate::{NPM_PACKAGE_ROOT_ENV, host_service, startup_record};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[path = "legacy_shortcut.rs"]
+mod legacy_shortcut;
+
 pub const USAGE: &str = "boft shortcut install|remove|status [--json]\n  \
     boft shortcut install|remove --windows-taskbar\n\
     Windows automatically syncs the ChatGPT taskbar shortcut on Desktop launch.\n\
@@ -30,17 +34,11 @@ const MACOS_SHORTCUT_DIR_ENV: &str = "CODEXHOST_SHORTCUT_DIR";
 #[cfg(any(target_os = "macos", test))]
 const MACOS_BUNDLE_NAME: &str = "BOFT CLI.app";
 #[cfg(any(target_os = "macos", test))]
-const LEGACY_MACOS_BUNDLE_NAME: &str = "codexhost.app";
-#[cfg(any(target_os = "macos", test))]
 const MACOS_MARKER_FILE: &str = ".codexhost-npm-shortcut";
 #[cfg(target_os = "windows")]
 const WINDOWS_DESKTOP_DIR_ENV: &str = "CODEXHOST_SHORTCUT_DESKTOP_DIR";
 #[cfg(target_os = "windows")]
 const WINDOWS_START_MENU_DIR_ENV: &str = "CODEXHOST_SHORTCUT_START_MENU_DIR";
-#[cfg(target_os = "windows")]
-const WINDOWS_SHORTCUT_NAME: &str = "BOFT CLI.lnk";
-#[cfg(target_os = "windows")]
-const LEGACY_WINDOWS_SHORTCUT_NAME: &str = "CodexHost.lnk";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -296,6 +294,8 @@ pub fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         }
         [action] if action == "remove" => {
             let removed = remove_shortcuts()?;
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            let removed = [removed, legacy_shortcut::remove()?].concat();
             let _ = PromptRecord::new(PromptDecision::Declined).save(&data_dir);
             if removed.is_empty() {
                 println!("no managed BOFT CLI shortcut found");
@@ -337,13 +337,26 @@ pub fn run(arguments: &[String]) -> Result<(), Box<dyn Error>> {
 // Only explicit status checks should start PowerShell, never the startup prompt.
 #[cfg(target_os = "windows")]
 fn reported_status(data_dir: &Path) -> Result<ShortcutStatus, Box<dyn Error>> {
-    let paths = managed_windows_shortcuts(false)?;
-    Ok(ShortcutStatus {
-        supported: true,
-        installed: !paths.is_empty(),
-        paths,
-        decision: PromptRecord::read(data_dir)?.map(|record| record.decision),
-    })
+    let mut status = current_status(data_dir)?;
+    let mut valid = Vec::new();
+    for path in status.paths {
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'; \
+             $shell = New-Object -ComObject WScript.Shell; \
+             $link = $shell.CreateShortcut({}); \
+             if ([string]::IsNullOrWhiteSpace($link.TargetPath)) {{ exit 3 }}",
+            powershell_single_quote(&path.to_string_lossy()),
+        );
+        let result = run_shortcut_script(&script)?;
+        match result.code() {
+            Some(0) => valid.push(path),
+            Some(3) => (),
+            _ => return Err(format!("could not inspect shortcut {}", path.display()).into()),
+        }
+    }
+    status.installed = !valid.is_empty();
+    status.paths = valid;
+    Ok(status)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -353,19 +366,20 @@ fn current_status(data_dir: &Path) -> Result<ShortcutStatus, Box<dyn Error>> {
     let decision = PromptRecord::read(data_dir)?.map(|record| record.decision);
     #[cfg(target_os = "macos")]
     {
-        let paths = managed_macos_shortcuts(&macos_shortcut_directory()?);
+        let bundle = macos_shortcut_bundle_path()?;
+        let installed = is_managed_macos_shortcut(&bundle);
         Ok(ShortcutStatus {
             supported: true,
-            installed: !paths.is_empty(),
-            paths,
+            installed,
+            paths: if installed { vec![bundle] } else { Vec::new() },
             decision,
         })
     }
     #[cfg(target_os = "windows")]
     {
-        let existing: Vec<PathBuf> = windows_shortcut_directories()?
+        let candidates = windows_shortcut_paths()?;
+        let existing: Vec<PathBuf> = candidates
             .into_iter()
-            .map(|directory| directory.join(WINDOWS_SHORTCUT_NAME))
             .filter(|path| path.is_file())
             .collect();
         Ok(ShortcutStatus {
@@ -480,71 +494,24 @@ fn macos_shortcut_launcher_script(
 }
 
 #[cfg(target_os = "macos")]
-fn macos_shortcut_directory() -> Result<PathBuf, Box<dyn Error>> {
+fn macos_shortcut_bundle_path() -> Result<PathBuf, Box<dyn Error>> {
     if let Some(override_dir) = env::var_os(MACOS_SHORTCUT_DIR_ENV)
         && !override_dir.is_empty()
     {
-        return Ok(PathBuf::from(override_dir));
+        return Ok(PathBuf::from(override_dir).join(MACOS_BUNDLE_NAME));
     }
     let home = env::var_os("HOME").ok_or("HOME directory is unavailable")?;
-    Ok(PathBuf::from(home).join("Applications"))
+    Ok(PathBuf::from(home)
+        .join("Applications")
+        .join(MACOS_BUNDLE_NAME))
 }
 
 #[cfg(any(target_os = "macos", test))]
 fn is_managed_macos_shortcut(bundle: &Path) -> bool {
-    if !fs::symlink_metadata(bundle).is_ok_and(|metadata| metadata.is_dir()) {
-        return false;
-    }
-    let marker = bundle.join("Contents/Resources").join(MACOS_MARKER_FILE);
-    let Ok(record) = fs::read_to_string(marker) else {
-        return false;
-    };
-    if serde_json::from_str::<Value>(&record)
-        .is_ok_and(|value| value["package"] == "@liberseek/boft-cli")
-    {
-        return true;
-    }
-
-    // Legacy npm bundles share the marker with upstream. Check the quoted executable paths
-    // emitted by macos_shortcut_launcher_script, even if npm has already removed the target.
-    let Ok(script) = fs::read_to_string(bundle.join("Contents/MacOS/codexhost")) else {
-        return false;
-    };
-    script.lines().any(|line| {
-        line.starts_with("  exec '")
-            && [
-                "/@liberseek/boft-cli/bin/boft.js",
-                "/@liberseek/boft-cli/bin/codexhost.js",
-                "/@liberseek/boft-cli-darwin-arm64/bin/codexhost",
-                "/@liberseek/boft-cli-darwin-x64/bin/codexhost",
-            ]
-            .iter()
-            .any(|target| {
-                line.strip_suffix("' \"$@\"")
-                    .is_some_and(|exe| exe.ends_with(target))
-            })
-    })
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn managed_macos_shortcuts(directory: &Path) -> Vec<PathBuf> {
-    [MACOS_BUNDLE_NAME, LEGACY_MACOS_BUNDLE_NAME]
-        .into_iter()
-        .map(|name| directory.join(name))
-        .filter(|bundle| is_managed_macos_shortcut(bundle))
-        .collect()
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn remove_macos_shortcut(bundle: &Path) -> io::Result<bool> {
-    if !is_managed_macos_shortcut(bundle) {
-        return Ok(false);
-    }
-    match fs::remove_dir_all(bundle) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    }
+    bundle
+        .join("Contents/Resources")
+        .join(MACOS_MARKER_FILE)
+        .is_file()
 }
 
 #[cfg(target_os = "macos")]
@@ -582,7 +549,7 @@ fn write_macos_shortcut_bundle(
     icon_source: Option<&Path>,
     version: &str,
 ) -> Result<(), Box<dyn Error>> {
-    if fs::symlink_metadata(bundle).is_ok() && !is_managed_macos_shortcut(bundle) {
+    if bundle.exists() && !is_managed_macos_shortcut(bundle) {
         return Err(format!(
             "refusing to overwrite existing unmanaged app bundle at {}",
             bundle.display()
@@ -626,13 +593,9 @@ fn write_macos_shortcut_bundle(
     }
     fs::write(
         resources_dir.join(MACOS_MARKER_FILE),
-        json!({
-            "version": 1,
-            "managedBy": "codexhost-shortcut",
-            "appVersion": version,
-            "package": "@liberseek/boft-cli",
-        })
-        .to_string(),
+        format!(
+            "{{\"version\":1,\"managedBy\":\"codexhost-shortcut\",\"appVersion\":\"{version}\"}}\n"
+        ),
     )?;
 
     if bundle.exists() {
@@ -643,13 +606,12 @@ fn write_macos_shortcut_bundle(
 }
 
 #[cfg(target_os = "macos")]
-fn install_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
+fn install_current_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let executable = env::current_exe()?.canonicalize()?;
     let node_path = env::var_os(NPM_NODE_PATH_ENV).map(PathBuf::from);
     let npm_launcher_path = env::var_os(NPM_LAUNCHER_PATH_ENV).map(PathBuf::from);
     let icon_source = find_macos_icon_source(&executable);
-    let directory = macos_shortcut_directory()?;
-    let bundle = directory.join(MACOS_BUNDLE_NAME);
+    let bundle = macos_shortcut_bundle_path()?;
 
     write_macos_shortcut_bundle(
         &bundle,
@@ -672,23 +634,28 @@ fn install_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     .arg(&bundle)
     .status();
 
-    remove_macos_shortcut(&directory.join(LEGACY_MACOS_BUNDLE_NAME))?;
     Ok(vec![bundle])
 }
 
 #[cfg(target_os = "macos")]
 fn remove_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
-    let mut removed = Vec::new();
-    for bundle in managed_macos_shortcuts(&macos_shortcut_directory()?) {
-        if remove_macos_shortcut(&bundle)? {
-            removed.push(bundle);
-        }
+    let bundle = macos_shortcut_bundle_path()?;
+    if !bundle.exists() {
+        return Ok(Vec::new());
     }
-    Ok(removed)
+    if !is_managed_macos_shortcut(&bundle) {
+        return Err(format!(
+            "refusing to remove unmanaged app bundle at {}",
+            bundle.display()
+        )
+        .into());
+    }
+    fs::remove_dir_all(&bundle)?;
+    Ok(vec![bundle])
 }
 
 #[cfg(target_os = "windows")]
-fn windows_shortcut_directories() -> Result<[PathBuf; 2], Box<dyn Error>> {
+fn windows_shortcut_paths() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let desktop = if let Some(override_dir) = env::var_os(WINDOWS_DESKTOP_DIR_ENV)
         && !override_dir.is_empty()
     {
@@ -697,7 +664,10 @@ fn windows_shortcut_directories() -> Result<[PathBuf; 2], Box<dyn Error>> {
         let profile = env::var_os("USERPROFILE").ok_or("USERPROFILE is unavailable")?;
         PathBuf::from(profile).join("Desktop")
     };
-    Ok([desktop, windows_start_menu_dir()?])
+    Ok(vec![
+        desktop.join("BOFT CLI.lnk"),
+        windows_start_menu_dir()?.join("BOFT CLI.lnk"),
+    ])
 }
 
 #[cfg(target_os = "windows")]
@@ -744,68 +714,17 @@ fn build_windows_shortcut_script(
 }
 
 #[cfg(target_os = "windows")]
-fn shortcut_command(script: &str) -> Command {
-    let mut command = Command::new("powershell.exe");
-    command.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-WindowStyle",
-        "Hidden",
-        "-Command",
-        script,
-    ]);
-    command
-}
-
-#[cfg(target_os = "windows")]
-fn is_managed_windows_shortcut(path: &Path, legacy: bool) -> bool {
-    if !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
-        return false;
-    }
-    // The old BOFT and upstream links have the same description and arguments. Only the npm
-    // target identifies a legacy BOFT link, including stale links whose package was removed.
-    let branded = if legacy {
-        ""
-    } else {
-        r" -or ($link.Description -ceq 'BOFT CLI' -and $link.TargetPath -match '[\\/]codexhost\.exe$')"
-    };
-    let script = format!(
-        r"$ErrorActionPreference = 'Stop';
-        $link = (New-Object -ComObject WScript.Shell).CreateShortcut({});
-        if ($link.Arguments -eq '--start-menu' -and (
-            $link.TargetPath -match '[\\/]@liberseek[\\/]boft-cli(?:-win32-(?:x64|arm64))?[\\/]bin[\\/]codexhost\.exe$'{branded}
-        )) {{ exit 0 }}
-        exit 3",
-        powershell_single_quote(&path.to_string_lossy()),
-    );
-    shortcut_command(&script)
-        .output()
-        .is_ok_and(|output| output.status.success())
-}
-
-#[cfg(target_os = "windows")]
-fn managed_windows_shortcuts(legacy_only: bool) -> Result<Vec<PathBuf>, Box<dyn Error>> {
-    let mut paths = Vec::new();
-    for directory in windows_shortcut_directories()? {
-        let entries = match fs::read_dir(directory) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(error) => return Err(error.into()),
-        };
-        for entry in entries {
-            let entry = entry?;
-            let name = entry.file_name();
-            let legacy = name.eq_ignore_ascii_case(LEGACY_WINDOWS_SHORTCUT_NAME);
-            if (legacy || (!legacy_only && name.eq_ignore_ascii_case(WINDOWS_SHORTCUT_NAME)))
-                && is_managed_windows_shortcut(&entry.path(), legacy)
-            {
-                paths.push(entry.path());
-            }
-        }
-    }
-    paths.sort();
-    paths.dedup();
-    Ok(paths)
+fn run_shortcut_script(script: &str) -> io::Result<std::process::ExitStatus> {
+    Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+        ])
+        .arg(script)
+        .status()
 }
 
 #[cfg(target_os = "windows")]
@@ -833,7 +752,7 @@ pub(crate) fn leave_npm_platform_working_directory() {
 }
 
 #[cfg(target_os = "windows")]
-fn install_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
+fn install_current_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     // current_exe is absolute on Windows, and canonicalize or a verbatim
     // parent launch can add a `\\?\` prefix that WScript.Shell rejects when
     // setting TargetPath.
@@ -852,23 +771,13 @@ fn install_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     if working_dir.as_path() != install_root {
         let _ = fs::create_dir_all(&working_dir);
     }
-    let paths =
-        windows_shortcut_directories()?.map(|directory| directory.join(WINDOWS_SHORTCUT_NAME));
-    for shortcut in &paths {
-        if fs::symlink_metadata(shortcut).is_ok() && !is_managed_windows_shortcut(shortcut, false) {
-            return Err(format!(
-                "refusing to overwrite existing unmanaged shortcut at {}",
-                shortcut.display()
-            )
-            .into());
-        }
-    }
+    let paths = windows_shortcut_paths()?;
     for shortcut in &paths {
         if let Some(parent) = shortcut.parent() {
             fs::create_dir_all(parent)?;
         }
         let script = build_windows_shortcut_script(shortcut, &executable, &working_dir);
-        let status = shortcut_command(&script).status()?;
+        let status = run_shortcut_script(&script)?;
         if !status.success() {
             return Err(format!(
                 "could not create Windows shortcut at {} (exit {status})",
@@ -877,30 +786,32 @@ fn install_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
             .into());
         }
     }
-    remove_windows_shortcuts(true)?;
-    Ok(paths.into())
+    Ok(paths)
 }
 
 #[cfg(target_os = "windows")]
 fn remove_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
-    remove_windows_shortcuts(false)
-}
-
-#[cfg(target_os = "windows")]
-fn remove_windows_shortcuts(legacy_only: bool) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let mut removed = Vec::new();
-    for shortcut in managed_windows_shortcuts(legacy_only)? {
-        match fs::remove_file(&shortcut) {
-            Ok(()) => removed.push(shortcut),
-            Err(error) if error.kind() == ErrorKind::NotFound => (),
-            Err(error) => return Err(error.into()),
+    for shortcut in windows_shortcut_paths()? {
+        if shortcut.is_file() {
+            fs::remove_file(&shortcut)?;
+            removed.push(shortcut);
         }
     }
     Ok(removed)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn install_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    let paths = install_current_shortcuts()?;
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if let Err(error) = legacy_shortcut::remove() {
+        eprintln!("boft: could not remove legacy shortcuts: {error}");
+    }
+    Ok(paths)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn install_current_shortcuts() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     Err("desktop shortcuts are only supported on macOS and Windows".into())
 }
 
@@ -1038,60 +949,6 @@ mod tests {
     }
 
     #[test]
-    fn macos_migrates_only_boft_legacy_bundles() {
-        let dir = env::temp_dir().join(format!("boft-legacy-shortcut-{}", std::process::id()));
-        let bundle = dir.join(LEGACY_MACOS_BUNDLE_NAME);
-        let script = bundle.join("Contents/MacOS/codexhost");
-        let marker = bundle.join("Contents/Resources").join(MACOS_MARKER_FILE);
-        fs::create_dir_all(script.parent().unwrap()).unwrap();
-        fs::create_dir_all(marker.parent().unwrap()).unwrap();
-        fs::write(
-            &marker,
-            r#"{"version":1,"managedBy":"codexhost-shortcut","appVersion":"0.29.0"}"#,
-        )
-        .unwrap();
-
-        for target in [
-            "/npm/@codexhost/cli-darwin-arm64/bin/codexhost",
-            "/npm/@liberseek/boft-cli-darwin-arm64-copy/bin/codexhost",
-            "/usr/local/bin/codexhost",
-        ] {
-            fs::write(
-                &script,
-                macos_shortcut_launcher_script(None, None, Path::new(target)),
-            )
-            .unwrap();
-            assert!(managed_macos_shortcuts(&dir).is_empty());
-            assert!(!remove_macos_shortcut(&bundle).unwrap());
-            assert!(bundle.is_dir());
-        }
-
-        for (wrapper, executable) in [
-            (
-                Some(Path::new(
-                    "/Alice's npm/@liberseek/boft-cli/bin/codexhost.js",
-                )),
-                "/usr/local/bin/codexhost",
-            ),
-            (None, "/npm/@liberseek/boft-cli-darwin-x64/bin/codexhost"),
-        ] {
-            fs::write(
-                &script,
-                macos_shortcut_launcher_script(
-                    Some(Path::new("/usr/bin/node")),
-                    wrapper,
-                    Path::new(executable),
-                ),
-            )
-            .unwrap();
-            assert_eq!(managed_macos_shortcuts(&dir), [bundle.clone()]);
-        }
-        assert!(remove_macos_shortcut(&bundle).unwrap());
-        assert!(!bundle.exists());
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
     fn find_macos_icon_source_supports_electron_npm_and_installer_layouts() {
         let dir = env::temp_dir().join(format!("codexhost-shortcut-icon-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -1153,7 +1010,7 @@ mod tests {
         let exe = env::current_exe().unwrap();
         let install = |target: &Path| {
             let script = build_windows_shortcut_script(&link, target, &dir);
-            shortcut_command(&script).status().unwrap().success()
+            run_shortcut_script(&script).unwrap().success()
         };
         let check = format!(
             "$ErrorActionPreference = 'Stop'; \
@@ -1163,49 +1020,11 @@ mod tests {
             powershell_single_quote(&exe.to_string_lossy()),
         );
         let rejected = !install(&exe.canonicalize().unwrap());
-        let verified = rejected || shortcut_command(&check).status().unwrap().success();
-        let repaired = install(&exe) && shortcut_command(&check).status().unwrap().success();
+        let verified = rejected || run_shortcut_script(&check).unwrap().success();
+        let repaired = install(&exe) && run_shortcut_script(&check).unwrap().success();
         fs::remove_file(link).unwrap();
         fs::remove_dir(dir).unwrap();
         assert!(verified && repaired);
-    }
-
-    #[test]
-    #[cfg(target_os = "windows")]
-    fn windows_legacy_ownership_uses_the_npm_target() {
-        let dir = env::temp_dir().join(format!("boft-legacy-link-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let link = dir.join(LEGACY_WINDOWS_SHORTCUT_NAME);
-        for (target, owned) in [
-            (
-                r"node_modules\@liberseek\boft-cli-win32-x64\bin\codexhost.exe",
-                true,
-            ),
-            (
-                r"node_modules\@LIBERSEEK\BOFT-CLI-WIN32-ARM64\bin\codexhost.exe",
-                true,
-            ),
-            (
-                r"node_modules\@codexhost\cli-win32-x64\bin\codexhost.exe",
-                false,
-            ),
-            (
-                r"node_modules\@liberseek\boft-cli-win32-x64-copy\bin\codexhost.exe",
-                false,
-            ),
-            (r"Programs\codexhost\bin\codexhost.exe", false),
-        ] {
-            let target = dir.join(target);
-            let script = build_windows_shortcut_script(&link, &target, &dir)
-                .replace("'BOFT CLI'", "'CodexHost'");
-            assert!(shortcut_command(&script).status().unwrap().success());
-            assert_eq!(
-                is_managed_windows_shortcut(&link, true),
-                owned,
-                "{target:?}"
-            );
-        }
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1217,6 +1036,5 @@ mod tests {
         );
         assert!(script.contains(r"'C:\Users\O''Brien\Desktop\codexhost.lnk'"));
         assert!(script.contains("$shortcut.Arguments = '--start-menu'"));
-        assert!(script.contains("$shortcut.Description = 'BOFT CLI'"));
     }
 }

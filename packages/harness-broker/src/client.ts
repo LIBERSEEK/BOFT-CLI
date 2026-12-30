@@ -267,7 +267,7 @@ function describeBrokerFailure(error: unknown, harnessId: HarnessId): string {
     return (
       `The ${harnessId} Aqua Harness broker on this Mac could not be started (${error.message}). ` +
       "Keep the desktop user logged in, then repair the remote service or run on this Mac: " +
-      `codexhost broker install --harness ${harnessId}`
+      `boft broker install --harness ${harnessId}`
     );
   }
   return error instanceof Error ? error.message : String(error);

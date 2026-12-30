@@ -34,7 +34,7 @@ impl InstalledResources {
     pub fn from_current_executable() -> Result<Self, String> {
         let executable = codexhost_platform::node_entrypoint_path(
             &env::current_exe()
-                .map_err(|error| format!("cannot locate the codexhost executable: {error}"))?,
+                .map_err(|error| format!("cannot locate the BOFT CLI executable: {error}"))?,
         );
         Self::from_executable(&executable)
     }
@@ -52,7 +52,7 @@ impl InstalledResources {
     ) -> Result<Self, String> {
         if !executable.is_absolute() {
             return Err(format!(
-                "codexhost executable path must be absolute: {}",
+                "BOFT CLI executable path must be absolute: {}",
                 executable.display()
             ));
         }
@@ -71,13 +71,13 @@ impl InstalledResources {
     fn from_installed_layout(executable: &Path) -> Result<Self, String> {
         let executable_directory = executable.parent().ok_or_else(|| {
             format!(
-                "codexhost executable has no installation directory: {}",
+                "BOFT CLI executable has no installation directory: {}",
                 executable.display()
             )
         })?;
         let installation_root = executable_directory.parent().ok_or_else(|| {
             format!(
-                "codexhost executable must be installed below an installation root: {}",
+                "BOFT CLI executable must be installed below an installation root: {}",
                 executable.display()
             )
         })?;

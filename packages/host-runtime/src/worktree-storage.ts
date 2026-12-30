@@ -293,7 +293,7 @@ async function assertValidCustomWorktreesDir(
       if (isSameOrWithinKey(candidate, dataKey)) {
         throw new DelegationControlError(
           "INVALID_ARGUMENT",
-          "Worktree directory cannot be inside the CodexHost data directory.",
+          "Worktree directory cannot be inside the BOFT CLI data directory.",
         );
       }
     }
@@ -1385,7 +1385,7 @@ export async function openStorageFolder(
   if (!isAllowedKey(lexicalKey) && !isAllowedKey(bestEffortKey)) {
     throw new DelegationControlError(
       "FORBIDDEN",
-      "Path is outside the allowed CodexHost storage directories.",
+      "Path is outside the allowed BOFT CLI storage directories.",
     );
   }
 
@@ -1403,7 +1403,7 @@ export async function openStorageFolder(
     if (!isAllowedKey(realKey)) {
       throw new DelegationControlError(
         "FORBIDDEN",
-        "Target path resolves outside the allowed CodexHost storage directories.",
+        "Target path resolves outside the allowed BOFT CLI storage directories.",
       );
     }
     const targetStat = await stat(realTarget).catch(() => undefined);

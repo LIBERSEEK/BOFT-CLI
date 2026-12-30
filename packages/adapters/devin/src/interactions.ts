@@ -44,7 +44,7 @@ export class DevinInteractions {
   }
   /** Devin blocking extension methods are not mapped yet; fail them explicitly. */
   async extension(): Promise<Record<string, unknown>> {
-    throw new Error("This Devin extension is not supported by codexhost");
+    throw new Error("This Devin extension is not supported by BOFT CLI");
   }
   respond(command: InteractionRespondCommand) {
     return this.#interactions.respond(command);

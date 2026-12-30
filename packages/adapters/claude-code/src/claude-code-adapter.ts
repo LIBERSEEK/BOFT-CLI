@@ -505,7 +505,7 @@ function claudePermissionModeSelectionFailure(
       return {
         code: "nativeFailure",
         message:
-          "Claude Code started this Session without bypass permissions support; when running as root, set IS_SANDBOX=1 for the codexhost Host, restart it, and reopen the Session",
+          "Claude Code started this Session without bypass permissions support; when running as root, set IS_SANDBOX=1 for the BOFT CLI Host, restart it, and reopen the Session",
         retryable: false,
       };
     }
