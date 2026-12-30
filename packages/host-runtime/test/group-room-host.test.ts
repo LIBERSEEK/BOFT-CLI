@@ -4255,6 +4255,22 @@ it("deduplicates CLI group post and final turn completion within the same turn",
     });
     await vi.waitFor(() => expect(delivered).toHaveLength(1));
     const aTurn1 = delivered[0]!;
+    const unknown = "[@Beta](group-member://00000000-0000-4000-8000-000000000000)";
+    for (const handles of [[], ["b"]]) {
+      await expect(
+        host.postFromCli(
+          { roomId: room.roomId, content: `${unknown} please review` },
+          handles,
+          a!.threadId,
+        ),
+      ).rejects.toMatchObject({
+        code: "INVALID_ARGUMENT",
+        message: expect.stringMatching(
+          /remove or replace .*mention.*--to @handle does not change/iu,
+        ),
+      });
+    }
+    expect((await host.read({ roomId: room.roomId })).messages).toHaveLength(1);
     await host.postFromCli(
       { roomId: room.roomId, content: "@Beta please review PR 1" },
       ["b"],
@@ -4285,7 +4301,7 @@ it("deduplicates CLI group post and final turn completion within the same turn",
     );
     const aTurn2 = delivered.filter((d) => d.threadId === a!.threadId)[1]!;
     await host.postFromCli(
-      { roomId: room.roomId, content: "@Beta please check commit 2" },
+      { roomId: room.roomId, content: `@Beta please check commit 2: \`${unknown}\`` },
       ["b"],
       a!.threadId,
     );

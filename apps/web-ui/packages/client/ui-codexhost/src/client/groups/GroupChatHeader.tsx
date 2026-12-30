@@ -44,7 +44,7 @@ import {
   deriveMemberRuntimeStatus,
   deriveRoomDelegatedThreads,
   isRemoteGroupPeerOffline,
-  isUnindexedRemoteMemberThread,
+  isUnindexedRemoteGroupThread,
   resolveMemberHost,
   resolveRoomWorkspaceLabel,
   roomRemoteHostSummaries,
@@ -492,18 +492,8 @@ export const GroupChatHeader = memo(function GroupChatHeader({
         })
       : t("filter.tooltip");
 
-  const isUnindexedRemoteThread = (member: GroupMember): boolean =>
-    isUnindexedRemoteMemberThread(
-      member,
-      room,
-      sessionList,
-      sessionStatuses,
-      workspacesSnapshot,
-      peersByHostId,
-    );
-
   const handleJumpMemberThread = (member: GroupMember): void => {
-    if (isUnindexedRemoteThread(member)) {
+    if (isUnindexedRemoteGroupThread(member, room, sessionList, sessionStatuses)) {
       setJumpHint(t("member.jumpPendingToast", { name: member.displayName }));
       return;
     }
@@ -1530,7 +1520,12 @@ export const GroupChatHeader = memo(function GroupChatHeader({
                   : showMemberHostBadge
                     ? ` · ${memberHost.displayName}`
                     : "";
-                const pendingRemote = isUnindexedRemoteThread(member);
+                const pendingRemote = isUnindexedRemoteGroupThread(
+                  member,
+                  room,
+                  sessionList,
+                  sessionStatuses,
+                );
                 const expanded = preview?.memberId === member.memberId;
                 const canPreview = preview && !pendingRemote && !memberOffline;
                 const canTogglePreview = Boolean(preview && (expanded || canPreview));

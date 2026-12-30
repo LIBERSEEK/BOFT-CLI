@@ -5,6 +5,7 @@
     "packages/adapters/deepseek-harness",
     "packages/adapters/opencode",
     "packages/adapters/grok",
+    "packages/adapters/grok-bot",
     "packages/adapters/omp",
     "packages/adapters/qwen-code",
     "packages/adapters/antigravity",
@@ -24,6 +25,7 @@
     "packages/adapters/minimax-code",
     "packages/adapters/zcode",
     "packages/adapters/copilot",
+    "packages/adapters/muse-app",
     "packages/adapters/codex-usage"
   ],
   "runtimePackages": [

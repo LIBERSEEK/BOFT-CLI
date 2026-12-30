@@ -330,6 +330,7 @@ interface ActiveTurn {
   resolve(value: PiTurnResult): void;
   reject(error: Error): void;
   failure: Error | null;
+  lengthLimited?: boolean;
   sawTool: boolean;
   tools: Map<string, string>;
   interactions: Map<string, { request: PiInteractionRequest; timeout: NodeJS.Timeout | null }>;
@@ -2427,6 +2428,12 @@ export class PiRpcSession {
       return;
     }
     this.#activeTurn = null;
+    if (!active.failure && !active.text.trim() && !active.sawTool) {
+      const origin = active.origin === "autonomous" ? " autonomous Turn" : "";
+      const reason = active.lengthLimited ? " (stopReason=length)" : "";
+      active.failure = new Error(`Pi RPC${origin} settled without displayable output${reason}`);
+    }
+
     if (active.origin === "autonomous") {
       if (active.cancellation === "accepted") {
         this.#emitAutonomousTurn(active, {
@@ -2445,12 +2452,6 @@ export class PiRpcSession {
               }
             : { status: "failed", text: active.text, error: active.failure },
         );
-      } else if (active.text.trim().length === 0 && !active.sawTool) {
-        this.#emitAutonomousTurn(active, {
-          status: "failed",
-          text: active.text,
-          error: new Error("Pi RPC autonomous Turn settled without displayable output"),
-        });
       } else {
         this.#emitAutonomousTurn(active, { status: "succeeded", text: active.text });
       }
@@ -2461,8 +2462,6 @@ export class PiRpcSession {
       active.resolve({ text: active.text, cancelled: true });
     } else if (active.failure) {
       active.reject(active.failure);
-    } else if (active.text.trim().length === 0 && !active.sawTool) {
-      active.reject(new Error("Pi RPC settled without displayable output"));
     } else {
       active.resolve({ text: active.text, cancelled: false });
     }
@@ -2541,6 +2540,7 @@ export class PiRpcSession {
     }
 
     active.failure = failure;
+    active.lengthLimited = isRecord(value) && value.stopReason === "length";
     const nativeAborted = piAssistantWasAborted(value);
     if (active.origin === "autonomous" && nativeAborted) {
       active.nativeCancellationObserved = true;

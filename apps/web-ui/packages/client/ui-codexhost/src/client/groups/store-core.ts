@@ -36,6 +36,7 @@ import type {
 } from "@codexhost/shared-contracts";
 import { copyGroupConfiguration, type GroupCreateSeed } from "./group-create-seed.ts";
 import { GroupRequestError, groupsApi } from "./api.ts";
+import { groupThreadTarget } from "./subsessions.ts";
 import type { GroupComposerDraftStore, GroupDraftAnnotationInput } from "./composer-drafts.ts";
 import { mergeSteerReceiptsForSeq, type GroupSteerReceiptRecord } from "./group-system-notice.ts";
 import {
@@ -144,16 +145,7 @@ function sameJsonValue(a: unknown, b: unknown): boolean {
   return true;
 }
 
-function sameStringList(a: readonly string[], b: readonly string[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
-function sameRoomArrayRefs(a: readonly GroupRoom[], b: readonly GroupRoom[]): boolean {
+function sameList<T>(a: readonly T[], b: readonly T[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -257,6 +249,7 @@ export interface GroupStoreCallbacks {
   readonly isGroupPanelActive: () => boolean;
   readonly markMemberSessionsRead: (threadIds: readonly string[]) => void;
   readonly onShowInSidebarChange?: (visible: boolean) => void;
+  readonly onThreadUnavailable?: () => void;
 }
 
 export interface GroupChatRuntime {
@@ -1325,7 +1318,11 @@ export class GroupStoreCore {
   }
 
   /** Jump from a Group Chat straight to a member's native Thread, remembering return context. */
-  jumpToMemberThread(roomId: string, threadId: string, fallbackThreadId?: string): void {
+  jumpToMemberThread(roomId: string, requestedId: string, fallbackThreadId?: string): void {
+    const room = this.store.getSnapshot().rooms.find((r) => r.roomId === roomId);
+    const threadId = groupThreadTarget(room, requestedId);
+    if (!threadId) return this.callbacks.onThreadUnavailable?.();
+    if (fallbackThreadId) fallbackThreadId = groupThreadTarget(room, fallbackThreadId);
     const version = ++this.returnContextVersion;
     this.bindReturnContext(roomId, threadId);
     if (fallbackThreadId === undefined || fallbackThreadId === threadId)
@@ -1610,7 +1607,7 @@ export class GroupStoreCore {
       prev.showInSidebar === snap.showInSidebar &&
       prev.listStatus === snap.listStatus &&
       prev.listError === snap.listError &&
-      sameStringList(prev.failedHostIds, snap.failedHostIds) &&
+      sameList(prev.failedHostIds, snap.failedHostIds) &&
       prev.activeRoomId === snap.activeRoomId
     ) {
       return;
@@ -1656,7 +1653,7 @@ export class GroupStoreCore {
     if (
       prev.loading === next.loading &&
       prev.listError === next.listError &&
-      sameStringList(prev.failedHostIds, next.failedHostIds)
+      sameList(prev.failedHostIds, next.failedHostIds)
     ) {
       return;
     }
@@ -1834,7 +1831,7 @@ export class GroupStoreCore {
       return prev !== undefined && sameJsonValue(prev, room) ? prev : room;
     });
     const sorted = sortRooms(stabilized);
-    const roomsUnchanged = sameRoomArrayRefs(prevRooms, sorted);
+    const roomsUnchanged = sameList(prevRooms, sorted);
     const prevLastRead = snap.lastReadSeqByRoom;
     let nextLastRead: Record<string, number> | null = null;
     for (const room of sorted) {
@@ -1852,7 +1849,7 @@ export class GroupStoreCore {
       !sorted.some((room) => room.roomId === snap.returnToGroupRoomId);
     const shouldSettleActiveRoom =
       this.callbacks.isGroupPanelActive() && snap.activeRoomId === null && sorted.length > 0;
-    const failedUnchanged = sameStringList(snap.failedHostIds, failedHostIds);
+    const failedUnchanged = sameList(snap.failedHostIds, failedHostIds);
     const statusUnchanged = snap.listStatus === "ready" && snap.listError === null;
     if (
       !roomsUnchanged ||
@@ -1909,7 +1906,7 @@ export class GroupStoreCore {
     const merged = this.applyPendingMemberVisibility(mergeRoomSnapshot(existing, room));
     this.trackGroupMemberActivity(current, [merged]);
     const next = sortRooms([...current.filter((item) => item.roomId !== merged.roomId), merged]);
-    const roomsUnchanged = sameRoomArrayRefs(current, next);
+    const roomsUnchanged = sameList(current, next);
     const prevLastRead = snap.lastReadSeqByRoom;
     const recorded = prevLastRead[merged.roomId];
     const shouldAdvanceRead =
