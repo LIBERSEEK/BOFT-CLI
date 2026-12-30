@@ -201,7 +201,7 @@ fn appx_startup_failure_hint() -> String {
         |path| path.display().to_string(),
     );
     format!(
-        "Codex Desktop packaged (AppX) activation keeps failing after a retry. Try running `codexhost launch --windows-direct` to bypass AppX activation, make sure Codex Desktop is not started with administrator privileges, and inspect {diagnostics} for details."
+        "Codex Desktop packaged (AppX) activation keeps failing after a retry. Try running `boft launch --windows-direct` to bypass AppX activation, make sure Codex Desktop is not started with administrator privileges, and inspect {diagnostics} for details."
     )
 }
 
@@ -3053,7 +3053,7 @@ mod tests {
         let error: Box<dyn Error> = Box::new(super::TransientAppxStartupError("boom".to_owned()));
         let message = super::finalize_appx_startup_error(&error.to_string());
         assert!(message.starts_with("boom\n"));
-        assert!(message.contains("--windows-direct"));
+        assert!(message.contains("boft launch --windows-direct"));
         assert!(message.contains("administrator privileges"));
         let default_path = super::startup_record::default_record_path();
         if let Some(path) = default_path {
@@ -3093,7 +3093,7 @@ mod tests {
             message.contains(&expected.display().to_string()),
             "{message}"
         );
-        assert!(message.contains("--windows-direct"));
+        assert!(message.contains("boft launch --windows-direct"));
     }
 
     #[cfg(target_os = "windows")]

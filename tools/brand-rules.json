@@ -65,6 +65,48 @@
       "file": "scripts/release/prepare-npm.mjs",
       "function": "startupTrace",
       "reason": "仅在启动跟踪开启时写入的开发者日志。"
+    },
+    {
+      "file": "crates/launcher/src/app_launch.rs",
+      "texts": ["The codexhost desktop shell is required for onboarding"],
+      "reason": "内部 Onboarding 启动错误和对应测试。"
+    },
+    {
+      "file": "crates/launcher/src/main.rs",
+      "textPrefixes": [
+        "[codexhost startup +",
+        "codexhost launcher:",
+        "usage: codexhost internal ",
+        "codexhost internal exec-disclaimed "
+      ],
+      "texts": [
+        "codexhost delegation cannot find Node: {} does not exist and {CODEXHOST_CLI_NODE_PATH_ENV} is not an absolute path. Run this command inside a codexhost-managed session; if a shell environment policy filters variables, keep {CODEXHOST_CLI_NODE_PATH_ENV}.",
+        "Codex Desktop exited before starting the codexhost Host chain",
+        "a codexhost Desktop is starting or running; completely quit it before using --windows-direct",
+        "codexhost control endpoint is still active without a live Desktop; completely quit Codex Desktop and retry",
+        "The npm diagnostic console needs Node.js on PATH. Run `codexhost console` from a terminal with Node.js available.",
+        "codexhost {action} failed",
+        "the codexhost desktop shell",
+        "codexhost{}"
+      ],
+      "reason": "启动诊断、stderr 兼容前缀、内部命令与错误、可执行文件名。"
+    },
+    {
+      "file": "crates/launcher/src/shortcut.rs",
+      "texts": [
+        "codexhost",
+        "<key>CFBundleExecutable</key>\n  <string>codexhost</string>",
+        "'CodexHost'",
+        "Installed ChatGPT (codexhost). Windows may also use this entry for other unpackaged ChatGPT windows.",
+        "Removed ChatGPT (codexhost) until the next Desktop launch."
+      ],
+      "reason": "原生可执行文件名、旧快捷方式测试夹具、Windows 的独立 ChatGPT 任务栏条目名。"
+    },
+    {
+      "file": "crates/updater/src/install.rs",
+      "textPrefixes": ["codexhost updater:"],
+      "texts": ["codexhost"],
+      "reason": "Updater 日志前缀与安装目录名。"
     }
   ]
 }

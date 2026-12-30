@@ -7,7 +7,15 @@ import ts from "typescript";
 
 const rules = JSON.parse(readFileSync(new URL("./brand-rules.json", import.meta.url), "utf8"));
 const delegationHelp = "packages/host-runtime/src/delegation-cli-help.ts";
-const rustHelp = "crates/launcher/src/cli_help.rs";
+const rustSources = [
+  "crates/launcher/src/cli_help.rs",
+  "crates/launcher/src/app_launch.rs",
+  "crates/launcher/src/main.rs",
+  "crates/launcher/src/runtime_delivery.rs",
+  "crates/launcher/src/services.rs",
+  "crates/launcher/src/shortcut.rs",
+  "crates/updater/src/install.rs",
+];
 const npmRelease = "scripts/release/prepare-npm.mjs";
 const scopes = [
   "{apps,packages}/**/{locale,locales,*-locales}/**/*.json",
@@ -15,7 +23,7 @@ const scopes = [
   "apps/desktop-shell/src/**/*.{ts,tsx,mts,cts}",
   "apps/desktop-shell/ui/**/*.{html,js,mjs}",
   delegationHelp,
-  rustHelp,
+  ...rustSources,
   npmRelease,
 ];
 
@@ -140,7 +148,13 @@ function scanText(view, context, edits, { cli = false, key } = {}) {
     )
   )
     return;
-  if (context.exceptions.some((rule) => rule.texts?.includes(text))) return;
+  if (
+    context.exceptions.some(
+      (rule) =>
+        rule.texts?.includes(text) || rule.textPrefixes?.some((prefix) => text.startsWith(prefix)),
+    )
+  )
+    return;
   const protectedRanges = [...text.matchAll(protectedText)];
   const matches = [...text.matchAll(brand)];
   if (context.file.endsWith("/de.json")) matches.push(...text.matchAll(germanCompound));
@@ -382,8 +396,7 @@ function scanHtml(view, context, edits) {
   }
 }
 
-function scanRustHelp(view, context, edits) {
-  // The file contains help strings and assertions against the rendered usage.
+function scanRust(view, context, edits) {
   const tokens = /\/\/[^\r\n]*|\/\*|\br(#+)?"|"(?:[^"\\]|\\[^])*"/gu;
   for (let token; (token = tokens.exec(view.text));) {
     if (token[0].startsWith("//")) continue;
@@ -431,7 +444,7 @@ export function syncBrand(root, { check = false } = {}) {
     const edits = [];
     if (file.endsWith(".json")) scanJson(view, context, edits);
     else if (file.endsWith(".html")) scanHtml(view, context, edits);
-    else if (file === rustHelp) scanRustHelp(view, context, edits);
+    else if (rustSources.includes(file)) scanRust(view, context, edits);
     else scanTypeScript(view, context, edits, { cli: file === delegationHelp });
     if (!edits.length) continue;
     const positions = ts.computeLineStarts(original);

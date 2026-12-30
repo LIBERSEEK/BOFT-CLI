@@ -228,7 +228,7 @@ impl RuntimeRequest {
             .open(self.cache_root.join(RUNTIME_INSTALL_LOCK_FILE))?;
         if lock.try_lock_exclusive().is_err() {
             eprintln!(
-                "codexhost: waiting for another codexhost to finish installing the desktop runtime"
+                "boft: waiting for another BOFT CLI process to finish installing the desktop runtime"
             );
             lock.lock_exclusive()?;
         }
@@ -280,7 +280,7 @@ fn run_installer(
         crate::installation_layout::inherited_npm_node(),
     ))?;
     eprintln!(
-        "codexhost: downloading the desktop runtime {} (first launch only)",
+        "boft: downloading the desktop runtime {} (first launch only)",
         request.manifest.runtime_version
     );
     let status = request.installer_command(&node, force).status()?;

@@ -134,6 +134,6 @@ npm run check:brand
 npm run check:i18n
 ```
 
-同步范围包括各包的 locale JSON、Desktop Shell 与 Renderer/Console 源码，以及 CLI 帮助和 npm 安装包帮助。产品名使用 BOFT CLI，命令示例使用 `boft`。官方账号、云服务、中转和插件规范等例外及其理由记录在 `tools/brand-rules.json`。
+同步范围包括各包的 locale JSON、Desktop Shell 与 Renderer/Console 源码，以及 CLI 帮助、原生启动提示、快捷方式、更新安装提示和 npm 安装包帮助。产品名使用 BOFT CLI，命令示例使用 `boft`。官方账号、云服务、中转、插件规范和原生协议等例外及其理由记录在 `tools/brand-rules.json`。
 
 `npm run check:brand` 只读，逐处报告文件、行列和替换建议。CI 的 `npm run lint` 包含该检查。

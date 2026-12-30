@@ -141,6 +141,31 @@ it("edits Shell HTML and CLI help at their displayed text ranges", () => {
   expect(syncBrand(root, { check: true })).toEqual([]);
 });
 
+it("checks native launcher and updater prompts while preserving protocol strings", () => {
+  const launcherFiles = ["app_launch", "runtime_delivery", "services", "shortcut", "main"].map(
+    (name) => "crates/launcher/src/" + name + ".rs",
+  );
+  const updater = "crates/updater/src/install.rs";
+  const visible = 'eprintln!("CodexHost is ready. Run \x60codexhost status\x60 for details.");';
+  const protocol = 'eprintln!("codexhost launcher: {error}");';
+  const root = fixture({
+    ...Object.fromEntries(launcherFiles.map((file) => [file, visible])),
+    [launcherFiles.at(-1)]: visible + "\n" + protocol,
+    [updater]: 'format!("Could not move CodexHost to /Applications");',
+  });
+
+  expect(syncBrand(root, { check: true }).map(({ file }) => file)).toEqual([
+    ...launcherFiles.sort().flatMap((file) => [file, file]),
+    updater,
+  ]);
+  expect(read(root, "crates/launcher/src/main.rs")).toBe(visible + "\n" + protocol);
+  syncBrand(root);
+  expect(read(root, "crates/launcher/src/main.rs")).toBe(
+    'eprintln!("BOFT CLI is ready. Run \x60boft status\x60 for details.");\n' + protocol,
+  );
+  expect(syncBrand(root, { check: true })).toEqual([]);
+});
+
 it("reports each source position and exits nonzero in check mode without writing", () => {
   const locale = "apps/web-ui/fixture/locales/ja.json";
   const input = '{\n  "label": "CodexHost / codexhost role list"\n}\n';
