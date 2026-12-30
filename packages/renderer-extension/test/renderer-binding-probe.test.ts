@@ -6,7 +6,6 @@ import {
   harnessIdSchema,
   harnessPermissionModeCatalogSchema,
   harnessPermissionModeIdSchema,
-  harnessPluginIdSchema,
   harnessThinkingOptionIdSchema,
   hostThreadIdSchema,
 } from "@codexhost/shared-contracts";
@@ -226,7 +225,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: "ready",
           antigravity: "ready",
           hermes: "ready",
-          muse: "ready",
           "kiro-cli": "ready",
         },
         {
@@ -242,7 +240,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: undefined,
           antigravity: undefined,
           hermes: undefined,
-          muse: undefined,
           "kiro-cli": undefined,
           qoder: undefined,
         },
@@ -260,7 +257,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: "ready",
           antigravity: "ready",
           hermes: "ready",
-          muse: "ready",
           "kiro-cli": "ready",
         },
         {
@@ -276,7 +272,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: undefined,
           antigravity: undefined,
           hermes: undefined,
-          muse: undefined,
           "kiro-cli": undefined,
           qoder: undefined,
         },
@@ -294,7 +289,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: "ready",
           antigravity: "ready",
           hermes: "ready",
-          muse: "ready",
           "kiro-cli": "ready",
         },
         {
@@ -310,7 +304,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: undefined,
           antigravity: undefined,
           hermes: undefined,
-          muse: undefined,
           "kiro-cli": undefined,
           qoder: undefined,
         },
@@ -330,7 +323,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: "checking",
           antigravity: "checking",
           hermes: "checking",
-          muse: "checking",
           "kiro-cli": "checking",
         },
         {
@@ -342,7 +334,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: undefined,
           antigravity: undefined,
           hermes: undefined,
-          muse: undefined,
           "kiro-cli": undefined,
           qoder: undefined,
         },
@@ -356,7 +347,6 @@ describe("Renderer Composer DOM behavior", () => {
       "omp",
       "antigravity",
       "hermes",
-      "muse",
       "kiro-cli",
     ]);
 
@@ -371,7 +361,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: "ready",
           antigravity: "ready",
           hermes: "ready",
-          muse: "ready",
           "kiro-cli": "ready",
         },
         {
@@ -387,7 +376,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: undefined,
           antigravity: undefined,
           hermes: undefined,
-          muse: undefined,
           "kiro-cli": undefined,
           qoder: undefined,
         },
@@ -405,7 +393,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: "ready",
           antigravity: "ready",
           hermes: "ready",
-          muse: "ready",
           "kiro-cli": "ready",
         },
         {
@@ -421,7 +408,6 @@ describe("Renderer Composer DOM behavior", () => {
           omp: undefined,
           antigravity: undefined,
           hermes: undefined,
-          muse: undefined,
           "kiro-cli": undefined,
           qoder: undefined,
         },
@@ -1719,69 +1705,6 @@ describe("Renderer Composer DOM behavior", () => {
     expect(isOwnershipSubmissionBlocked("error")).toBe(true);
     expect(isOwnershipSubmissionBlocked("ready")).toBe(false);
     expect(isOwnershipSubmissionBlocked("not-required")).toBe(false);
-  });
-
-  it("restores Muse configuration from its shared route and prefers confirmed Thread state", () => {
-    const model = harnessModelRefSchema.parse({ id: "muse-spark-1.3-contributor" });
-    const thinkingOptionId = harnessThinkingOptionIdSchema.parse("high");
-    const permissionModeId = harnessPermissionModeIdSchema.parse("onRequest");
-    const inspection = {
-      owner: "external" as const,
-      harnessId: "muse",
-      transportModelId: encodeHarnessPluginRoute({
-        harnessId: harnessPluginIdSchema.parse("muse"),
-        model,
-        thinkingOptionId,
-        permissionModeId,
-      }),
-      history: { fork: true, forkAcrossCwd: false, rollbackLastTurn: false },
-      locked: true as const,
-    };
-
-    expect(restoredThreadOwnership(inspection)).toEqual({
-      agent: "muse",
-      model,
-      thinkingOptionId,
-      permissionModeId,
-    });
-    const effectiveModel = harnessModelRefSchema.parse({ id: "muse-spark-1.3" });
-    const effectiveThinkingOptionId = harnessThinkingOptionIdSchema.parse("none");
-    const effectivePermissionModeId = harnessPermissionModeIdSchema.parse("allowAll");
-    expect(
-      restoredThreadOwnership({
-        ...inspection,
-        effectiveModel,
-        effectiveThinkingOptionId,
-        availableThinkingOptions: [{ id: effectiveThinkingOptionId, label: "None" }],
-        effectivePermissionModeId,
-      }),
-    ).toEqual({
-      agent: "muse",
-      model: effectiveModel,
-      thinkingOptionId: effectiveThinkingOptionId,
-      permissionModeId: effectivePermissionModeId,
-    });
-  });
-
-  it("rejects Muse ownership with a missing, malformed, or foreign plugin route", () => {
-    const foreignRoute = encodeHarnessPluginRoute({
-      harnessId: harnessPluginIdSchema.parse("another-plugin"),
-    });
-    for (const transportModelId of [
-      "official-model",
-      "codexhost/plugin-v1@invalid",
-      foreignRoute,
-    ]) {
-      expect(() =>
-        restoredThreadOwnership({
-          owner: "external",
-          harnessId: "muse",
-          transportModelId,
-          history: { fork: true, forkAcrossCwd: false, rollbackLastTurn: false },
-          locked: true,
-        }),
-      ).toThrow();
-    }
   });
 
   it("resolves Draft Thinking from the selected Model's in-memory Catalog entry", () => {

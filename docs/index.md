@@ -169,12 +169,6 @@
 | --- | --- |
 | [`harnesses/grok-bot/grok-bot-harness-integration.md`](harnesses/grok-bot/grok-bot-harness-integration.md) | Grok Bot（`grok.com/bot`）纯 Node ConnectRPC 预装插件：PKCE/双租户刷新、账号级共享 Watch 流与降级轮询、4 类审批与提问、多 Bot 导入及云端边界；维护 Grok Bot Adapter 时阅读。 |
 
-### Muse
-
-| 文档 | 内容 |
-| --- | --- |
-| [`harnesses/muse/muse-harness.md`](harnesses/muse/muse-harness.md) | Muse MSP 的原生 Model、审批、会话恢复与委派限制。 |
-
 ### Copilot
 
 | 文档 | 内容 |

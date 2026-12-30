@@ -63,7 +63,7 @@
 
 ## 界面预览
 
-无需切换应用，**Pi、Claude Code、OpenCode、OMP、Grok Build、DeepSeek Harness、Antigravity、Hermes、Meta Muse Code 和 Kiro CLI** 都可以在同一个 Codex Desktop 窗口中直接使用。Muse 的原生版本、权限与恢复限制见[接入说明](docs/harnesses/muse/muse-harness.md)。
+无需切换应用，**Pi、Claude Code、OpenCode、OMP、Grok Build、DeepSeek Harness、Antigravity、Hermes、Meta Muse 和 Kiro CLI** 都可以在同一个 Codex Desktop 窗口中直接使用。Meta Muse 的云端空间接入与限制见[接入说明](docs/harnesses/muse-app/muse-app-harness-integration.md)。
 
 ### 界面
 

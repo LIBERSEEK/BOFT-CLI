@@ -411,7 +411,6 @@ describe("Harness plugin discovery and loading", () => {
     "omp",
     "antigravity",
     "hermes",
-    "muse",
   ])("ships a valid %s manifest and resolvable compiled resources", async (id) => {
     const location = path.resolve("packages/adapters", id);
     const manifest = harnessPluginManifestSchema.parse(

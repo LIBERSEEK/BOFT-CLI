@@ -23,7 +23,6 @@ export const RENDERER_PROBE_AGENTS = Object.freeze([
   "grok",
   "antigravity",
   "hermes",
-  "muse",
   "kiro-cli",
   "qoder",
   "qoder-cn",

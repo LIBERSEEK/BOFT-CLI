@@ -54,7 +54,6 @@ export const DEFAULT_HARNESS_DISPLAY_ORDER: readonly string[] = [
   "qoder-cn",
   "kimi-code",
   "zcode",
-  "muse",
 ];
 
 /** Saved Main/More order precedes missing catalog entries; unrecorded Codex leads by default. */

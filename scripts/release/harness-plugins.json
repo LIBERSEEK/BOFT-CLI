@@ -18,7 +18,6 @@
     "packages/adapters/doubao",
     "packages/adapters/command-code",
     "packages/adapters/hermes",
-    "packages/adapters/muse",
     "packages/adapters/qoder",
     "packages/adapters/qoder-cn",
     "packages/adapters/kimi-code",

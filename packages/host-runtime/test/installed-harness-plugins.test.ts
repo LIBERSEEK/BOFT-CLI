@@ -36,7 +36,6 @@ const classes = {
   "command-code": "CommandCodeAdapter",
   hermes: "HermesAdapter",
   "minimax-code": "MiniMaxCodeAdapter",
-  muse: "MuseAdapter",
   qoder: "QoderAdapter",
   "qoder-cn": "QoderAdapter",
   zcode: "ZcodeAdapter",
@@ -104,7 +103,6 @@ describe("installed Harness composition", () => {
       ["doubao", "CODEXHOST_DOUBAO_COMMAND"],
       ["command-code", "CODEXHOST_COMMAND_CODE_COMMAND"],
       ["hermes", "CODEXHOST_HERMES_COMMAND"],
-      ["muse", "CODEXHOST_MUSE_COMMAND"],
       ["qoder", "CODEXHOST_QODER_COMMAND"],
       ["qoder-cn", "CODEXHOST_QODERCN_COMMAND"],
     ];

@@ -42,7 +42,6 @@ describe("production Renderer release chain", () => {
     expect(RENDERER_PROBE_AGENTS).toContain("grok");
     expect(RENDERER_PROBE_AGENTS).toContain("antigravity");
     expect(RENDERER_PROBE_AGENTS).toContain("hermes");
-    expect(RENDERER_PROBE_AGENTS).toContain("muse");
     expect(RENDERER_PROBE_AGENTS).toContain("kiro-cli");
     expect(status.selections).toEqual([
       { composerId: "composer-grok", agent: "grok", phase: "draft" },

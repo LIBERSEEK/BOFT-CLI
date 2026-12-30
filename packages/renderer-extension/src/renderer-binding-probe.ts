@@ -725,11 +725,7 @@ export function restoredThreadOwnership(inspection: ThreadInspection): RestoredT
       ...(permissionModeId ? { permissionModeId } : {}),
     };
   }
-  if (
-    inspection.harnessId === "kimi-code" ||
-    inspection.harnessId === "zcode" ||
-    inspection.harnessId === "muse"
-  ) {
+  if (inspection.harnessId === "kimi-code" || inspection.harnessId === "zcode") {
     const route = decodeHarnessPluginRoute(inspection.transportModelId);
     if (!route || route.harnessId !== inspection.harnessId) {
       throw new Error(`${inspection.harnessId} Thread reported an incompatible transport Model`);
