@@ -353,10 +353,6 @@ export interface RendererSettingsMessages {
   readonly accountAuthApiIdentityFallback: string;
   readonly accountOpenSite: string;
   readonly connectionDesktopIntegration: string;
-  readonly connectionLongContextLabel: string;
-  readonly connectionLongContextOn: string;
-  readonly connectionLongContextOff: string;
-  readonly connectionLongContextModelsLabel: string;
   readonly accountCreditsUsed: string;
   readonly accountCreditsResetAt: string;
   readonly accountCreditsResetIn: string;
@@ -794,11 +790,6 @@ const ENGLISH_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountAuthApiIdentityFallback: "BANK OF TOKEN",
   accountOpenSite: "Open site",
   connectionDesktopIntegration: "Desktop integration",
-  connectionLongContextLabel: "1M",
-  connectionLongContextOn:
-    "On: Claude models use a 1M context window. Claude CLI uses that larger window locally.",
-  connectionLongContextOff: "Off: Claude models use the 200k window.",
-  connectionLongContextModelsLabel: "Models:",
   accountCreditsUsed: "Used",
   accountCreditsResetAt: "Quota resets: {time}",
   accountCreditsResetIn: "Quota resets in {time}",
@@ -1347,11 +1338,6 @@ const CHINESE_MESSAGES: RendererSettingsMessages = Object.freeze({
   accountAuthApiIdentityFallback: "BANK OF TOKEN",
   accountOpenSite: "打开网站",
   connectionDesktopIntegration: "桌面集成",
-  connectionLongContextLabel: "1M",
-  connectionLongContextOn:
-    "开启后：Claude 模型使用 1M 上下文，Claude CLI 也会在本地按这个更大的窗口工作。",
-  connectionLongContextOff: "关闭后：Claude 模型将使用 200k 窗口。",
-  connectionLongContextModelsLabel: "适配模型：",
   accountCreditsUsed: "已用",
   accountCreditsResetAt: "额度重置时间：{time}",
   accountCreditsResetIn: "距重置还有 {time}",

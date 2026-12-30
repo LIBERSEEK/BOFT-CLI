@@ -542,12 +542,12 @@ export function restoredThreadOwnership(inspection: ThreadInspection): RestoredT
   if (route) {
     if (route.harnessId !== inspection.harnessId)
       throw new Error("Thread plugin identity mismatch");
-    const model = inspection.effectiveModel ?? route?.model;
+    const model = inspection.effectiveModel ?? route.model;
     const thinkingOptionId =
       inspection.availableThinkingOptions !== undefined
         ? selectableThinkingOptionId(inspection)
-        : (inspection.effectiveThinkingOptionId ?? route?.thinkingOptionId);
-    const permissionModeId = inspection.effectivePermissionModeId ?? route?.permissionModeId;
+        : (inspection.effectiveThinkingOptionId ?? route.thinkingOptionId);
+    const permissionModeId = inspection.effectivePermissionModeId ?? route.permissionModeId;
     return {
       agent: inspection.harnessId,
       ...(model ? { model } : {}),
@@ -729,12 +729,12 @@ export function restoredThreadOwnership(inspection: ThreadInspection): RestoredT
     if (!route || route.harnessId !== inspection.harnessId) {
       throw new Error(`${inspection.harnessId} Thread reported an incompatible transport Model`);
     }
-    const model = inspection.effectiveModel ?? route?.model;
+    const model = inspection.effectiveModel ?? route.model;
     const thinkingOptionId =
       inspection.availableThinkingOptions !== undefined
         ? selectableThinkingOptionId(inspection)
-        : (inspection.effectiveThinkingOptionId ?? route?.thinkingOptionId);
-    const permissionModeId = inspection.effectivePermissionModeId ?? route?.permissionModeId;
+        : (inspection.effectiveThinkingOptionId ?? route.thinkingOptionId);
+    const permissionModeId = inspection.effectivePermissionModeId ?? route.permissionModeId;
     return {
       agent: inspection.harnessId,
       ...(model ? { model } : {}),
@@ -4562,16 +4562,6 @@ export function installRendererBindingProbe(
           : null;
       if (!client?.setHarnessLaunchSettings) throw new Error("Launch settings are unavailable");
       return client.setHarnessLaunchSettings({ harnessId: harnessIdSchema.parse(agent), path });
-    },
-    async getLongContext(hostId, agent) {
-      const client = modelClientForHost(hostId);
-      if (!client?.getHarnessLongContext) throw new Error("1M context is unavailable");
-      return client.getHarnessLongContext({ harnessId: harnessIdSchema.parse(agent) });
-    },
-    async setLongContext(hostId, agent, enabled) {
-      const client = modelClientForHost(hostId);
-      if (!client?.setHarnessLongContext) throw new Error("1M context is unavailable");
-      return client.setHarnessLongContext({ harnessId: harnessIdSchema.parse(agent), enabled });
     },
     async openWebUi(hostId: string, agent: ExternalRendererAgent): Promise<void> {
       const state = hostHarnessAvailabilityState(hostId);
