@@ -1,29 +1,108 @@
 import {
+  codexAccountPlanTypeSchema,
   formatAccountBalance,
   isCodexAccountSiteUrl,
+  type AccountBalanceSnapshot,
+  type AccountCreditsSnapshot,
   type CodexAccountSummary,
+  type HarnessAuthParams,
   type HarnessAccountListResult,
+  type HarnessAuthStatus,
+  type HarnessId,
+  type HarnessPluginDescriptor,
 } from "@codexhost/shared-contracts";
 
-import type { HarnessPluginDescriptor } from "@codexhost/shared-contracts";
 import { createRendererAgentIcon } from "../renderer-agent-icon.js";
-import {
-  codexAccountAuthKind,
-  codexAccountDisplayName,
-  formatCodexAccountAuthLabel,
-} from "../renderer-codex-account-options.js";
+import { codexAccountDisplayName } from "../renderer-codex-account-options.js";
+import { accountDisplayText } from "./account-privacy.js";
+import { resolveCachedQuotaSummary } from "./harness-auth.js";
 import {
   accountUsageColumnLabel,
+  renderAccountCreditBalanceBadge,
   renderAccountResetCredits,
-  renderAccountUsage,
+  renderAccountUsageGrid,
   type AccountUsageDisplay,
   type AccountUsageViewState,
 } from "./accounts-usage.js";
 import { createRendererSettingsIcon } from "./icons.js";
-import { accountDisplayText } from "./account-privacy.js";
+import type { AccountGroupDisclosure } from "./accounts-group-disclosure.js";
 import type { RendererSettingsMessages } from "./localization.js";
 
 let resetDetailsSequence = 0;
+
+export type HarnessAccountRowData = HarnessAccountListResult["accounts"][number];
+
+export interface UnifiedExternalAccountRow {
+  readonly key: string;
+  readonly harnessId: HarnessId;
+  readonly harnessName: string;
+  readonly plugin?: HarnessPluginDescriptor;
+  readonly telemetry?: HarnessAccountRowData;
+  readonly authStatus?: HarnessAuthStatus;
+  readonly accountId?: string;
+  readonly displayName: string;
+  readonly plan: string | null;
+  readonly provider: string | null;
+  readonly authKind?: string;
+  readonly isCurrent: boolean;
+  readonly isSecondarySlot?: boolean;
+  readonly canSwitch?: boolean;
+  readonly canRemove?: boolean;
+  readonly showOverflowMenu?: boolean;
+  readonly cachedQuotaSummary: string | null;
+  readonly cachedCredits?: AccountCreditsSnapshot;
+  readonly cachedBalance?: AccountBalanceSnapshot;
+  readonly cachedQuotaUpdatedAt?: string;
+  readonly importLookupLabel: string;
+}
+
+function formatSnapshotTimestamp(iso: string): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function formatCodexSlotPlan(plan: string | undefined): string | null {
+  if (!plan) return null;
+  const parsed = codexAccountPlanTypeSchema.safeParse(plan.toLowerCase());
+  if (parsed.success) return accountPlanLabel(parsed.data);
+  return plan;
+}
+
+export function buildCodexStandbyRows(
+  codexHarnessId: HarnessId,
+  codexAuthStatus: HarnessAuthStatus | undefined,
+  hasLiveCodexAccount: boolean,
+): UnifiedExternalAccountRow[] {
+  if (!codexAuthStatus || codexAuthStatus.accounts.length === 0) return [];
+  const slots = hasLiveCodexAccount
+    ? codexAuthStatus.accounts.filter(
+        (account) => !(account.active || account.id === codexAuthStatus.activeAccountId),
+      )
+    : [...codexAuthStatus.accounts];
+  return slots.map((account) => ({
+    key: `codex:auth:${account.id}`,
+    harnessId: codexHarnessId,
+    harnessName: "Codex",
+    authStatus: codexAuthStatus,
+    accountId: account.id,
+    displayName: account.email ?? account.label,
+    plan: formatCodexSlotPlan(account.plan),
+    provider: null,
+    authKind: account.authKind,
+    isCurrent: false,
+    isSecondarySlot: true,
+    canSwitch: account.switchable !== false,
+    canRemove: account.removable !== false,
+    showOverflowMenu: false,
+    cachedQuotaSummary: account.cachedQuotaSummary ?? null,
+    ...(account.cachedCredits ? { cachedCredits: account.cachedCredits } : {}),
+    ...(account.cachedBalance ? { cachedBalance: account.cachedBalance } : {}),
+    ...(account.cachedQuotaUpdatedAt ? { cachedQuotaUpdatedAt: account.cachedQuotaUpdatedAt } : {}),
+    importLookupLabel: account.email ?? account.label,
+  }));
+}
 
 export function accountPlanLabel(planType: CodexAccountSummary["planType"]): string | null {
   if (!planType || planType === "unknown") return null;
@@ -42,105 +121,107 @@ export function accountPlanLabel(planType: CodexAccountSummary["planType"]): str
   return "Enterprise";
 }
 
-/** Preserve keyboard position when an async update replaces the table body. */
+/** Preserve keyboard position when an async update replaces the list body. */
 export function accountListFocusRestorer(list: HTMLElement, fallback: HTMLElement): () => void {
-  const active = (list.getRootNode() as Document | ShadowRoot).activeElement;
-  if (!active || !list.contains(active)) return () => undefined;
-  const key = active.getAttribute("data-account-focus");
-  const accountId = active.closest<HTMLElement>(".settings-account-row")?.dataset.accountId;
-  return () => {
-    const target = key
-      ? list.querySelector<HTMLElement>(`[data-account-focus="${CSS.escape(key)}"]`)
+  const rootNode = typeof list.getRootNode === "function" ? list.getRootNode() : null;
+  const active =
+    rootNode && "activeElement" in rootNode
+      ? ((rootNode as Document | ShadowRoot).activeElement as HTMLElement | null)
       : null;
-    if (target && !target.matches(":disabled")) {
-      const dialog = target.closest("dialog");
+  if (!active || typeof list.contains !== "function" || !list.contains(active)) {
+    return () => undefined;
+  }
+  const key = active.getAttribute("data-account-focus");
+  const accountId = active.closest?.<HTMLElement>(".settings-account-row")?.dataset.accountId;
+  return () => {
+    const target =
+      key && typeof list.querySelector === "function"
+        ? list.querySelector<HTMLElement>(`[data-account-focus="${CSS.escape(key)}"]`)
+        : null;
+    if (target && (typeof target.matches !== "function" || !target.matches(":disabled"))) {
+      const dialog = target.closest?.("dialog");
       if (dialog && !dialog.open) dialog.showModal();
       target.focus({ preventScroll: true });
       return;
     }
-    // An action may be disabled while pending or disappear after success.
-    // Keep focus with its Account; use the page fallback only if that row is gone.
-    const row = accountId
-      ? list.querySelector<HTMLElement>(
-          `.settings-account-row[data-account-id="${CSS.escape(accountId)}"]`,
-        )
-      : null;
+    const row =
+      accountId && typeof list.querySelector === "function"
+        ? list.querySelector<HTMLElement>(
+            `.settings-account-row[data-account-id="${CSS.escape(accountId)}"]`,
+          )
+        : null;
     (row ?? fallback).focus({ preventScroll: true });
   };
 }
 
-export type HarnessAccountRowData = HarnessAccountListResult["accounts"][number];
-
-export type AccountTableKind = "api" | "chatgpt";
-
-export function createAccountsTable(
+export function createAccountsListContainer(
   document: Document,
   messages: RendererSettingsMessages,
-  kind: AccountTableKind = "chatgpt",
 ) {
-  const table = document.createElement("table");
-  table.className = `settings-account-table settings-account-table--${kind}`;
-  table.setAttribute(
-    "aria-label",
-    kind === "api" ? messages.accountSectionApi : messages.accountSectionChat,
-  );
-  const columns = document.createElement("colgroup");
-  for (const width of kind === "api" ? [48, 32, 20] : [32, 24, 24, 20]) {
-    const column = document.createElement("col");
-    column.style.width = `${width}%`;
-    columns.append(column);
-  }
-  const head = document.createElement("thead");
-  const row = document.createElement("tr");
-  const headers = Array.from({ length: 3 }, (_, index) => {
-    const cell = document.createElement("th");
-    const spansQuota = kind !== "api" && index === 1;
-    cell.scope = spansQuota ? "colgroup" : "col";
-    if (spansQuota) cell.colSpan = 2;
-    row.append(cell);
-    return cell;
-  });
+  const root = document.createElement("div");
+  root.className = "settings-account-list";
+  root.setAttribute("role", "region");
+  root.setAttribute("aria-label", messages.pageLabels.accounts);
+
+  const head = document.createElement("div");
+  head.className = "settings-account-list__head";
+  head.setAttribute("aria-hidden", "true");
+
+  const accountCol = document.createElement("span");
+  accountCol.textContent = messages.accountColumnAccount;
+  const quotaCol = document.createElement("span");
+  const actionSpacer = document.createElement("span");
+  actionSpacer.className = "settings-account-list__head-spacer";
+  head.append(accountCol, quotaCol, actionSpacer);
+
+  const body = document.createElement("div");
+  body.className = "settings-account-list__body";
+
   const updateDisplay = (display: AccountUsageDisplay): void => {
-    const labels =
-      kind === "api"
-        ? [
-            messages.accountColumnAccount,
-            messages.accountColumnCredits,
-            messages.accountColumnActions,
-          ]
-        : [
-            messages.accountColumnAccount,
-            accountUsageColumnLabel(display, messages),
-            messages.accountColumnActions,
-          ];
-    headers.forEach((cell, index) => {
-      cell.textContent = labels[index] ?? "";
-    });
+    quotaCol.textContent = accountUsageColumnLabel(display, messages);
   };
   updateDisplay("remaining");
-  head.append(row);
-  const body = document.createElement("tbody");
-  table.append(columns, head, body);
-  return { table, body, updateDisplay };
+
+  root.append(head, body);
+  return { container: root, body, updateDisplay };
 }
 
-export function createAccountsGroup(
+function shouldShowProvider(
+  provider: string | null | undefined,
+  agent: string,
+  plan: string | null,
+): provider is string {
+  if (!provider) return false;
+  const p = provider.toLocaleLowerCase();
+  const a = agent.toLocaleLowerCase();
+  if (p === a || a.includes(p)) return false;
+  if (plan && p === plan.toLocaleLowerCase()) return false;
+  return true;
+}
+
+function createActiveBadge(
   document: Document,
   messages: RendererSettingsMessages,
-  kind: AccountTableKind,
-) {
-  const root = document.createElement("section");
-  root.className = "settings-account-group";
-  root.dataset.accountGroup = kind;
-  const title = document.createElement("h2");
-  title.className = "settings-account-group__title";
-  title.textContent = kind === "api" ? messages.accountSectionApi : messages.accountSectionChat;
-  const list = document.createElement("div");
-  list.className = "settings-account-list";
-  const { table, body, updateDisplay } = createAccountsTable(document, messages, kind);
-  list.append(table);
-  root.append(title, list);
-  return { root, body, updateDisplay };
+  hint?: string,
+): HTMLElement {
+  const badge = document.createElement("span");
+  badge.className = "settings-account-active";
+  const dot = document.createElement("span");
+  dot.className = "settings-account-active__dot";
+  dot.setAttribute("aria-hidden", "true");
+  badge.append(dot, messages.accountDefaultBadge);
+  if (hint) badge.title = hint;
+  return badge;
+}
+
+function createPlanBadge(document: Document, plan: string, highlighted: boolean): HTMLElement {
+  const el = document.createElement("span");
+  el.className = highlighted
+    ? "settings-account-plan settings-account-plan--highlighted"
+    : "settings-account-plan";
+  el.textContent = plan;
+  el.translate = false;
+  return el;
 }
 
 function createAccountPerson(
@@ -149,69 +230,175 @@ function createAccountPerson(
   input: {
     name: string;
     agent: string;
+    authTag?: string | null;
     plan: string | null;
+    provider?: string | null;
     highlighted?: boolean;
     active?: boolean;
-    mark: HTMLElement;
+    activeHint?: string;
+    snapshotLabel?: string | null;
+    quotaPaused?: boolean;
+    mark: HTMLElement | null;
+    hideAgentLabel?: boolean;
+    extras?: readonly (HTMLElement | null | undefined)[];
   },
 ): HTMLElement {
   const person = document.createElement("div");
-  person.className = "settings-account-row__person";
+  person.className = input.mark ? "settings-account-row__person" : "settings-account-slot__person";
   const identity = document.createElement("div");
   identity.className = "settings-account-row__identity";
+
   const title = document.createElement("strong");
   title.className = "settings-account-email";
   title.textContent = input.name;
   title.title = input.name;
   title.translate = false;
+
   const metadata = document.createElement("div");
   metadata.className = "settings-account-metadata";
-  const agent = document.createElement("span");
-  agent.textContent = input.agent;
-  agent.translate = false;
-  if (input.name !== input.agent) metadata.append(agent);
-  if (input.plan) {
-    if (metadata.childElementCount) {
+  let lastWasText = false;
+  const appendTextMeta = (node: HTMLElement): void => {
+    if (lastWasText) {
       const separator = document.createElement("span");
+      separator.className = "settings-account-metadata__sep";
       separator.textContent = "·";
       separator.setAttribute("aria-hidden", "true");
       metadata.append(separator);
     }
-    const plan = document.createElement("span");
-    plan.className = input.highlighted
-      ? "settings-account-plan settings-account-plan--highlighted"
-      : "settings-account-plan";
-    plan.textContent = input.plan;
-    plan.translate = false;
-    metadata.append(plan);
+    metadata.append(node);
+    lastWasText = true;
+  };
+  const appendPillMeta = (node: HTMLElement): void => {
+    metadata.append(node);
+    lastWasText = false;
+  };
+
+  if (!input.hideAgentLabel && input.name !== input.agent) {
+    const agent = document.createElement("span");
+    agent.textContent = input.agent;
+    agent.translate = false;
+    appendTextMeta(agent);
+  }
+  if (input.authTag) {
+    appendPillMeta(createPlanBadge(document, input.authTag, false));
+  }
+  if (input.plan) {
+    appendPillMeta(createPlanBadge(document, input.plan, Boolean(input.highlighted)));
+  }
+  if (!input.hideAgentLabel && shouldShowProvider(input.provider, input.agent, input.plan)) {
+    const provider = document.createElement("span");
+    provider.className = "settings-account-provider";
+    provider.textContent = input.provider;
+    provider.translate = false;
+    appendTextMeta(provider);
   }
   if (input.active) {
-    const badge = document.createElement("span");
-    badge.className = "settings-account-active";
-    badge.textContent = messages.accountDefaultBadge;
-    badge.title = messages.accountDefaultHint;
-    metadata.append(badge);
+    appendPillMeta(createActiveBadge(document, messages, input.activeHint));
   }
+  if (input.snapshotLabel) {
+    const snap = document.createElement("span");
+    snap.className = "settings-account-snapshot";
+    snap.textContent = input.snapshotLabel;
+    appendTextMeta(snap);
+  }
+  if (input.quotaPaused) {
+    const paused = document.createElement("span");
+    paused.className = "settings-account-paused-badge";
+    paused.textContent = messages.harnessAuth.quotaProbePausedBadge;
+    appendPillMeta(paused);
+  }
+
   identity.append(title);
-  if (metadata.childElementCount) identity.append(metadata);
-  person.append(input.mark, identity);
+  if (metadata.childElementCount > 0) identity.append(metadata);
+
+  const presentExtras = (input.extras ?? []).filter((item): item is HTMLElement => Boolean(item));
+  if (presentExtras.length > 0) {
+    const extras = document.createElement("div");
+    extras.className = "settings-account-row__extras";
+    extras.append(...presentExtras);
+    identity.append(extras);
+  }
+
+  if (input.mark) person.append(input.mark, identity);
+  else person.append(identity);
   return person;
 }
 
-/**
- * The last column holds either a Harness copy target or, for an API Account, a link to its site.
- * Rows with neither keep an empty cell so the table columns stay aligned.
- */
-function createTargetCell(
+function renderBalanceReadout(
   document: Document,
-  action: HTMLElement | null | undefined,
-): HTMLTableCellElement {
-  const cell = document.createElement("td");
-  cell.className = action
-    ? "settings-account-management-cell"
-    : "settings-account-management-cell settings-account-management-cell--empty";
-  if (action) cell.append(action);
-  return cell;
+  messages: RendererSettingsMessages,
+  balance: NonNullable<HarnessAccountRowData["balance"]>,
+): HTMLElement {
+  const root = document.createElement("div");
+  root.className = "settings-account-balance";
+  const amount = document.createElement("strong");
+  amount.textContent =
+    balance.currency === "credits"
+      ? formatAccountBalance(balance, messages.locale)
+      : `${balance.currency} ${balance.amount.toFixed(2)}`;
+  const caption = document.createElement("span");
+  caption.className = "settings-account-balance__caption";
+  caption.textContent = balance.label
+    ? `${balance.label} · ${messages.accountBalanceRemaining}`
+    : messages.accountBalanceRemaining;
+  root.append(amount, caption);
+  return root;
+}
+
+function buildProbeToggleButton(
+  document: Document,
+  messages: RendererSettingsMessages,
+  input: {
+    paused: boolean;
+    shownName: string;
+    probeKey: string;
+    disabled?: boolean;
+    onToggle: () => void;
+  },
+): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "settings-account-probe-btn";
+  btn.dataset.accountsProbeToggle = input.probeKey;
+  btn.dataset.accountFocus = `probe:${input.probeKey}`;
+  btn.dataset.paused = String(input.paused);
+  btn.setAttribute("aria-pressed", String(input.paused));
+  const label = input.paused
+    ? messages.harnessAuth.resumeQuotaProbe
+    : messages.harnessAuth.pauseQuotaProbe;
+  btn.title = label;
+  btn.setAttribute("aria-label", `${label}: ${input.shownName}`);
+  btn.disabled = Boolean(input.disabled);
+  btn.append(createRendererSettingsIcon(input.paused ? "play" : "pause", 13));
+  btn.addEventListener("click", () => {
+    input.onToggle();
+  });
+  return btn;
+}
+
+function buildPausedQuotaPlaceholder(
+  document: Document,
+  messages: RendererSettingsMessages,
+  onResume?: () => void,
+): HTMLElement {
+  const quota = document.createElement("div");
+  quota.className = "settings-account-quotas";
+  quota.dataset.state = "paused";
+  const note = document.createElement("span");
+  note.className = "settings-account-usage__message";
+  note.textContent = messages.harnessAuth.quotaProbePausedMessage;
+  quota.append(note);
+  if (onResume) {
+    const resumeBtn = document.createElement("button");
+    resumeBtn.type = "button";
+    resumeBtn.className = "settings-account-resume-btn";
+    resumeBtn.textContent = messages.harnessAuth.resumeAction;
+    resumeBtn.addEventListener("click", () => {
+      onResume();
+    });
+    quota.append(resumeBtn);
+  }
+  return quota;
 }
 
 function createApiSiteLink(
@@ -223,7 +410,7 @@ function createApiSiteLink(
   onOpenSite: (url: string) => void,
 ): HTMLAnchorElement {
   const link = document.createElement("a");
-  link.className = "settings-account-action settings-account-site-link";
+  link.className = "settings-account-site-link";
   link.setAttribute("href", siteUrl);
   link.setAttribute("target", "_blank");
   link.setAttribute("rel", "noopener noreferrer");
@@ -231,42 +418,14 @@ function createApiSiteLink(
   link.title = siteUrl;
   link.setAttribute("aria-label", `${messages.accountOpenSite}: ${label}`);
   link.addEventListener("click", (event) => {
-    // Codex keeps target=_blank inside the Desktop window. The Host opens the OS browser.
     event.preventDefault();
     onOpenSite(siteUrl);
   });
-  link.append(messages.accountOpenSite, createRendererSettingsIcon("external-link", 14));
+  link.append(messages.accountOpenSite, createRendererSettingsIcon("external-link", 12));
   return link;
 }
 
-function renderAccountBalance(
-  document: Document,
-  messages: RendererSettingsMessages,
-  balance: HarnessAccountListResult["accounts"][number]["balance"],
-): ReturnType<typeof renderAccountUsage> {
-  const cell = document.createElement("td");
-  cell.colSpan = 2;
-  cell.className = "settings-account-usage-cell settings-account-balance-cell";
-  const root = document.createElement("div");
-  root.className = "settings-account-balance";
-  if (balance) {
-    const amount = document.createElement("strong");
-    amount.textContent =
-      balance.currency === "credits"
-        ? formatAccountBalance(balance, messages.locale)
-        : `${balance.currency} ${balance.amount.toFixed(2)}`;
-    const caption = document.createElement("span");
-    caption.className = "settings-account-balance__caption";
-    caption.textContent = balance.label
-      ? `${balance.label} · ${messages.accountBalanceRemaining}`
-      : messages.accountBalanceRemaining;
-    root.append(amount, caption);
-  }
-  cell.append(root);
-  return { cells: [cell], continuationCells: [] };
-}
-
-export function renderAccountRows(
+export function renderCodexAccountRow(
   document: Document,
   account: CodexAccountSummary,
   messages: RendererSettingsMessages,
@@ -282,76 +441,52 @@ export function renderAccountRows(
     importAction?: HTMLElement | null;
     onOpenSite?: (url: string) => void;
     hideEmails?: boolean;
+    quotaProbePaused?: boolean;
+    probeKey?: string;
+    onToggleQuotaProbe?: () => void;
+    grouped?: boolean;
+    activeSlotId?: string;
+    busy?: boolean;
+    notice?: string | null;
+    onOpenOverflow?: (anchor: HTMLButtonElement) => void;
   },
-): HTMLTableRowElement[] {
-  const row = document.createElement("tr");
-  row.className = "settings-account-row";
+): HTMLElement {
+  const row = document.createElement("article");
+  row.className = input.grouped
+    ? "settings-account-row settings-account-slot"
+    : "settings-account-row";
   row.dataset.accountId = account.accountId;
-  row.dataset.accountFocus = `${account.accountId}:row`;
-  row.tabIndex = -1;
-  const name = codexAccountDisplayName(account);
-  const authKind = codexAccountAuthKind(account);
-  const authLabel = formatCodexAccountAuthLabel(account, messages);
-  const titleName = accountDisplayText(
-    authKind === "api" ? authLabel : name.full,
-    input.hideEmails === true,
-  );
-  row.setAttribute("aria-label", titleName);
-  const personCell = document.createElement("td");
-  personCell.className = "settings-account-person-cell";
-  const mark = document.createElement("div");
-  mark.className = "settings-harness-account__logo";
-  mark.dataset.agent = "codex";
-  mark.setAttribute("aria-hidden", "true");
-  mark.append(createRendererAgentIcon("codex", 26, document));
-  personCell.append(
-    createAccountPerson(document, messages, {
-      name: titleName,
-      agent: "Codex",
-      plan: accountPlanLabel(account.planType),
-      highlighted: account.planType === "pro" || account.planType === "prolite",
-      active: input.current,
-      mark,
-    }),
-  );
-  // Codex Pro 20x exposes extra model-scoped limits; this page intentionally shows only its
-  // generic weekly allowance so the Account row has one comparable quota.
-  const usage = renderAccountUsage(document, input.usage, messages, input.display, input.onRetry, {
-    usageColumns: authKind === "api" ? 1 : 2,
-    filter: account.planType === "pro" ? "weekly-only" : "all",
-  });
-  const siteUrl =
-    authKind === "api" && account.siteUrl && isCodexAccountSiteUrl(account.siteUrl)
-      ? account.siteUrl
-      : null;
-  const actionsCell = createTargetCell(
-    document,
-    input.importAction ??
-      (siteUrl
-        ? createApiSiteLink(document, messages, account.accountId, siteUrl, titleName, (url) => {
-            if (input.onOpenSite) {
-              input.onOpenSite(url);
-              return;
-            }
-            document.defaultView?.open(url, "_blank", "noopener,noreferrer");
-          })
-        : null),
-  );
-  if (input.importAction) row.className += " settings-account-row--targets";
-  const continuationRows = usage.continuationCells.map((cells) => {
-    const continuation = document.createElement("tr");
-    continuation.className = "settings-account-row settings-account-quota-continuation-row";
-    continuation.dataset.accountId = account.accountId;
-    continuation.append(...cells);
-    return continuation;
-  });
-  if (continuationRows.length > 0) {
-    personCell.rowSpan = continuationRows.length + 1;
-    personCell.className += " settings-account-spanning-cell";
-    actionsCell.rowSpan = continuationRows.length + 1;
-    actionsCell.className += " settings-account-spanning-cell";
+  row.dataset.accountScrollKey = `codex:account:${account.accountId}`;
+  if (input.grouped || input.activeSlotId || input.onOpenOverflow) {
+    row.dataset.harnessId = "codex";
   }
-  row.append(personCell, ...usage.cells, actionsCell);
+  if (input.activeSlotId) {
+    row.dataset.accountSlotId = input.activeSlotId;
+    row.dataset.accountScrollFallbackKey = `harness:codex:slot:${input.activeSlotId}`;
+  }
+  if (input.grouped && input.current) row.dataset.active = "true";
+  row.dataset.accountFocus = `${account.accountId}:row`;
+  if (input.quotaProbePaused) row.dataset.quotaPaused = "true";
+  row.tabIndex = -1;
+  const isApiAccount = account.authKind === "api";
+  const rawName = isApiAccount
+    ? account.authIdentity?.trim() || messages.accountAuthApiIdentityFallback
+    : codexAccountDisplayName(account).full;
+  const name = accountDisplayText(rawName, input.hideEmails === true);
+  row.setAttribute("aria-label", name);
+
+  const grid = document.createElement("div");
+  grid.className = "settings-account-row__grid";
+
+  let mark: HTMLElement | null = null;
+  if (!input.grouped) {
+    mark = document.createElement("div");
+    mark.className = "settings-harness-account__logo";
+    mark.dataset.agent = "codex";
+    mark.setAttribute("aria-hidden", "true");
+    mark.append(createRendererAgentIcon("codex", 20, document));
+  }
+
   const reset =
     input.usage?.status === "ready"
       ? renderAccountResetCredits(
@@ -367,85 +502,838 @@ export function renderAccountRows(
             : undefined,
         )
       : null;
-  if (!reset) return [row, ...continuationRows];
-  const detailsRow = document.createElement("tr");
-  detailsRow.className = "settings-account-details-row";
-  detailsRow.id = `settings-account-reset-${++resetDetailsSequence}`;
-  detailsRow.hidden = !input.resetExpanded;
-  const detailsCell = document.createElement("td");
-  detailsCell.colSpan = authKind === "api" ? 3 : 4;
-  detailsCell.append(reset.details);
-  detailsRow.append(detailsCell);
-  reset.summary.dataset.accountFocus = `${account.accountId}:reset`;
-  reset.summary.setAttribute("aria-controls", detailsRow.id);
-  reset.summary.setAttribute("aria-expanded", String(input.resetExpanded));
-  reset.summary.addEventListener("click", () => {
-    detailsRow.hidden = !detailsRow.hidden;
-    reset.summary.setAttribute("aria-expanded", String(!detailsRow.hidden));
-    input.onResetExpanded(!detailsRow.hidden);
+
+  const creditBalanceBadge =
+    input.usage?.status === "ready"
+      ? renderAccountCreditBalanceBadge(document, input.usage.credits, messages)
+      : null;
+
+  const siteUrl =
+    isApiAccount && account.siteUrl && isCodexAccountSiteUrl(account.siteUrl)
+      ? account.siteUrl
+      : null;
+  const siteLink = siteUrl
+    ? createApiSiteLink(document, messages, account.accountId, siteUrl, name, (url) => {
+        if (input.onOpenSite) {
+          input.onOpenSite(url);
+          return;
+        }
+        document.defaultView?.open(url, "_blank", "noopener,noreferrer");
+      })
+    : null;
+
+  const hasOverflow = Boolean(!input.grouped && input.onOpenOverflow);
+  const hasReadyUsage = input.usage?.status === "ready" || input.usage?.status === "balance";
+  let inlineResume: HTMLButtonElement | null = null;
+  if (hasOverflow && input.quotaProbePaused && hasReadyUsage && input.onToggleQuotaProbe) {
+    inlineResume = document.createElement("button");
+    inlineResume.type = "button";
+    inlineResume.className = "settings-account-resume-btn";
+    inlineResume.textContent = messages.harnessAuth.resumeQuotaProbe;
+    inlineResume.addEventListener("click", () => {
+      input.onToggleQuotaProbe?.();
+    });
+  }
+
+  const person = createAccountPerson(document, messages, {
+    name,
+    agent: "Codex",
+    authTag: isApiAccount ? messages.accountAuthApiPrefix : null,
+    plan: accountPlanLabel(account.planType),
+    highlighted: account.planType === "pro" || account.planType === "prolite",
+    active: input.current,
+    activeHint: messages.accountDefaultHint,
+    quotaPaused: Boolean(input.quotaProbePaused),
+    mark,
+    hideAgentLabel: Boolean(input.grouped),
+    extras: [creditBalanceBadge, reset?.summary, siteLink, input.importAction, inlineResume],
   });
-  personCell.append(reset.summary);
-  return [row, ...continuationRows, detailsRow];
+
+  // Codex Pro 20x exposes extra model-scoped limits; show its generic weekly allowance here.
+  let quota: HTMLElement;
+  if (input.quotaProbePaused && !hasReadyUsage) {
+    quota = buildPausedQuotaPlaceholder(document, messages, input.onToggleQuotaProbe);
+  } else if (input.usage?.status === "balance") {
+    quota = document.createElement("div");
+    quota.className = "settings-account-quotas";
+    quota.dataset.state = "balance";
+    quota.append(renderBalanceReadout(document, messages, input.usage.balance));
+  } else {
+    quota = renderAccountUsageGrid(
+      document,
+      input.usage,
+      messages,
+      input.display,
+      input.onRetry,
+      account.planType === "pro" ? "weekly-only" : "all",
+    );
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "settings-account-row__actions";
+  if (hasOverflow && input.onOpenOverflow) {
+    actions.append(
+      buildOverflowButton(
+        document,
+        {
+          harnessId: "codex" as HarnessId,
+          harnessName: "Codex",
+          key: `codex:${account.accountId}`,
+        },
+        messages,
+        Boolean(input.busy),
+        input.onOpenOverflow,
+      ),
+    );
+  } else if (input.onToggleQuotaProbe && input.probeKey) {
+    actions.append(
+      buildProbeToggleButton(document, messages, {
+        paused: Boolean(input.quotaProbePaused),
+        shownName: name,
+        probeKey: input.probeKey,
+        disabled: Boolean(input.busy),
+        onToggle: input.onToggleQuotaProbe,
+      }),
+    );
+  } else {
+    actions.setAttribute("aria-hidden", "true");
+  }
+
+  grid.append(person, quota, actions);
+  row.append(grid);
+
+  if (input.notice && !input.grouped) {
+    row.append(createCodexNoticeBanner(document, input.notice));
+  }
+
+  if (reset) {
+    const details = document.createElement("div");
+    details.className = "settings-account-details";
+    details.id = `settings-account-reset-${++resetDetailsSequence}`;
+    details.hidden = !input.resetExpanded;
+    details.append(reset.details);
+    reset.summary.dataset.accountFocus = `${account.accountId}:reset`;
+    reset.summary.setAttribute("aria-controls", details.id);
+    reset.summary.setAttribute("aria-expanded", String(input.resetExpanded));
+    reset.summary.addEventListener("click", () => {
+      details.hidden = !details.hidden;
+      reset.summary.setAttribute("aria-expanded", String(!details.hidden));
+      input.onResetExpanded(!details.hidden);
+    });
+    row.append(details);
+  }
+
+  return row;
 }
 
-export function renderHarnessAccountRows(
+function createCodexNoticeBanner(document: Document, notice: string): HTMLElement {
+  const banner = document.createElement("div");
+  banner.className = "settings-account-codex-notice";
+  banner.dataset.codexAuthNotice = "true";
+  banner.setAttribute("role", "status");
+  banner.append(createRendererSettingsIcon("alert", 13));
+  const text = document.createElement("span");
+  text.textContent = notice;
+  banner.append(text);
+  return banner;
+}
+
+function buildExternalQuotaElement(
   document: Document,
-  account: HarnessAccountListResult["accounts"][number],
+  item: UnifiedExternalAccountRow,
   messages: RendererSettingsMessages,
   display: AccountUsageDisplay,
-  importAction?: HTMLElement | null,
-  hideEmails = false,
-  plugin?: HarnessPluginDescriptor,
-): HTMLTableRowElement[] {
-  const row = document.createElement("tr");
-  row.className = "settings-account-row";
-  row.dataset.harnessId = account.harnessId;
-  row.tabIndex = -1;
-  const name = accountDisplayText(
-    account.email ?? account.label ?? account.harnessName,
-    hideEmails,
+  options?: {
+    quotaProbePaused?: boolean;
+    onResume?: () => void;
+    scopeOrder?: ReadonlyMap<string, number>;
+  },
+): HTMLElement {
+  const summary = resolveCachedQuotaSummary(item.cachedQuotaSummary, messages.harnessAuth);
+  if (item.telemetry?.credits) {
+    return renderAccountUsageGrid(
+      document,
+      { status: "ready", credits: item.telemetry.credits, freshness: "live", observedAt: null },
+      messages,
+      display,
+      () => undefined,
+      "all",
+      options?.scopeOrder,
+    );
+  }
+  if (item.telemetry?.balance) {
+    const quota = document.createElement("div");
+    quota.className = "settings-account-quotas";
+    quota.dataset.state = "balance";
+    quota.append(renderBalanceReadout(document, messages, item.telemetry.balance));
+    return quota;
+  }
+  if (item.cachedCredits) {
+    const quota = renderAccountUsageGrid(
+      document,
+      {
+        status: "ready",
+        credits: item.cachedCredits,
+        freshness: "cached",
+        observedAt: item.cachedQuotaUpdatedAt ?? null,
+      },
+      messages,
+      display,
+      () => undefined,
+      "all",
+      options?.scopeOrder,
+    );
+    quota.dataset.freshness = "cached";
+    if (summary?.expired) {
+      const hint = document.createElement("span");
+      hint.className = "settings-account-usage__hint";
+      hint.dataset.tone = "warn";
+      hint.dataset.codexStandbyExpired = "true";
+      hint.textContent = summary.text;
+      quota.append(hint);
+    }
+    return quota;
+  }
+  if (item.cachedBalance) {
+    const quota = document.createElement("div");
+    quota.className = "settings-account-quotas";
+    quota.dataset.state = "balance";
+    quota.dataset.freshness = "cached";
+    quota.append(renderBalanceReadout(document, messages, item.cachedBalance));
+    return quota;
+  }
+  if (options?.quotaProbePaused) {
+    return buildPausedQuotaPlaceholder(document, messages, options.onResume);
+  }
+  const quota = document.createElement("div");
+  quota.className = "settings-account-quotas";
+  quota.dataset.state = item.isSecondarySlot && !item.isCurrent ? "standby" : "connected";
+  const note = document.createElement("span");
+  note.className = "settings-account-usage__message";
+  if (summary?.expired) {
+    note.dataset.tone = "warn";
+    note.dataset.codexStandbyExpired = "true";
+  }
+  note.textContent =
+    summary?.text ??
+    (item.authStatus?.mode === "single-slot" && !item.isCurrent
+      ? messages.harnessAuth.standbyAccount
+      : messages.harnessAuth.connectedNoQuota);
+  quota.append(note);
+  return quota;
+}
+
+function buildSlotControls(
+  document: Document,
+  item: UnifiedExternalAccountRow,
+  shownName: string,
+  messages: RendererSettingsMessages,
+  input: {
+    pendingAction: HarnessAuthParams | undefined;
+    quotaProbePaused?: boolean;
+    onRefreshAccount?: (accountId: string) => void;
+    onSwitchAccount?: (accountId: string) => void;
+    onRemoveAccount?: (accountId: string) => void;
+  },
+): HTMLElement | null {
+  const authStatus = item.authStatus;
+  const accountId = item.accountId;
+  if (!authStatus || authStatus.mode === "external-app" || !accountId) return null;
+
+  const canRefreshCodexStandby =
+    item.harnessId !== "codex" || (item.authKind === "chatgpt" && !authStatus.error);
+  const showRefresh = Boolean(
+    !input.quotaProbePaused &&
+    canRefreshCodexStandby &&
+    item.isSecondarySlot &&
+    authStatus.mode === "single-slot" &&
+    input.onRefreshAccount,
   );
-  row.setAttribute("aria-label", name);
-  const personCell = document.createElement("td");
-  personCell.className = "settings-account-person-cell";
+  const showSwitch = Boolean(item.canSwitch && input.onSwitchAccount);
+  const showRemove = Boolean(
+    item.canRemove &&
+    input.onRemoveAccount &&
+    (item.isSecondarySlot || !item.isCurrent || authStatus.mode === "coexistence"),
+  );
+  if (!showRefresh && !showSwitch && !showRemove) return null;
+
+  const controls = document.createElement("div");
+  controls.className = "settings-account-slot__controls";
+
+  const draw = (confirmingRemove: boolean): void => {
+    controls.replaceChildren();
+    if (confirmingRemove && showRemove) {
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.className = "settings-account-inline-danger";
+      confirmBtn.dataset.accountsRemoveConfirm = accountId;
+      confirmBtn.textContent = messages.harnessAuth.confirmRemove;
+      confirmBtn.disabled = Boolean(input.pendingAction);
+      confirmBtn.addEventListener("click", () => {
+        input.onRemoveAccount?.(accountId);
+      });
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "settings-account-inline-cancel";
+      cancelBtn.textContent = messages.harnessAuth.cancel;
+      cancelBtn.disabled = Boolean(input.pendingAction);
+      cancelBtn.addEventListener("click", () => {
+        draw(false);
+      });
+      controls.append(confirmBtn, cancelBtn);
+      return;
+    }
+
+    if (showSwitch) {
+      const switchBtn = document.createElement("button");
+      switchBtn.type = "button";
+      switchBtn.className = "settings-account-switch-btn";
+      switchBtn.dataset.accountsSwitchHarness = item.harnessId;
+      switchBtn.dataset.accountsSwitchSlot = accountId;
+      switchBtn.dataset.accountFocus = `harness:${item.key}:switch`;
+      switchBtn.textContent =
+        input.pendingAction?.action === "switchAccount" &&
+        input.pendingAction.accountId === accountId
+          ? messages.harnessAuth.switching
+          : messages.harnessAuth.switchAction;
+      switchBtn.disabled = Boolean(input.pendingAction);
+      switchBtn.addEventListener("click", () => {
+        input.onSwitchAccount?.(accountId);
+      });
+      controls.append(switchBtn);
+    }
+
+    if (showRefresh) {
+      const refreshBtn = document.createElement("button");
+      refreshBtn.type = "button";
+      refreshBtn.className = "settings-account-refresh-slot-btn";
+      refreshBtn.dataset.accountsRefreshHarness = item.harnessId;
+      refreshBtn.dataset.accountsRefreshSlot = accountId;
+      refreshBtn.dataset.accountFocus = `harness:${item.key}:refresh`;
+      refreshBtn.dataset.loading = String(
+        input.pendingAction?.action === "status" &&
+          input.pendingAction.refresh &&
+          input.pendingAction.accountId === accountId,
+      );
+      refreshBtn.title = messages.harnessAuth.refreshQuota;
+      refreshBtn.setAttribute("aria-label", `${messages.harnessAuth.refreshQuota}: ${shownName}`);
+      refreshBtn.disabled = Boolean(input.pendingAction);
+      refreshBtn.append(createRendererSettingsIcon("refresh", 13));
+      refreshBtn.addEventListener("click", () => {
+        input.onRefreshAccount?.(accountId);
+      });
+      controls.append(refreshBtn);
+    }
+
+    if (showRemove) {
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "settings-account-remove-btn";
+      removeBtn.dataset.accountsRemoveSlot = accountId;
+      removeBtn.dataset.accountFocus = `harness:${item.key}:remove`;
+      removeBtn.title = messages.harnessAuth.removeAccount;
+      removeBtn.setAttribute("aria-label", `${messages.harnessAuth.removeAccount}: ${shownName}`);
+      removeBtn.disabled = Boolean(input.pendingAction);
+      removeBtn.append(createRendererSettingsIcon("trash", 13));
+      removeBtn.addEventListener("click", () => {
+        draw(true);
+      });
+      controls.append(removeBtn);
+    }
+  };
+
+  draw(false);
+  return controls;
+}
+
+function buildOverflowButton(
+  document: Document,
+  item: Pick<UnifiedExternalAccountRow, "harnessId" | "harnessName" | "key">,
+  messages: RendererSettingsMessages,
+  busy: boolean,
+  onOpenOverflow: (anchor: HTMLButtonElement) => void,
+): HTMLButtonElement {
+  const moreBtn = document.createElement("button");
+  moreBtn.type = "button";
+  moreBtn.className = "settings-account-more";
+  moreBtn.dataset.accountsOverflowTrigger = item.harnessId;
+  moreBtn.dataset.accountFocus = `harness:${item.key}:more`;
+  moreBtn.title = messages.harnessAuth.moreActions;
+  moreBtn.setAttribute("aria-label", `${item.harnessName} · ${messages.harnessAuth.moreActions}`);
+  moreBtn.setAttribute("aria-haspopup", "menu");
+  moreBtn.setAttribute("aria-expanded", "false");
+  moreBtn.disabled = busy;
+  moreBtn.append(createRendererSettingsIcon("ellipsis", 15));
+  moreBtn.addEventListener("click", () => {
+    onOpenOverflow(moreBtn);
+  });
+  return moreBtn;
+}
+
+function collectGroupScopeOrder(
+  items: readonly UnifiedExternalAccountRow[],
+): ReadonlyMap<string, number> | undefined {
+  const scopes = new Set<string>();
+  const recordScope = (scopeId: string | undefined): void => {
+    if (scopeId) scopes.add(scopeId.toLowerCase());
+  };
+  for (const item of items) {
+    const credits = item.telemetry?.credits ?? item.cachedCredits;
+    if (!credits) continue;
+    if (credits.usedPercent !== undefined) recordScope(credits.scope?.id);
+    for (const entry of credits.productUsage ?? []) {
+      recordScope(entry.scope?.id);
+    }
+  }
+  if (scopes.size <= 1) return undefined;
+  const sorted = [...scopes].sort((a, b) => a.localeCompare(b));
+  return new Map(sorted.map((scope, index) => [scope, index]));
+}
+
+function resolveSnapshotLabel(
+  item: UnifiedExternalAccountRow,
+  messages: RendererSettingsMessages,
+): string | null {
+  if (item.telemetry?.credits || item.telemetry?.balance) return null;
+  if ((!item.cachedCredits && !item.cachedBalance) || !item.cachedQuotaUpdatedAt) return null;
+  const formatted = formatSnapshotTimestamp(item.cachedQuotaUpdatedAt);
+  if (!formatted) return null;
+  return messages.harnessAuth.quotaSnapshotAt.replace("{time}", formatted);
+}
+
+export function renderExternalAccountRow(
+  document: Document,
+  item: UnifiedExternalAccountRow,
+  messages: RendererSettingsMessages,
+  input: {
+    display: AccountUsageDisplay;
+    hideEmails: boolean;
+    pendingAction: HarnessAuthParams | undefined;
+    isSibling?: boolean;
+    grouped?: boolean;
+    quotaProbePaused?: boolean;
+    probeKey?: string;
+    scopeOrder?: ReadonlyMap<string, number>;
+    importAction?: HTMLElement | null;
+    onRefreshAccount?: (accountId: string) => void;
+    onSwitchAccount?: (accountId: string) => void;
+    onRemoveAccount?: (accountId: string) => void;
+    onToggleQuotaProbe?: () => void;
+    onOpenOverflow?: (anchor: HTMLButtonElement) => void;
+  },
+): HTMLElement {
+  const row = document.createElement("article");
+  row.className = input.grouped
+    ? "settings-account-row settings-account-slot"
+    : "settings-account-row";
+  row.dataset.harnessId = item.harnessId;
+  const fallbackScrollKey = `harness:${item.harnessId}:row:${item.displayName.toLocaleLowerCase()}`;
+  if (item.accountId) {
+    row.dataset.accountSlotId = item.accountId;
+    row.dataset.accountScrollKey = `harness:${item.harnessId}:slot:${item.accountId}`;
+    row.dataset.accountScrollFallbackKey = fallbackScrollKey;
+  } else {
+    row.dataset.accountScrollKey = fallbackScrollKey;
+  }
+  if (input.isSibling) row.dataset.sibling = "true";
+  if (input.grouped && item.isCurrent) row.dataset.active = "true";
+  if (input.quotaProbePaused) row.dataset.quotaPaused = "true";
+  row.dataset.accountFocus = `harness:${item.key}:row`;
+  row.tabIndex = -1;
+
+  const shownName = accountDisplayText(item.displayName, input.hideEmails);
+  row.setAttribute("aria-label", shownName);
+
+  const grid = document.createElement("div");
+  grid.className = "settings-account-row__grid";
+
+  let logo: HTMLElement | null = null;
+  if (!input.grouped) {
+    logo = document.createElement("div");
+    logo.className = "settings-harness-account__logo";
+    logo.setAttribute("aria-hidden", "true");
+    logo.append(createRendererAgentIcon(item.harnessId, 20, document, item.plugin));
+  }
+
+  const highlightedPlan = Boolean(item.plan && /\b(pro|ultra|max|enterprise)\b/iu.test(item.plan));
+  const slotControls = buildSlotControls(document, item, shownName, messages, input);
+
+  const authStatus = item.authStatus;
+  const hasOverflow = Boolean(
+    !input.grouped &&
+    authStatus &&
+    authStatus.mode !== "external-app" &&
+    item.showOverflowMenu !== false &&
+    input.onOpenOverflow,
+  );
+  const hasQuotaReadout = Boolean(
+    item.telemetry?.credits || item.telemetry?.balance || item.cachedCredits || item.cachedBalance,
+  );
+  let inlineResume: HTMLButtonElement | null = null;
+  if (hasOverflow && input.quotaProbePaused && hasQuotaReadout && input.onToggleQuotaProbe) {
+    inlineResume = document.createElement("button");
+    inlineResume.type = "button";
+    inlineResume.className = "settings-account-resume-btn";
+    inlineResume.textContent = messages.harnessAuth.resumeQuotaProbe;
+    inlineResume.addEventListener("click", () => {
+      input.onToggleQuotaProbe?.();
+    });
+  }
+
+  const activeCredits = item.telemetry?.credits ?? item.cachedCredits;
+  const creditBalanceBadge = activeCredits
+    ? renderAccountCreditBalanceBadge(document, activeCredits, messages)
+    : null;
+  const standbyReset =
+    item.harnessId === "codex" && !item.isCurrent && item.cachedCredits?.resetCredits
+      ? renderAccountResetCredits(document, item.cachedCredits, messages)
+      : null;
+
+  const person = createAccountPerson(document, messages, {
+    name: shownName,
+    agent: item.harnessName,
+    plan: item.plan,
+    provider: item.provider,
+    highlighted: highlightedPlan,
+    active: item.isCurrent,
+    snapshotLabel: resolveSnapshotLabel(item, messages),
+    quotaPaused: Boolean(input.quotaProbePaused),
+    mark: logo,
+    hideAgentLabel: Boolean(input.grouped),
+    extras: [
+      creditBalanceBadge,
+      standbyReset?.summary,
+      input.importAction,
+      slotControls,
+      inlineResume,
+    ],
+  });
+
+  const quota = buildExternalQuotaElement(document, item, messages, input.display, {
+    quotaProbePaused: Boolean(input.quotaProbePaused),
+    ...(input.onToggleQuotaProbe ? { onResume: input.onToggleQuotaProbe } : {}),
+    ...(input.scopeOrder ? { scopeOrder: input.scopeOrder } : {}),
+  });
+
+  const actions = document.createElement("div");
+  actions.className = "settings-account-row__actions";
+  if (hasOverflow && input.onOpenOverflow) {
+    actions.append(
+      buildOverflowButton(
+        document,
+        item,
+        messages,
+        Boolean(input.pendingAction),
+        input.onOpenOverflow,
+      ),
+    );
+  } else if (input.onToggleQuotaProbe && input.probeKey) {
+    actions.append(
+      buildProbeToggleButton(document, messages, {
+        paused: Boolean(input.quotaProbePaused),
+        shownName,
+        probeKey: input.probeKey,
+        disabled: Boolean(input.pendingAction),
+        onToggle: input.onToggleQuotaProbe,
+      }),
+    );
+  } else {
+    actions.setAttribute("aria-hidden", "true");
+  }
+
+  grid.append(person, quota, actions);
+  row.append(grid);
+  if (standbyReset) {
+    const details = document.createElement("div");
+    details.className = "settings-account-details";
+    details.id = `settings-account-reset-${++resetDetailsSequence}`;
+    details.hidden = true;
+    details.append(standbyReset.details);
+    standbyReset.summary.dataset.accountFocus = `${item.key}:reset`;
+    standbyReset.summary.setAttribute("aria-controls", details.id);
+    standbyReset.summary.setAttribute("aria-expanded", "false");
+    standbyReset.summary.addEventListener("click", () => {
+      details.hidden = !details.hidden;
+      standbyReset.summary.setAttribute("aria-expanded", String(!details.hidden));
+    });
+    row.append(details);
+  }
+  return row;
+}
+
+function renderGroupCount(
+  document: Document,
+  messages: RendererSettingsMessages,
+  harnessId: string,
+  harnessName: string,
+  count: number,
+  input: AccountGroupDisclosure,
+): HTMLElement {
+  const text = messages.harnessAuth.accountsCountBadge.replace("{count}", String(count));
+  if (!input.onToggleCollapsed) {
+    const countEl = document.createElement("span");
+    countEl.className = "settings-account-group__count";
+    countEl.textContent = text;
+    return countEl;
+  }
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "settings-account-group__count settings-account-group__count-btn";
+  toggle.dataset.accountFocus = `${harnessId}:group:toggle`;
+  toggle.setAttribute("aria-expanded", String(!input.collapsed));
+  const action = input.collapsed
+    ? messages.harnessAuth.accountGroupExpand
+    : messages.harnessAuth.accountGroupCollapse;
+  toggle.setAttribute("aria-label", action.replace("{harness}", harnessName));
+  const label = document.createElement("span");
+  label.textContent = text;
+  const chevron = createRendererSettingsIcon("chevron-down", 11);
+  chevron.classList.add("settings-account-group__chevron");
+  toggle.append(label, chevron);
+  toggle.addEventListener("click", input.onToggleCollapsed);
+  return toggle;
+}
+
+export function renderExternalAccountGroup(
+  document: Document,
+  items: readonly UnifiedExternalAccountRow[],
+  messages: RendererSettingsMessages,
+  input: AccountGroupDisclosure & {
+    display: AccountUsageDisplay;
+    hideEmails: boolean;
+    pendingAction: HarnessAuthParams | undefined;
+    importActionFor?: (item: UnifiedExternalAccountRow, index: number) => HTMLElement | null;
+    isQuotaProbePaused?: (item: UnifiedExternalAccountRow) => boolean;
+    probeKeyFor?: (item: UnifiedExternalAccountRow) => string;
+    onToggleQuotaProbe?: (item: UnifiedExternalAccountRow) => void;
+    onRefreshAccount?: (accountId: string) => void;
+    onSwitchAccount?: (accountId: string) => void;
+    onRemoveAccount?: (accountId: string) => void;
+    onOpenOverflow?: (anchor: HTMLButtonElement) => void;
+  },
+): HTMLElement {
+  const lead = items[0]!;
+  const group = document.createElement("section");
+  group.className = "settings-account-group";
+  group.dataset.harnessGroup = lead.harnessId;
+  if (input.collapsed) group.dataset.collapsed = "true";
+  group.setAttribute("aria-label", lead.harnessName);
+
+  const head = document.createElement("div");
+  head.className = "settings-account-group__head";
+  head.dataset.accountScrollKey = `group-head:${lead.harnessId}`;
+
+  const identity = document.createElement("div");
+  identity.className = "settings-account-group__identity";
+
   const logo = document.createElement("div");
   logo.className = "settings-harness-account__logo";
   logo.setAttribute("aria-hidden", "true");
-  logo.append(createRendererAgentIcon(account.harnessId, 26, document, plugin));
-  personCell.append(
-    createAccountPerson(document, messages, {
-      name,
-      agent: account.harnessName,
-      plan: account.plan ?? null,
-      mark: logo,
-    }),
-  );
-  const usage = account.credits
-    ? renderAccountUsage(
-        document,
-        { status: "ready", credits: account.credits, freshness: "live", observedAt: null },
-        messages,
-        display,
-        () => undefined,
-        { filter: "all" },
-      )
-    : renderAccountBalance(document, messages, account.balance);
-  const managementCell = createTargetCell(document, importAction);
-  if (importAction) row.className += " settings-account-row--targets";
-  personCell.title = messages.accountNativeManagementHint.replace("{harness}", account.harnessName);
-  const continuationRows = usage.continuationCells.map((cells) => {
-    const continuation = document.createElement("tr");
-    continuation.className = "settings-account-row settings-account-quota-continuation-row";
-    continuation.dataset.harnessId = account.harnessId;
-    continuation.append(...cells);
-    return continuation;
-  });
-  if (continuationRows.length > 0) {
-    personCell.rowSpan = continuationRows.length + 1;
-    personCell.className += " settings-account-spanning-cell";
-    managementCell.rowSpan = continuationRows.length + 1;
-    managementCell.className += " settings-account-spanning-cell";
+  logo.append(createRendererAgentIcon(lead.harnessId, 20, document, lead.plugin));
+
+  const titleWrap = document.createElement("div");
+  titleWrap.className = "settings-account-group__title";
+  const nameEl = document.createElement("strong");
+  nameEl.className = "settings-account-group__name";
+  nameEl.textContent = lead.harnessName;
+  nameEl.translate = false;
+  titleWrap.append(nameEl);
+
+  const distinctProviders = new Map<string, string>();
+  for (const entry of items) {
+    const raw = entry.provider?.trim();
+    if (!raw) continue;
+    const normalized = raw.toLocaleLowerCase();
+    if (!distinctProviders.has(normalized)) {
+      distinctProviders.set(normalized, raw);
+    }
   }
-  row.append(personCell, ...usage.cells, managementCell);
-  return [row, ...continuationRows];
+  const sharedProvider =
+    distinctProviders.size === 1 ? [...distinctProviders.values()][0] : undefined;
+  if (sharedProvider && shouldShowProvider(sharedProvider, lead.harnessName, null)) {
+    const providerEl = document.createElement("span");
+    providerEl.className = "settings-account-group__provider";
+    providerEl.textContent = sharedProvider;
+    providerEl.translate = false;
+    titleWrap.append(providerEl);
+  }
+
+  titleWrap.append(
+    renderGroupCount(document, messages, lead.harnessId, lead.harnessName, items.length, input),
+  );
+
+  identity.append(logo, titleWrap);
+
+  const actions = document.createElement("div");
+  actions.className = "settings-account-row__actions";
+  const authStatus = lead.authStatus;
+  if (authStatus && authStatus.mode !== "external-app" && input.onOpenOverflow) {
+    actions.append(
+      buildOverflowButton(
+        document,
+        lead,
+        messages,
+        Boolean(input.pendingAction),
+        input.onOpenOverflow,
+      ),
+    );
+  } else {
+    actions.setAttribute("aria-hidden", "true");
+  }
+
+  head.append(identity, actions);
+  group.append(head);
+  if (input.collapsed) return group;
+
+  const slots = document.createElement("div");
+  slots.className = "settings-account-group__slots";
+
+  const scopeOrder = collectGroupScopeOrder(items);
+
+  items.forEach((item, index) => {
+    const probeKey = input.probeKeyFor?.(item);
+    slots.append(
+      renderExternalAccountRow(document, item, messages, {
+        display: input.display,
+        hideEmails: input.hideEmails,
+        pendingAction: input.pendingAction,
+        isSibling: index > 0,
+        grouped: true,
+        quotaProbePaused: input.isQuotaProbePaused?.(item) ?? false,
+        ...(probeKey ? { probeKey } : {}),
+        ...(scopeOrder ? { scopeOrder } : {}),
+        ...(input.onToggleQuotaProbe
+          ? { onToggleQuotaProbe: () => input.onToggleQuotaProbe?.(item) }
+          : {}),
+        importAction: input.importActionFor?.(item, index) ?? null,
+        ...(input.onRefreshAccount ? { onRefreshAccount: input.onRefreshAccount } : {}),
+        ...(input.onSwitchAccount ? { onSwitchAccount: input.onSwitchAccount } : {}),
+        ...(input.onRemoveAccount ? { onRemoveAccount: input.onRemoveAccount } : {}),
+      }),
+    );
+  });
+
+  group.append(slots);
+  return group;
+}
+
+export function renderCodexAccountGroup(
+  document: Document,
+  messages: RendererSettingsMessages,
+  input: AccountGroupDisclosure & {
+    totalCount: number;
+    pendingAction: HarnessAuthParams | undefined;
+    notice?: string | null;
+    activeRows: readonly HTMLElement[];
+    standbyItems: readonly UnifiedExternalAccountRow[];
+    display: AccountUsageDisplay;
+    hideEmails: boolean;
+    isQuotaProbePaused?: (item: UnifiedExternalAccountRow) => boolean;
+    probeKeyFor?: (item: UnifiedExternalAccountRow) => string;
+    onToggleQuotaProbe?: (item: UnifiedExternalAccountRow) => void;
+    onRefreshAccount?: (accountId: string) => void;
+    onSwitchAccount?: (accountId: string) => void;
+    onRemoveAccount?: (accountId: string) => void;
+    onOpenOverflow?: (anchor: HTMLButtonElement) => void;
+  },
+): HTMLElement {
+  const group = document.createElement("section");
+  group.className = "settings-account-group";
+  group.dataset.harnessGroup = "codex";
+  if (input.collapsed) group.dataset.collapsed = "true";
+  group.setAttribute("aria-label", "Codex");
+
+  const head = document.createElement("div");
+  head.className = "settings-account-group__head";
+  head.dataset.accountScrollKey = "group-head:codex";
+
+  const identity = document.createElement("div");
+  identity.className = "settings-account-group__identity";
+
+  const logo = document.createElement("div");
+  logo.className = "settings-harness-account__logo";
+  logo.dataset.agent = "codex";
+  logo.setAttribute("aria-hidden", "true");
+  logo.append(createRendererAgentIcon("codex", 20, document));
+
+  const titleWrap = document.createElement("div");
+  titleWrap.className = "settings-account-group__title";
+  const nameEl = document.createElement("strong");
+  nameEl.className = "settings-account-group__name";
+  nameEl.textContent = "Codex";
+  nameEl.translate = false;
+  titleWrap.append(nameEl);
+
+  titleWrap.append(renderGroupCount(document, messages, "codex", "Codex", input.totalCount, input));
+
+  identity.append(logo, titleWrap);
+
+  const actions = document.createElement("div");
+  actions.className = "settings-account-row__actions";
+  if (input.onOpenOverflow) {
+    actions.append(
+      buildOverflowButton(
+        document,
+        { harnessId: "codex" as HarnessId, harnessName: "Codex", key: "codex:group" },
+        messages,
+        Boolean(input.pendingAction),
+        input.onOpenOverflow,
+      ),
+    );
+  } else {
+    actions.setAttribute("aria-hidden", "true");
+  }
+
+  head.append(identity, actions);
+  group.append(head);
+
+  if (input.notice) {
+    group.append(createCodexNoticeBanner(document, input.notice));
+  }
+  if (input.collapsed) {
+    // The rows already apply probe-paused and usage-state rules. Preserve the first
+    // visible usage error: its existing Retry handler refreshes all active Codex accounts.
+    const usageError = input.activeRows
+      .map((row) => row.querySelector<HTMLElement>('.settings-account-quotas[data-state="error"]'))
+      .find((quota) => quota !== null);
+    if (usageError) {
+      usageError.classList.add("settings-account-codex-notice");
+      group.append(usageError);
+    }
+    return group;
+  }
+
+  const slots = document.createElement("div");
+  slots.className = "settings-account-group__slots";
+
+  for (const row of input.activeRows) {
+    slots.append(row);
+  }
+
+  input.standbyItems.forEach((item, index) => {
+    const probeKey = input.probeKeyFor?.(item);
+    slots.append(
+      renderExternalAccountRow(document, item, messages, {
+        display: input.display,
+        hideEmails: input.hideEmails,
+        pendingAction: input.pendingAction,
+        isSibling: input.activeRows.length > 0 || index > 0,
+        grouped: true,
+        quotaProbePaused: input.isQuotaProbePaused?.(item) ?? false,
+        ...(probeKey ? { probeKey } : {}),
+        ...(input.onToggleQuotaProbe
+          ? { onToggleQuotaProbe: () => input.onToggleQuotaProbe?.(item) }
+          : {}),
+        ...(input.onRefreshAccount ? { onRefreshAccount: input.onRefreshAccount } : {}),
+        ...(input.onSwitchAccount ? { onSwitchAccount: input.onSwitchAccount } : {}),
+        ...(input.onRemoveAccount ? { onRemoveAccount: input.onRemoveAccount } : {}),
+      }),
+    );
+  });
+
+  if (slots.childElementCount > 0) {
+    group.append(slots);
+  }
+  return group;
 }

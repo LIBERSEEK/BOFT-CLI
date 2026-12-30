@@ -28,7 +28,6 @@ export interface ConnectionListItem {
   readonly openWebUi?: () => Promise<void>;
   readonly install?: () => void;
   readonly installError?: string;
-  readonly accessory?: HTMLElement;
   readonly enablement?: ConnectionEnablementControl;
   readonly enablementReadOnly?: boolean;
   readonly enablementError?: string;
@@ -357,7 +356,6 @@ export function createConnectionRowView(
       }
 
       const version = item.version;
-      if (item.accessory) nextActions.push(item.accessory);
       if (version?.state?.updateAvailable && !version.updating) {
         if (!versionAvailableBadge) {
           const badge = document.createElement("span");

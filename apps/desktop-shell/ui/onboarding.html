@@ -4,302 +4,262 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>BOFT CLI</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./shell.css" />
   </head>
   <body class="page-onboarding">
-    <div class="shell-page">
-      <header class="topbar">
-        <div class="topbar-brand">
-          <span class="topbar-brand-mark" aria-hidden="true">
-            <img class="boft-brand-icon" src="./boft-icon.png" alt="" />
-          </span>
-          <span>BOFT CLI</span>
+    <div class="window-drag-bar" data-window-drag aria-hidden="true"></div>
+
+    <main class="shell-page" id="app">
+      <section class="dialog" aria-labelledby="onboarding-title">
+        <div class="hero" data-window-drag>
+          <div class="hero-backdrop" aria-hidden="true"></div>
+          <div class="hero-melt"></div>
+
+          <header class="top-bar" data-window-drag>
+            <div class="brand-pill">
+              <span class="brand-icon" aria-hidden="true">
+                <img src="./boft-icon.png" alt="" draggable="false" />
+              </span>
+              <span>BOFT CLI</span>
+            </div>
+
+            <button type="button" id="lang-toggle" class="lang-toggle" aria-label="Switch language">
+              <span class="lang-option" data-lang="zh-CN" data-active="true">中文</span>
+              <span class="lang-option" data-lang="en" data-active="false">EN</span>
+            </button>
+          </header>
         </div>
 
-        <button type="button" id="lang-toggle" class="lang-toggle" aria-label="Switch language">
-          <span class="lang-option" data-lang="zh-CN" data-active="true">中文</span>
-          <span class="lang-option" data-lang="en" data-active="false">EN</span>
-        </button>
-      </header>
+        <div class="body">
+          <h1 id="onboarding-title" class="heading">选择打开方式</h1>
 
-      <main class="stage" id="app">
-        <section class="onboarding-container" aria-labelledby="onboarding-title">
-          <div class="onboarding-header">
-            <div class="app-emblem" aria-hidden="true">
-              <img class="boft-brand-icon" src="./boft-icon.png" alt="" />
-            </div>
-            <h1 id="onboarding-title" class="onboarding-title">选择打开方式</h1>
-            <p id="onboarding-subtitle" class="onboarding-subtitle">
-              每次启动可自由选择入口，桌面端、官方客户端与浏览器共用同一套本机后台与会话。
-            </p>
-          </div>
-
-          <div class="surface-grid" role="group" aria-labelledby="onboarding-title">
-            <button
-              type="button"
-              id="card-native-shell"
-              class="surface-card"
-              data-surface="native-shell"
-            >
-              <div class="card-head">
-                <span class="card-icon card-icon--brand" aria-hidden="true">
-                  <img class="boft-brand-icon" src="./boft-icon.png" alt="" />
-                </span>
-                <span id="native-badge" class="badge badge--neutral">独立窗口</span>
-              </div>
-
-              <h2 id="native-title" class="card-title">BOFT CLI 桌面端</h2>
-              <p id="native-summary" class="card-summary">轻量、低内存的独立原生桌面窗口</p>
-
-              <ul class="feature-list">
-                <li class="feature-item">
-                  <svg
-                    class="feature-check"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3.5 8.5 6.5 11.5 12.5 5" />
-                  </svg>
-                  <span id="native-point-1">轻量低内存，独立原生窗口体验</span>
-                </li>
-                <li class="feature-item">
-                  <svg
-                    class="feature-check"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3.5 8.5 6.5 11.5 12.5 5" />
-                  </svg>
-                  <span id="native-point-2">支持多 Agent 协作与丰富扩展</span>
-                </li>
-                <li class="feature-item">
-                  <svg
-                    class="feature-check"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3.5 8.5 6.5 11.5 12.5 5" />
-                  </svg>
-                  <span id="native-point-3">不依赖官方客户端更新，随时可用</span>
-                </li>
-              </ul>
-
-              <div class="card-footer">
-                <span id="native-cta">使用 BOFT CLI 桌面端</span>
-                <span class="card-action-indicator" aria-hidden="true">
-                  <span id="native-spinner" class="spinner" hidden></span>
-                  <svg
-                    id="native-arrow"
-                    class="card-arrow"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M3.5 8h9" />
-                    <path d="M8.5 4 12.5 8 8.5 12" />
-                  </svg>
-                </span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              id="card-codex-desktop"
-              class="surface-card"
-              data-surface="codex-desktop"
-            >
-              <div class="card-head">
-                <span class="card-icon card-icon--brand" aria-hidden="true">
-                  <img class="card-logo-img" src="./codex-desktop-logo.png" alt="" />
-                </span>
-                <span id="desktop-badge" class="badge badge--neutral">增强版</span>
-              </div>
-
-              <h2 id="desktop-title" class="card-title">官方 Codex Desktop</h2>
-              <p id="desktop-summary" class="card-summary">保留熟悉的官方桌面界面与注入增强</p>
-
-              <ul class="feature-list">
-                <li class="feature-item">
-                  <svg
-                    class="feature-check"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3.5 8.5 6.5 11.5 12.5 5" />
-                  </svg>
-                  <span id="desktop-point-1">保留熟悉的官方桌面界面与习惯</span>
-                </li>
-                <li class="feature-item">
-                  <svg
-                    class="feature-check"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3.5 8.5 6.5 11.5 12.5 5" />
-                  </svg>
-                  <span id="desktop-point-2">同样支持所有外部 Agent 会话</span>
-                </li>
-                <li class="feature-item">
-                  <svg
-                    class="feature-check"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3.5 8.5 6.5 11.5 12.5 5" />
-                  </svg>
-                  <span id="desktop-point-3">保持原生 Codex 路径与交互一致</span>
-                </li>
-              </ul>
-
-              <div id="desktop-unavailable" class="unavailable-note" hidden>
-                <svg
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="8" cy="8" r="6.25" />
-                  <path d="M8 5.2v3.3" />
-                  <circle cx="8" cy="10.9" r="0.5" fill="currentColor" stroke="none" />
-                </svg>
-                <span id="desktop-unavailable-text">未在本机检测到 Codex Desktop</span>
-              </div>
-
-              <div class="card-footer">
-                <span id="desktop-cta">使用官方 Codex Desktop</span>
-                <span class="card-action-indicator" aria-hidden="true">
-                  <span id="desktop-spinner" class="spinner" hidden></span>
-                  <svg
-                    id="desktop-arrow"
-                    class="card-arrow"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M3.5 8h9" />
-                    <path d="M8.5 4 12.5 8 8.5 12" />
-                  </svg>
-                </span>
-              </div>
-            </button>
-          </div>
-
-          <section class="web-access-bar" aria-labelledby="web-access-label">
-            <div class="web-access-info">
-              <span
-                id="web-status-dot"
-                class="web-status-dot"
-                data-running="false"
-                aria-hidden="true"
-              ></span>
-              <div class="web-access-text">
-                <div class="web-access-heading">
-                  <span id="web-access-label" class="web-access-label">Web 浏览器访问</span>
-                  <span id="web-access-status" class="web-access-status">按需启动</span>
-                </div>
-                <code id="web-access-url" class="web-access-url"
-                  >点击右侧启动或复制本机访问地址</code
-                >
-              </div>
-            </div>
-            <div class="web-access-actions">
-              <button type="button" id="web-copy-btn" class="web-action-btn">
-                <span id="web-copy-spinner" class="spinner" hidden></span>
-                <svg
-                  id="web-copy-icon"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect x="5.5" y="5.5" width="7.5" height="8" rx="1.6" />
-                  <path
-                    d="M10.5 5.5V3.9A1.4 1.4 0 0 0 9.1 2.5H4.4A1.4 1.4 0 0 0 3 3.9v6.2a1.4 1.4 0 0 0 1.4 1.4h1.1"
-                  />
-                </svg>
-                <svg
-                  id="web-copied-icon"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                  hidden
-                >
-                  <path d="M3.5 8.5 6.5 11.5 12.5 5" />
-                </svg>
-                <span id="web-copy-label">复制地址</span>
-              </button>
+          <div class="sync-zone" id="sync-zone">
+            <div class="cards-grid" id="cards-grid" role="group" aria-labelledby="onboarding-title">
+              <!-- Card 1: BOFT CLI Desktop -->
               <button
                 type="button"
-                id="web-open-btn"
-                class="web-action-btn web-action-btn--primary"
+                id="card-native-shell"
+                class="c-card"
+                data-surface="native-shell"
               >
-                <span id="web-open-spinner" class="spinner" hidden></span>
-                <svg
-                  id="web-open-icon"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M6.5 3.5H4A1.5 1.5 0 0 0 2.5 5v7A1.5 1.5 0 0 0 4 13.5h7a1.5 1.5 0 0 0 1.5-1.5V9.5"
-                  />
-                  <path d="M9.5 2.5h4v4" />
-                  <path d="M13.5 2.5 7.5 8.5" />
-                </svg>
-                <span id="web-open-label">浏览器打开</span>
+                <div class="c-card-top">
+                  <span class="icon-tile icon-tile--brand" aria-hidden="true">
+                    <img src="./boft-icon.png" alt="" draggable="false" />
+                  </span>
+                  <span class="c-card-top-r" aria-hidden="true">
+                    <span id="native-spinner" class="spinner" hidden></span>
+                    <svg
+                      id="native-arrow"
+                      class="arrow-ic"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M3.5 8h9" />
+                      <path d="M8.5 4 12.5 8 8.5 12" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="c-card-head">
+                  <h2 id="native-title" class="c-card-title">BOFT CLI 桌面端</h2>
+                  <span id="native-badge" class="c-card-tag">轻量</span>
+                </div>
+                <p id="native-summary" class="c-card-desc">独立低内存窗口，支持多 Agent 与扩展</p>
               </button>
+
+              <!-- Card 2: Codex Desktop -->
+              <button
+                type="button"
+                id="card-codex-desktop"
+                class="c-card"
+                data-surface="codex-desktop"
+              >
+                <div class="c-card-top">
+                  <span class="icon-tile icon-tile--codex" aria-hidden="true">
+                    <img src="./codex-desktop-logo.png" alt="" />
+                  </span>
+                  <span class="c-card-top-r" aria-hidden="true">
+                    <span id="desktop-spinner" class="spinner" hidden></span>
+                    <svg
+                      id="desktop-arrow"
+                      class="arrow-ic"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M3.5 8h9" />
+                      <path d="M8.5 4 12.5 8 8.5 12" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="c-card-head">
+                  <h2 id="desktop-title" class="c-card-title">Codex Desktop</h2>
+                  <span id="desktop-badge" class="c-card-tag">官方</span>
+                </div>
+                <p id="desktop-summary" class="c-card-desc">官方桌面界面，自动接入外部 Agent</p>
+                <div id="desktop-unavailable" class="unavailable-note" hidden>
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="8" cy="8" r="6.25" />
+                    <path d="M8 5.2v3.3" />
+                    <circle cx="8" cy="10.9" r="0.5" fill="currentColor" stroke="none" />
+                  </svg>
+                  <span id="desktop-unavailable-text">未在本机检测到 Codex Desktop</span>
+                </div>
+              </button>
+
+              <!-- Card 3: Web Browser -->
+              <div
+                id="card-web-browser"
+                class="c-card"
+                role="button"
+                tabindex="0"
+                data-surface="web"
+              >
+                <div class="c-card-top">
+                  <span class="icon-tile icon-tile--web" aria-hidden="true">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M3 12h18" />
+                      <path d="M12 3a13.5 13.5 0 0 1 0 18" />
+                      <path d="M12 3a13.5 13.5 0 0 0 0 18" />
+                    </svg>
+                  </span>
+                  <span class="c-card-top-r">
+                    <button type="button" id="web-copy-btn" class="copy-inline">
+                      <span id="web-copy-spinner" class="spinner" hidden></span>
+                      <svg
+                        id="web-copy-icon"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="5.5" y="5.5" width="7.5" height="8" rx="1.6" />
+                        <path
+                          d="M10.5 5.5V3.9A1.4 1.4 0 0 0 9.1 2.5H4.4A1.4 1.4 0 0 0 3 3.9v6.2a1.4 1.4 0 0 0 1.4 1.4h1.1"
+                        />
+                      </svg>
+                      <svg
+                        id="web-copied-icon"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                        hidden
+                      >
+                        <path d="M3.5 8.5 6.5 11.5 12.5 5" />
+                      </svg>
+                      <span id="web-copy-label">复制链接</span>
+                    </button>
+                    <span id="web-open-spinner" class="spinner" hidden></span>
+                    <svg
+                      id="web-open-arrow"
+                      class="arrow-ic"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3.5 8h9" />
+                      <path d="M8.5 4 12.5 8 8.5 12" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="c-card-head">
+                  <h2 id="web-access-label" class="c-card-title">Web 浏览器</h2>
+                  <span id="web-access-status" class="c-card-tag" data-running="false"
+                    >任意设备</span
+                  >
+                </div>
+                <p id="web-summary" class="c-card-desc">免装客户端，任意设备浏览器随时即用</p>
+              </div>
             </div>
-          </section>
+
+            <!-- Downward Converging Smooth Hairline Bezier Beam Stage -->
+            <div class="beam-band" id="beam-band" aria-hidden="true">
+              <svg>
+                <defs>
+                  <linearGradient id="bg-0" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0" />
+                    <stop offset="48%" stop-color="var(--accent)" stop-opacity="0.92" />
+                    <stop offset="82%" stop-color="var(--accent-bright)" stop-opacity="1" />
+                    <stop offset="100%" stop-color="var(--accent-bright)" stop-opacity="0" />
+                  </linearGradient>
+                  <linearGradient id="bg-1" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0" />
+                    <stop offset="48%" stop-color="var(--accent)" stop-opacity="0.92" />
+                    <stop offset="82%" stop-color="var(--accent-bright)" stop-opacity="1" />
+                    <stop offset="100%" stop-color="var(--accent-bright)" stop-opacity="0" />
+                  </linearGradient>
+                  <linearGradient id="bg-2" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0" />
+                    <stop offset="48%" stop-color="var(--accent)" stop-opacity="0.92" />
+                    <stop offset="82%" stop-color="var(--accent-bright)" stop-opacity="1" />
+                    <stop offset="100%" stop-color="var(--accent-bright)" stop-opacity="0" />
+                  </linearGradient>
+                </defs>
+                <path class="b-track" id="bt-0" />
+                <path class="b-track" id="bt-1" />
+                <path class="b-track" id="bt-2" />
+                <path class="b-hover" id="bh-0" />
+                <path class="b-hover" id="bh-1" />
+                <path class="b-hover" id="bh-2" />
+                <path class="b-glow" id="bgl-0" stroke="url(#bg-0)" />
+                <path class="b-core" id="bco-0" stroke="url(#bg-0)" />
+                <path class="b-glow" id="bgl-1" stroke="url(#bg-1)" />
+                <path class="b-core" id="bco-1" stroke="url(#bg-1)" />
+                <path class="b-glow" id="bgl-2" stroke="url(#bg-2)" />
+                <path class="b-core" id="bco-2" stroke="url(#bg-2)" />
+                <circle class="b-rip" id="br-0" r="3.5" />
+                <circle class="b-port" id="bp-0" r="3" />
+                <circle class="b-rip" id="br-1" r="3.5" />
+                <circle class="b-port" id="bp-1" r="3" />
+                <circle class="b-rip" id="br-2" r="3.5" />
+                <circle class="b-port" id="bp-2" r="3" />
+              </svg>
+            </div>
+
+            <!-- Bottom Sync Center Hub -->
+            <div class="hub-row">
+              <div class="sync-hub" id="sync-hub">
+                <span class="hub-core-dot" aria-hidden="true"></span>
+                <span class="hub-label" id="hub-label">Host</span>
+                <span class="hub-sep" aria-hidden="true"></span>
+                <span class="hub-sub" id="hub-sub">三端会话实时同步</span>
+              </div>
+            </div>
+          </div>
 
           <div
             id="feedback-banner"
@@ -364,36 +324,36 @@
             </a>
           </div>
 
-          <p class="onboarding-footnote">
-            <svg
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M3.5 5.5h8.2l-2-2" />
-              <path d="M12.5 10.5H4.3l2 2" />
-            </svg>
-            <span id="onboarding-footnote-text">
-              之后随时可在系统托盘或设置中切换，两个窗口共用同一批会话。
-            </span>
+          <div class="card-foot">
             <button
-              id="remember-choice-toggle"
-              class="remember-choice-toggle"
               type="button"
-              role="switch"
+              id="remember-choice-toggle"
+              class="remember-toggle"
+              role="checkbox"
               aria-checked="false"
             >
-              <span class="remember-choice-indicator" aria-hidden="true"></span>
-              <span id="remember-choice-label">记住本次选择</span>
+              <span class="remember-check" aria-hidden="true">
+                <svg
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M2.8 6.2 5 8.4 9.2 3.8" />
+                </svg>
+              </span>
+              <span id="remember-choice-label" class="remember-label">记住本次选择</span>
             </button>
-          </p>
-        </section>
-      </main>
-    </div>
+            <span class="foot-dot" aria-hidden="true">·</span>
+            <span id="onboarding-footnote-text" class="foot-hint">
+              系统托盘可随时切换窗口或完全退出
+            </span>
+          </div>
+        </div>
+      </section>
+    </main>
 
     <div id="preview-bar" class="preview-bar" hidden></div>
 

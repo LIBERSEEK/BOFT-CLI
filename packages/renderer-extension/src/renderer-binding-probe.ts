@@ -73,7 +73,6 @@ import {
   type ExternalModelControlView,
   type ExternalPermissionModeControlView,
 } from "./renderer-composer-dom.js";
-import { composerAccountCredits } from "./renderer-credits-control.js";
 import {
   hasNativeComposerRequest,
   NATIVE_COMPOSER_REQUEST_ATTRIBUTES,
@@ -543,12 +542,12 @@ export function restoredThreadOwnership(inspection: ThreadInspection): RestoredT
   if (route) {
     if (route.harnessId !== inspection.harnessId)
       throw new Error("Thread plugin identity mismatch");
-    const model = inspection.effectiveModel ?? route?.model;
+    const model = inspection.effectiveModel ?? route.model;
     const thinkingOptionId =
       inspection.availableThinkingOptions !== undefined
         ? selectableThinkingOptionId(inspection)
-        : (inspection.effectiveThinkingOptionId ?? route?.thinkingOptionId);
-    const permissionModeId = inspection.effectivePermissionModeId ?? route?.permissionModeId;
+        : (inspection.effectiveThinkingOptionId ?? route.thinkingOptionId);
+    const permissionModeId = inspection.effectivePermissionModeId ?? route.permissionModeId;
     return {
       agent: inspection.harnessId,
       ...(model ? { model } : {}),
@@ -730,12 +729,12 @@ export function restoredThreadOwnership(inspection: ThreadInspection): RestoredT
     if (!route || route.harnessId !== inspection.harnessId) {
       throw new Error(`${inspection.harnessId} Thread reported an incompatible transport Model`);
     }
-    const model = inspection.effectiveModel ?? route?.model;
+    const model = inspection.effectiveModel ?? route.model;
     const thinkingOptionId =
       inspection.availableThinkingOptions !== undefined
         ? selectableThinkingOptionId(inspection)
-        : (inspection.effectiveThinkingOptionId ?? route?.thinkingOptionId);
-    const permissionModeId = inspection.effectivePermissionModeId ?? route?.permissionModeId;
+        : (inspection.effectiveThinkingOptionId ?? route.thinkingOptionId);
+    const permissionModeId = inspection.effectivePermissionModeId ?? route.permissionModeId;
     return {
       agent: inspection.harnessId,
       ...(model ? { model } : {}),
@@ -2015,11 +2014,7 @@ export function installRendererBindingProbe(
   };
 
   const renderThreadUsage = (mounted: MountedComposer, result: ThreadUsageInspection): void => {
-    const accountCredits = composerAccountCredits(result.accountCredits);
-    const { accountCredits: _rawCredits, ...rest } = result;
-    const normalized: ThreadUsageInspection =
-      accountCredits === null ? rest : { ...rest, accountCredits };
-    if (updateComposerUsage(mounted, normalized) || mounted.renderPending) renderMounted(mounted);
+    if (updateComposerUsage(mounted, result) || mounted.renderPending) renderMounted(mounted);
     else mounted.control.credits.refreshCountdown();
   };
 
@@ -2102,8 +2097,6 @@ export function installRendererBindingProbe(
         if (!isCurrent() || result.harnessId !== agent) return;
         mounted.accountCredits = result.account?.credits ?? null;
       }
-      if (agent === "codex")
-        mounted.accountCredits = composerAccountCredits(mounted.accountCredits);
       mounted.draftUsageClient = client;
       renderMounted(mounted);
     } catch {
@@ -4570,16 +4563,6 @@ export function installRendererBindingProbe(
       if (!client?.setHarnessLaunchSettings) throw new Error("Launch settings are unavailable");
       return client.setHarnessLaunchSettings({ harnessId: harnessIdSchema.parse(agent), path });
     },
-    async getLongContext(hostId, agent) {
-      const client = modelClientForHost(hostId);
-      if (!client?.getHarnessLongContext) throw new Error("1M context is unavailable");
-      return client.getHarnessLongContext({ harnessId: harnessIdSchema.parse(agent) });
-    },
-    async setLongContext(hostId, agent, enabled) {
-      const client = modelClientForHost(hostId);
-      if (!client?.setHarnessLongContext) throw new Error("1M context is unavailable");
-      return client.setHarnessLongContext({ harnessId: harnessIdSchema.parse(agent), enabled });
-    },
     async openWebUi(hostId: string, agent: ExternalRendererAgent): Promise<void> {
       const state = hostHarnessAvailabilityState(hostId);
       const client = hostId === "local" ? modelClientForHost(hostId) : null;
@@ -4751,7 +4734,6 @@ export function installRendererBindingProbe(
       threadConfiguration: inherited?.threadConfiguration,
       sessionCatalog: inherited?.sessionCatalog,
       ...initialComposerUsage(inherited),
-      accountCredits: composerAccountCredits(inherited?.accountCredits),
       accountCreditsSupported: inherited?.accountCreditsSupported ?? false,
       hostId: inherited?.hostId ?? hostId,
       usageRequestGeneration: 0,

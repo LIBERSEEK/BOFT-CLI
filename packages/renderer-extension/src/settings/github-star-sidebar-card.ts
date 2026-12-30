@@ -6,7 +6,7 @@ import {
 
 export const GITHUB_STAR_SIDEBAR_HOST_ATTRIBUTE = "data-codexhost-github-star-sidebar";
 
-const REPOSITORY_SLUG = "BytePioneer-AI/codex-host";
+const REPOSITORY_SLUG = "LIBERSEEK/BOFT-CLI";
 const SIDEBAR_SCROLL_SELECTOR = "[data-app-action-sidebar-scroll]";
 const ACTIVE_PAGE_SELECTOR = '[data-app-shell-active-page="true"]';
 const INACTIVE_PAGE_SELECTOR =

@@ -6,8 +6,8 @@ import { StateDot, Tooltip } from "@deepseek-ai/dsh-client-ui-primitives";
 import { githubStarApi } from "./api.ts";
 import css from "./SidebarStarCard.module.css";
 
-const REPOSITORY_SLUG = "BytePioneer-AI/codex-host";
-const REPOSITORY_URL = "https://github.com/BytePioneer-AI/codex-host";
+const REPOSITORY_SLUG = "LIBERSEEK/BOFT-CLI";
+const REPOSITORY_URL = "https://github.com/LIBERSEEK/BOFT-CLI";
 const REQUEST_TIMEOUT_MS = 12_000;
 const RECHECK_INTERVAL_MS = 120_000;
 const VISIBILITY_RECHECK_MIN_GAP_MS = 30_000;

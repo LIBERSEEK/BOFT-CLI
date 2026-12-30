@@ -19,6 +19,7 @@ import {
   runWithConcurrencyLimit,
   writeAccountsPageSnapshot,
 } from "../../src/settings/accounts-cache.js";
+import { createAccountsSettingsPage } from "../../src/settings/accounts-page.js";
 import {
   createConnectionsSettingsPage,
   type RendererConnectionDiagnostics,
@@ -240,11 +241,11 @@ describe("Settings cross-tab caching and bounded probe concurrency", () => {
     scope2.dispose();
   });
 
-  it("tracks per-section freshness timestamps in accounts-cache snapshots", () => {
+  it("tracks per-section freshness timestamps, fetches missing codexUsage when codex is cached, and avoids settling failed probes", async () => {
     const doc = document.implementation.createHTMLDocument("accounts-per-section");
     const t0 = 1_700_000_000_000;
 
-    // Updating harnessAccounts at t0 + 40s must not renew codex/codexUsage/auth/plugins timestamps from t0.
+    // 1. Updating harnessAccounts at t0 + 40s must not renew codex/codexUsage/auth/plugins timestamps from t0.
     writeAccountsPageSnapshot(
       doc,
       {
@@ -285,6 +286,108 @@ describe("Settings cross-tab caching and bounded probe concurrency", () => {
       auth: false,
       plugins: false,
     });
+
+    // 2. When codex is fresh but codexUsage is missing/stale, mount skips listCodexAccounts() and calls inspectCodexAccountUsage().
+    const docUsage = document.implementation.createHTMLDocument("accounts-usage-backfill");
+    const now = Date.now();
+    writeAccountsPageSnapshot(
+      docUsage,
+      {
+        codex: {
+          accounts: [{ accountId: "acct-1", label: "a@example.com", email: "a@example.com" }],
+          currentAccountId: "acct-1",
+          phase: "ready",
+        },
+        settled: { codex: true, harnessAccounts: true, auth: true, plugins: true },
+        settledAt: {
+          codex: now,
+          harnessAccounts: now,
+          auth: now,
+          plugins: now,
+        },
+      },
+      now,
+    );
+    const listCodexAccounts = vi.fn(async () => ({
+      version: 2 as const,
+      currentAccountId: "acct-1",
+      phase: "ready" as const,
+      revision: 1,
+      instanceId: "host-1",
+      accounts: [{ accountId: "acct-1", label: "a@example.com", email: "a@example.com" }],
+    }));
+    const inspectCodexAccountUsage = vi.fn(async () => ({
+      accountId: "acct-1",
+      usage: null,
+      accountCredits: { usedPercent: 25, periodType: "five_hour" as const },
+      freshness: "live" as const,
+      observedAt: "2026-12-27T07:00:00.000Z",
+    }));
+    const page = createAccountsSettingsPage(
+      rendererSettingsMessages("zh-CN"),
+      () => ({ listCodexAccounts, inspectCodexAccountUsage }),
+      () => null,
+    );
+    const scope = new RendererSettingsPageScope();
+    const content = docUsage.createElement("div");
+    const cleanup = page.mount({
+      content,
+      signal: scope.signal,
+      runLatest: (op, handlers) => scope.runLatest(op, handlers),
+    });
+    await vi.waitFor(() => expect(inspectCodexAccountUsage).toHaveBeenCalledTimes(1));
+    expect(listCodexAccounts).not.toHaveBeenCalled();
+    cleanup?.();
+    scope.dispose();
+
+    // 3. Transient auth/harness/plugin failures must not mark sections settled or persist them as settled.
+    const docFail = document.implementation.createHTMLDocument("accounts-transient-fail");
+    const failingDiagnostics: RendererConnectionDiagnostics = {
+      snapshot: () => ({
+        adapter: { state: "ready", reason: "ready", modelUpdates: 0, hook: "request-bridge" },
+        hosts: [
+          {
+            hostId: "local",
+            active: true,
+            agents: [{ agent: "grok", availability: "ready", error: null }],
+          },
+        ],
+      }),
+      refresh: async () => undefined,
+      subscribe: () => () => undefined,
+    };
+    const failPage = createAccountsSettingsPage(
+      rendererSettingsMessages("zh-CN"),
+      () => ({
+        listCodexAccounts: vi.fn(async () => {
+          throw new Error("codex down");
+        }),
+        listHarnessAccountSources: vi.fn(async () => {
+          throw new Error("sources down");
+        }),
+        listHarnessAccounts: vi.fn(async () => {
+          throw new Error("accounts down");
+        }),
+        listHarnessPlugins: vi.fn(async () => {
+          throw new Error("plugins down");
+        }),
+        harnessAuth: vi.fn(async () => {
+          throw new Error("temporary network error");
+        }),
+      }),
+      () => failingDiagnostics,
+    );
+    const failScope = new RendererSettingsPageScope();
+    const failContent = docFail.createElement("div");
+    const failCleanup = failPage.mount({
+      content: failContent,
+      signal: failScope.signal,
+      runLatest: (op, handlers) => failScope.runLatest(op, handlers),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(readAccountsPageSnapshot(docFail)).toBeNull();
+    failCleanup?.();
+    failScope.dispose();
   });
 
   it("invalidates delegation catalog cache on Connections explicit refresh and clears accounts snapshot on Connections auth change", async () => {

@@ -44,20 +44,6 @@ export function rendererCreditsTone(usedPercent: number): RendererCreditsTone {
   return "ok";
 }
 
-export function formatAccountCreditsBalance(remaining: number, unit: string): string {
-  const amount = Number.isInteger(remaining)
-    ? remaining.toLocaleString("en-US")
-    : remaining.toLocaleString("en-US", {
-        maximumFractionDigits: 4,
-        minimumFractionDigits: 0,
-      });
-  const normalized = unit.trim();
-  if (!normalized || normalized.toUpperCase() === "USD" || normalized === "$") {
-    return `$${amount}`;
-  }
-  return `${amount} ${normalized}`;
-}
-
 interface RendererCreditsMessages {
   readonly remaining: string;
   readonly resets: string;
@@ -290,21 +276,9 @@ function renderCreditsHeader(
     left.append(renderResetLine(credits.resetsAt, "11px", locale, messages));
   }
 
-  if (credits.usedPercent === undefined) {
-    const creditBalance = formatAccountCreditBalance(credits.creditBalance, locale);
-    if (creditBalance) {
-      const value = document.createElement("span");
-      value.textContent = `${messages.remaining} ${creditBalance}`;
-      value.style.fontSize = "13px";
-      value.style.fontWeight = "600";
-      value.style.fontVariantNumeric = "tabular-nums";
-      left.append(value);
-    }
-    wrapper.append(top);
-    return wrapper;
-  }
-  const color = toneColor(rendererCreditsTone(credits.usedPercent));
-  const remaining = remainingPercent(credits.usedPercent);
+  const usedPercent = credits.usedPercent ?? 0;
+  const color = toneColor(rendererCreditsTone(usedPercent));
+  const remaining = remainingPercent(usedPercent);
   const percent = document.createElement("span");
   percent.style.display = "inline-flex";
   percent.style.alignItems = "baseline";
@@ -476,22 +450,11 @@ function renderDetails(
   const messages = rendererCreditsMessages(locale);
   const creditBalanceText = formatAccountCreditBalance(credits.creditBalance, locale);
   if (credits.usedPercent === undefined) {
-    const amount =
-      credits.remaining === undefined || !credits.unit
-        ? (formatAccountCreditBalance(credits.creditBalance, locale) ?? "")
-        : formatAccountCreditsBalance(credits.remaining, credits.unit);
     popover.style.backgroundImage = "";
     popover.setAttribute("aria-label", messages.details);
     popover.replaceChildren();
-    if (amount) {
-      const header = document.createElement("div");
-      header.textContent = `${messages.remaining} ${amount}`;
-      header.style.fontSize = "13px";
-      header.style.fontWeight = "600";
-      popover.append(header);
-    }
     if (creditBalanceText) {
-      popover.append(renderCreditBalanceFooter(creditBalanceText, messages, Boolean(amount)));
+      popover.append(renderCreditBalanceFooter(creditBalanceText, messages, false));
     }
     return;
   }
@@ -521,8 +484,9 @@ function renderDetails(
     const lastTile = tiles.at(-1);
     if (lastTile) lastTile.style.marginBottom = "0";
     popover.append(...tiles);
-    if (creditBalanceText)
+    if (creditBalanceText) {
       popover.append(renderCreditBalanceFooter(creditBalanceText, messages, true));
+    }
     return;
   }
 
@@ -564,8 +528,9 @@ function renderDetails(
     group.append(...tiles);
     popover.append(group);
   });
-  if (creditBalanceText)
+  if (creditBalanceText) {
     popover.append(renderCreditBalanceFooter(creditBalanceText, messages, true));
+  }
 }
 
 function popoverIsOpen(popover: HTMLDivElement): boolean {
@@ -758,24 +723,6 @@ export function mountRendererCreditsControl(composerId: string): RendererCredits
   return control;
 }
 
-/**
- * Composer only shows ChatGPT/Auth plan usage. API remaining-balance chips
- * belong on the Accounts settings page, not next to the input — including
- * when Codex has a single API Account and the picker does not expand.
- */
-export function composerCreditsChipVisible(
-  accountCredits: AccountCreditsSnapshot | null,
-): accountCredits is AccountCreditsSnapshot & { usedPercent: number } {
-  return accountCredits !== null && accountCredits.remaining === undefined;
-}
-
-export function composerAccountCredits(
-  accountCredits: AccountCreditsSnapshot | null | undefined,
-): AccountCreditsSnapshot | null {
-  const credits = accountCredits ?? null;
-  return composerCreditsChipVisible(credits) ? credits : null;
-}
-
 /** Provider-reported amount with its currency; an unknown code falls back to `amount CODE`. */
 export function formatRendererBalance(
   balance: AccountBalanceSnapshot,
@@ -876,31 +823,26 @@ export function renderRendererCreditsControl(
     closePopover(control);
     return false;
   }
-  if (accountCredits?.usedPercent === undefined) {
-    const creditText = formatAccountCreditBalance(accountCredits?.creditBalance, locale);
-    const remainingText =
-      accountCredits?.remaining !== undefined && accountCredits.unit
-        ? formatAccountCreditsBalance(accountCredits.remaining, accountCredits.unit)
-        : null;
-    const amount = creditText ?? remainingText;
-    if (!amount && accountBalance)
-      return renderRendererBalanceControl(control, accountBalance, locale);
-    if (!amount) {
+  if (accountCredits.usedPercent === undefined) {
+    const formatted = formatAccountCreditBalance(accountCredits.creditBalance, locale);
+    if (!formatted) {
       control.root.style.display = "none";
       closePopover(control);
       return false;
     }
     const messages = rendererCreditsMessages(locale);
-    const title = `${creditText ? messages.creditBalance : messages.remaining} ${amount}`;
+    const title = `${messages.creditBalance} ${formatted}`;
     const ringSlot = control.trigger.querySelector<HTMLElement>("[data-codexhost-credits-ring]");
     const label = control.trigger.querySelector<HTMLElement>("[data-codexhost-credits-label]");
     if (ringSlot) {
       ringSlot.replaceChildren();
-      ringSlot.hidden = true;
-      ringSlot.style.display = "none";
+      if (!ringSlot.hidden) ringSlot.hidden = true;
+      if (ringSlot.style && ringSlot.style.display !== "none") ringSlot.style.display = "none";
     }
-    if (label) label.textContent = amount;
-    control.root.setAttribute("data-codexhost-credits-mode", "balance");
+    if (label) label.textContent = formatted;
+    if (control.root.getAttribute?.("data-codexhost-credits-mode") !== "balance") {
+      control.root.setAttribute?.("data-codexhost-credits-mode", "balance");
+    }
     applyRendererTriggerChipSqueezeRoot(
       control.root,
       rendererCreditsBalanceTriggerMaxWidth(),
@@ -910,15 +852,8 @@ export function renderRendererCreditsControl(
     control.root.style.display = "inline-flex";
     control.trigger.setAttribute("aria-label", title);
     control.trigger.title = title;
-    renderDetails(control.popover, accountCredits!, locale);
+    renderDetails(control.popover, accountCredits, locale);
     return true;
-  }
-  if (!composerCreditsChipVisible(accountCredits)) {
-    if (accountBalance !== null)
-      return renderRendererBalanceControl(control, accountBalance, locale);
-    control.root.style.display = "none";
-    closePopover(control);
-    return false;
   }
   const remaining = remainingPercent(accountCredits.usedPercent);
   const percent = formatRendererCreditsPercent(remaining);

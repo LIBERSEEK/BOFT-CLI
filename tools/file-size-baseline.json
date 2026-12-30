@@ -64,6 +64,7 @@
     "packages/renderer-extension/src/renderer-binding-probe.ts": 5750,
     "packages/renderer-extension/src/renderer-delegation-mention.ts": 1838,
     "packages/renderer-extension/src/renderer-model-client.ts": 1684,
+    "packages/renderer-extension/src/settings/accounts-page.ts": 2182,
     "packages/renderer-extension/src/settings/connections-page.ts": 1821,
     "packages/renderer-extension/src/settings/contributors-pool-engine.ts": 2596,
     "packages/renderer-extension/src/settings/contributors-pool.ts": 1705,
