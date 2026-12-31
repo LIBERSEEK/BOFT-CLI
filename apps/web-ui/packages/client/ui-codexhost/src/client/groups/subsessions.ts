@@ -10,7 +10,7 @@ import type {
   SessionSummary,
 } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session/client";
-import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { SessionId } from "@deepseek-ai/dsh-session/types";
 import {
   resolveThreadLinkSessionId,
   threadReferenceUri,
@@ -70,6 +70,16 @@ export interface GroupRoomDelegatedThreadsSummary {
 function visiblePendingKind(kind: string | undefined): GroupSubsessionPendingKind | undefined {
   if (kind === "approval" || kind === "plan-review" || kind === "question") return kind;
   return undefined;
+}
+
+function toArchivedSessionIdSet(
+  archivedSessionIds?: readonly SessionId[] | ReadonlySet<string>,
+): ReadonlySet<string> | undefined {
+  if (archivedSessionIds === undefined) return undefined;
+  if (archivedSessionIds instanceof Set) {
+    return archivedSessionIds.size > 0 ? archivedSessionIds : undefined;
+  }
+  return archivedSessionIds.length > 0 ? new Set<string>(archivedSessionIds) : undefined;
 }
 
 function remoteSessionParts(sessionId: string): [string, string] | undefined {
@@ -228,7 +238,9 @@ export function deriveRoomDelegatedThreads(
   room: GroupRoom,
   sessionList: SessionListState,
   sessionStatuses: SessionStatusSnapshot,
+  archivedSessionIds?: readonly SessionId[] | ReadonlySet<string>,
 ): GroupRoomDelegatedThreadsSummary {
+  const archivedSet = toArchivedSessionIdSet(archivedSessionIds);
   const memberByKey = new Map<string, GroupMember>();
   for (const member of room.members) {
     if (member.status === "removed") continue;
@@ -274,6 +286,7 @@ export function deriveRoomDelegatedThreads(
 
   for (const summary of Object.values(sessionList.byId)) {
     if (summary === undefined || summary.origin === "subagent") continue;
+    if (archivedSet?.has(summary.id)) continue;
     const hostId = sessionHostId(summary);
     const selfKey = `${hostId}\0${summary.id}`;
     if (memberByKey.has(selfKey)) continue;
@@ -380,7 +393,9 @@ export function deriveRoomFormerSeatThreadActivity(
   room: GroupRoom,
   sessionList: SessionListState,
   sessionStatuses: SessionStatusSnapshot,
+  archivedSessionIds?: readonly SessionId[] | ReadonlySet<string>,
 ): GroupFormerSeatThreadActivitySummary {
+  const archivedSet = toArchivedSessionIdSet(archivedSessionIds);
   const currentMemberKeys = new Set<string>();
   for (const member of room.members) {
     if (member.status === "removed") continue;
@@ -394,6 +409,7 @@ export function deriveRoomFormerSeatThreadActivity(
     const hostId = memberHostId(member, room);
     for (const formerThreadId of member.formerThreadIds ?? []) {
       if (formerThreadId === member.threadId) continue;
+      if (archivedSet?.has(formerThreadId)) continue;
       const key = `${hostId}\0${formerThreadId}`;
       if (currentMemberKeys.has(key)) continue;
       if (seen.has(key)) continue;
@@ -410,29 +426,75 @@ export function deriveRoomFormerSeatThreadActivity(
   return { runningCount, needsYouCount };
 }
 
+/** Resolve viewer IDs once for the member tree, visibility and activity deduplication. */
+export function resolveSidebarRoom(room: GroupRoom) {
+  const seats = room.members
+    .filter((member) => member.status !== "removed")
+    .map((member) => {
+      const history = [...new Set(member.formerThreadIds ?? [])].filter(
+        (id) => id !== member.threadId,
+      );
+      if (!room.remote || !member.hostId) {
+        return {
+          member,
+          hostId: memberHostId(member, room),
+          threadId: SessionId(member.threadId),
+          formerThreadIds: history.map(SessionId),
+        };
+      }
+      // The owner's peer IDs are not in the viewer's namespace, even when equal.
+      const direct = room.remote.memberHostIds?.[member.hostId];
+      const remote = member.remote?.hostId === direct ? member.remote : undefined;
+      const online = direct === "local" || remote?.online === true;
+      const resolve = (id: string) => {
+        const target = groupThreadTarget(room, id);
+        if (!target || target === id || (remoteSessionHostIdOf(target) ?? "local") !== direct)
+          return undefined;
+        return SessionId(target);
+      };
+      const target = direct && online ? resolve(member.threadId) : undefined;
+      const directHostId = target && direct ? direct : null;
+      return {
+        member,
+        remote,
+        directHostId,
+        hostId: directHostId ?? `transitive:${room.remote.hostId}/${member.hostId}`,
+        threadId: target ?? SessionId(member.threadId),
+        formerThreadIds: target ? history.flatMap((id) => resolve(id) ?? []) : [],
+      };
+    });
+  return { room, seats };
+}
+
+export function collectHiddenGroupThreadIdsByRoom(
+  rooms: readonly GroupRoom[],
+  sessionList?: SessionListState,
+): ReadonlyMap<string, readonly SessionId[]> {
+  return collectHiddenSidebarThreads(rooms.map(resolveSidebarRoom), sessionList);
+}
+
 /**
  * Resolve hidden member thread IDs and all their recursive delegated descendants per room.
  * Members visible in any room (`showInSidebar !== false`) and descendants rooted under a visible
  * member are kept visible and excluded from the hidden sets.
  */
-export function collectHiddenGroupThreadIdsByRoom(
-  rooms: readonly GroupRoom[],
+export function collectHiddenSidebarThreads(
+  rooms: readonly ReturnType<typeof resolveSidebarRoom>[],
   sessionList?: SessionListState,
 ): ReadonlyMap<string, readonly SessionId[]> {
   const visibleKeys = new Set<string>();
   const hiddenRoomsByKey = new Map<string, Set<string>>();
   const perRoom = new Map<string, Set<SessionId>>();
 
-  for (const room of rooms) {
+  for (const { room, seats } of rooms) {
     const roomHidden = new Set<SessionId>();
     perRoom.set(room.roomId, roomHidden);
-    for (const member of room.members) {
-      if (member.status === "removed") continue;
-      const key = `${memberHostId(member, room)}\0${member.threadId}`;
+    for (const { member, hostId, threadId } of seats) {
+      const key = `${hostId}\0${threadId}`;
       if (member.showInSidebar !== false) {
         visibleKeys.add(key);
       } else {
-        roomHidden.add(member.threadId as SessionId);
+        roomHidden.add(threadId);
         let owners = hiddenRoomsByKey.get(key);
         if (owners === undefined) {
           owners = new Set<string>();

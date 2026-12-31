@@ -473,6 +473,7 @@ export function syncBrand(root, { check = false } = {}) {
         "**/node_modules",
         "**/dist",
         "**/build",
+        "apps/web-ui/**/lib",
         "**/coverage",
         "**/vendor",
         "**/{docs,test,tests,__tests__,fixtures,__fixtures__}",

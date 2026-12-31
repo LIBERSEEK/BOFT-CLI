@@ -138,6 +138,11 @@
       "reason": "开发者诊断日志。"
     },
     {
+      "file": "crates/platform/src/app_proxy.rs",
+      "textPrefixes": ["codexhost: could not read ", "codexhost: ignored "],
+      "reason": "应用代理配置读取诊断日志。"
+    },
+    {
       "file": "crates/platform/src/proxy_environment.rs",
       "textPrefixes": ["codexhost: automatic macOS proxy", "codexhost: could not read "],
       "reason": "系统代理探测诊断日志。"

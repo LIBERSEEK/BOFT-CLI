@@ -59,13 +59,13 @@ import {
   canAccessGroupSharedMemory,
   canConfigureGroupSharedMemoryMaxBytes,
   canToggleMemberSidebarVisibility,
+  deriveMemberCwdMap,
   deriveMemberRuntimeStatus,
   deriveRoomDelegatedThreads,
   deriveRoomNeedsYou,
   isGroupThreadTargetOffline,
   isMemberHostOffline,
   isRemoteGroupPeerOffline,
-  isSameStringMap,
   isUnindexedRemoteGroupThread,
   visibleRoomMembers,
 } from "./derive.ts";
@@ -75,6 +75,7 @@ import {
   type MemberPreviewControl,
   type PreviewSlot,
 } from "./GroupMemberPreview.tsx";
+import { GroupReplyWarning } from "./GroupReplyWarning.tsx";
 import { GroupChatHeader } from "./GroupChatHeader.tsx";
 import { GroupUsagePopover } from "./GroupUsagePopover.tsx";
 import { createMemberOrder } from "./group-members.ts";
@@ -99,6 +100,7 @@ import {
   GroupTimeline,
   type GroupOpenFileHandler,
   type GroupRevealAnnotationRequest,
+  type GroupExternalLinks,
 } from "./GroupTimeline.tsx";
 import {
   GroupLiveObserver,
@@ -171,6 +173,7 @@ export interface GroupChatPageFace {
   readonly gitStore?: GitSummaryStoreLike | undefined;
   readonly sharedMemoryActive?: HostObservable<boolean> | undefined;
   readonly openSharedMemory?: ((roomId: string) => Promise<boolean> | boolean) | undefined;
+  readonly externalLinks?: GroupExternalLinks | undefined;
   readonly hideLocalFileActions?: boolean | undefined;
   readonly voice?: VoiceInputLike | undefined;
   readonly voiceT?: TranslateNS<"codexhostImport"> | undefined;
@@ -211,6 +214,7 @@ export function GroupChatPage({
   gitStore,
   sharedMemoryActive,
   openSharedMemory,
+  externalLinks,
   hideLocalFileActions,
   voice,
   voiceT,
@@ -519,22 +523,7 @@ export function GroupChatPage({
 
   const prevMemberCwdMapRef = useRef<ReadonlyMap<string, string>>(new Map());
   const memberCwdMap = useMemo<ReadonlyMap<string, string>>(() => {
-    const next = new Map<string, string>();
-    if (room !== undefined) {
-      for (const member of room.members) {
-        const cwd = sessionList.byId[member.threadId as SessionId]?.cwd;
-        if (cwd !== undefined) next.set(member.threadId, cwd);
-      }
-      for (const msg of messages) {
-        const tid = msg.senderThreadId;
-        if (tid === undefined || next.has(tid)) continue;
-        const cwd = sessionList.byId[tid as SessionId]?.cwd;
-        if (cwd !== undefined) next.set(tid, cwd);
-      }
-    }
-    if (isSameStringMap(prevMemberCwdMapRef.current, next)) {
-      return prevMemberCwdMapRef.current;
-    }
+    const next = deriveMemberCwdMap(room, messages, sessionList, prevMemberCwdMapRef.current);
     prevMemberCwdMapRef.current = next;
     return next;
   }, [room, messages, sessionList]);
@@ -885,8 +874,13 @@ export function GroupChatPage({
     () =>
       room === undefined
         ? undefined
-        : deriveRoomDelegatedThreads(room, sessionList, sessionStatuses),
-    [room, sessionList, sessionStatuses],
+        : deriveRoomDelegatedThreads(
+            room,
+            sessionList,
+            sessionStatuses,
+            workspacesSnapshot.archivedSessionIds,
+          ),
+    [room, sessionList, sessionStatuses, workspacesSnapshot.archivedSessionIds],
   );
 
   const gitBackingSessionId = useMemo(() => {
@@ -1912,6 +1906,7 @@ export function GroupChatPage({
             t={t}
           />
 
+          <GroupReplyWarning room={room} groupStore={groupStore} t={t} />
           {stopRoomError !== null && (
             <div className={css.stopErrorBar} role="alert" data-group-stop-error-banner="true">
               <div className={css.stopErrorItem}>
@@ -2018,6 +2013,7 @@ export function GroupChatPage({
                 onReply={handleReply}
                 onFollowingTailChange={setFollowingTail}
                 onOpenFile={openFile}
+                {...externalLinks}
                 hideLocalFileActions={hideLocalFileActions ?? room.remote !== undefined}
                 selectedSenderIds={selectedSenderIds}
                 selectedSenderSummary={selectedSenderSummary}
@@ -2172,6 +2168,7 @@ export function GroupChatPage({
             onClose={handleCloseFallbackMemory}
             onNotify={handleMemoryNotify}
             onJumpThread={handleJumpThread}
+            onOpenExternalLink={externalLinks?.onOpenExternalLink}
             sessionCatalog={sessionCatalog}
             t={t}
           />

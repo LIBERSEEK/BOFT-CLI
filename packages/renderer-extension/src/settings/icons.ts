@@ -30,6 +30,7 @@ import GripVertical from "lucide/dist/esm/icons/grip-vertical.mjs";
 import Handshake from "lucide/dist/esm/icons/handshake.mjs";
 import Heart from "lucide/dist/esm/icons/heart.mjs";
 import Info from "lucide/dist/esm/icons/info.mjs";
+import KeyRound from "lucide/dist/esm/icons/key-round.mjs";
 import Languages from "lucide/dist/esm/icons/languages.mjs";
 import LayoutDashboard from "lucide/dist/esm/icons/layout-dashboard.mjs";
 import LayoutGrid from "lucide/dist/esm/icons/layout-grid.mjs";
@@ -87,6 +88,7 @@ export const RENDERER_SETTINGS_ICON_NAMES = [
   "schedules",
   "about",
   "info",
+  "key-round",
   "external-link",
   "receipt",
   "refresh",
@@ -178,6 +180,7 @@ const iconNodes = {
   schedules: CalendarClock,
   about: Info,
   info: Info,
+  "key-round": KeyRound,
   "external-link": ExternalLink,
   receipt: ReceiptText,
   refresh: RefreshCw,

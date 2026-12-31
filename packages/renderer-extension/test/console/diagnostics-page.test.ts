@@ -99,7 +99,7 @@ describe("overview startup diagnostics", () => {
     refresh?.();
     const ready = JSON.stringify(replaceChildren.mock.calls.at(-1));
     expect(ready).toContain("BOFT CLI 正在运行");
-    expect(ready).not.toContain('"label":[null,"启动 codexhost"]');
+    expect(ready).not.toContain('"label":[null,"启动 BOFT CLI"]');
     expect(ready).toContain("打开 Web");
   });
 

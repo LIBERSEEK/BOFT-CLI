@@ -33,6 +33,19 @@ interface ModelInspectionRecovery {
   retryAfter?: number;
 }
 
+function setupReasonOf(
+  code: string,
+): "authenticationRequired" | "configurationRequired" | "credentialAccessRequired" | undefined {
+  if (
+    code === "authenticationRequired" ||
+    code === "configurationRequired" ||
+    code === "credentialAccessRequired"
+  ) {
+    return code;
+  }
+  return undefined;
+}
+
 function isTransientModelFailure(inspection: HarnessInspection): boolean {
   return (
     inspection.status !== "ready" &&
@@ -248,6 +261,24 @@ export class ChHarnessCatalog {
     this.modelRecoveries.delete(id);
   }
 
+  /** Decides how a completed catalog inspection can recover when it is not ready. */
+  private recordModelFailure(id: string, key: string, result: HarnessInspection): void {
+    if (result.status === "ready" || result.status === "notInstalled") return;
+    if (isTransientModelFailure(result)) {
+      const recovery: ModelInspectionRecovery = {};
+      this.modelRecoveries.set(id, recovery);
+      this.scheduleModelRecovery(id, key, recovery);
+      return;
+    }
+    // Installing, signing in, and authorizing credentials need user action, so
+    // these failures are not retried in the background. They still expire: a
+    // later lookup after the cooldown re-inspects, because the native CLI can
+    // recover on its own (for example a silent credential refresh after the
+    // network changes) without any action inside CodexHost.
+    this.cancelModelRecovery(id);
+    this.modelRecoveries.set(id, { retryAfter: Date.now() + MODEL_RECOVERY_COOLDOWN_MS });
+  }
+
   private scheduleModelRecovery(
     id: string,
     key: string,
@@ -287,6 +318,7 @@ export class ChHarnessCatalog {
     this.inspections.set(key, Promise.resolve(result));
     this.resolvedInspections.set(key, result);
     this.inFlightModels = undefined;
+    this.recordModelFailure(id, key, result);
     this.events.emit("codexhost/harness-inspection-changed");
   }
   inspectPreferWarmed(
@@ -312,6 +344,7 @@ export class ChHarnessCatalog {
   ): Promise<HarnessInspection> {
     const key = JSON.stringify([id, cwd]);
     const retryCredentials = refresh === "re-detect";
+    let cooldownExpired = false;
     if (refresh) {
       const pending = this.pendingRefreshes.get(id);
       if (pending && this.inspections.get(key) === pending.inspection) {
@@ -326,6 +359,7 @@ export class ChHarnessCatalog {
       this.cancelModelRecovery(id);
       this.inspections.delete(key);
       this.resolvedInspections.delete(key);
+      cooldownExpired = true;
     }
     let inspection = this.inspections.get(key);
     if (!inspection) {
@@ -360,15 +394,12 @@ export class ChHarnessCatalog {
             this.resolvedInspections.delete(key);
           } else if (this.inspections.get(key) === inspection) {
             this.resolvedInspections.set(key, result);
-            if (
-              cwd === undefined &&
-              id !== "codex" &&
-              !this.closed &&
-              isTransientModelFailure(result)
-            ) {
-              const recovery: ModelInspectionRecovery = {};
-              this.modelRecoveries.set(id, recovery);
-              this.scheduleModelRecovery(id, key, recovery);
+            if (cwd === undefined && id !== "codex" && !this.closed) {
+              this.recordModelFailure(id, key, result);
+              // A lookup after the cooldown recovered a previously failed Harness:
+              // tell other open selectors to re-read the catalog.
+              if (cooldownExpired && result.status === "ready")
+                this.events.emit("codexhost/harness-inspection-changed");
             }
           }
           return result;
@@ -701,20 +732,21 @@ export class ChHarnessCatalog {
     );
     const projectHarness = ready.find((value) => value.id === projectHarnessId);
     const first = projectHarness ?? ready[0];
-    const failures = values.flatMap(({ id, name, inspection }) =>
-      inspection.status !== "ready" && inspection.status !== "notInstalled"
-        ? [
-            {
-              id,
-              name,
-              message: inspection.error.message,
-              ...(inspection.error.code === "credentialAccessRequired"
-                ? { credentialAccessRequired: true as const }
-                : {}),
-            },
-          ]
-        : [],
-    );
+    const failures = values.flatMap(({ id, name, inspection }) => {
+      if (inspection.status === "ready" || inspection.status === "notInstalled") return [];
+      const setupReason = setupReasonOf(inspection.error.code);
+      return [
+        {
+          id,
+          name,
+          message: inspection.error.message,
+          ...(setupReason ? { setupReason } : {}),
+          ...(inspection.error.code === "credentialAccessRequired"
+            ? { credentialAccessRequired: true as const }
+            : {}),
+        },
+      ];
+    });
     const notInstalled = values.flatMap(({ id, name, links, inspection }) => {
       if (inspection.status !== "notInstalled") return [];
       const installUrl = links?.installation ?? links?.documentation ?? links?.website;
@@ -726,8 +758,8 @@ export class ChHarnessCatalog {
       const ref = defaultModel ?? models[0]?.ref;
       if (ref) selection = { provider: first.id, model: harnessModelRefKey(ref) };
     }
-    // Keep the targeted authorization action reachable even with no routable Harness.
-    if (!selection && !failures.some((failure) => failure.credentialAccessRequired)) {
+    // Keep login, configuration, and authorization actions reachable even with no routable Harness.
+    if (!selection && !failures.some((failure) => failure.setupReason)) {
       const detail = failures.map((failure) => `${failure.name}: ${failure.message}`).join("; ");
       throw new RpcError("host/no-harness", detail || "CH has no ready session Harness.");
     }
