@@ -1305,9 +1305,8 @@ describe("DeepSeek Harness Modern Session", () => {
     stream.start("attempt-1", 2);
     stream.chunk({ type: "reasoning-delta", index: 0, text: "think" });
     stream.chunk({ type: "text-delta", index: 1, text: "done" });
-    const usage = { inputTokens: 2, outputTokens: 1, cacheReadTokens: 0 };
-    stream.chunk({ type: "usage", usage });
-    test.feed.push(assistantMessage(3, "done", "think", usage));
+    stream.chunk({ type: "usage", usage: { inputTokens: 2, outputTokens: 1 } });
+    test.feed.push(assistantMessage(3, "done", "think"));
     stream.commit(3);
     test.feed.push(
       event(4, "tool/call", {
@@ -2595,7 +2594,7 @@ describe("DeepSeek Harness Modern Session", () => {
         step: 1,
         stream: [{ type: "chunk", time: 1_000 + seq, chunk: { type: "usage", usage } }],
       });
-    test.feed.push(attempt(3, { inputTokens: 4, outputTokens: 2, cacheReadTokens: 0 }));
+    test.feed.push(attempt(3, { inputTokens: 4, outputTokens: 2 }));
     test.feed.push(attempt(4, { inputTokens: "broken", outputTokens: 99 }));
     const settled = finalAssistantMessage(5, 1, "done", "think");
     test.feed.push({

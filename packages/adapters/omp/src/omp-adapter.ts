@@ -1208,10 +1208,6 @@ class OmpHarnessSession implements HarnessSession {
     }
   }
 
-  refreshUsage(): Promise<void> {
-    return this.#refreshUsage(this.#active?.command.turnId);
-  }
-
   execute(command: TurnStartCommand): Promise<HarnessResult<TurnStartAccepted>>;
   execute(command: TurnSteerCommand): Promise<HarnessResult<TurnSteerAccepted>>;
   execute(command: TurnCancelCommand): Promise<HarnessResult<TurnCancelAccepted>>;

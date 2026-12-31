@@ -384,7 +384,6 @@ describe("Settings → Agents Codex engine row and inspector", () => {
     const diagnostics = makeDiagnostics({
       codex: { availability: "notInstalled", status: notInstalledStatus, error: null },
       codexInstallation,
-      refreshCodex: async () => {},
     });
     const mounted = mountConnectionsPage(diagnostics, "zh-CN");
     try {
@@ -400,20 +399,10 @@ describe("Settings → Agents Codex engine row and inspector", () => {
       codexRow?.click();
 
       await vi.waitFor(() => {
-        expect(mounted.root.textContent).toContain("0.172.0");
+        expect(mounted.root.querySelector('[data-codex-action="install"]')).not.toBeNull();
       });
       expect(mounted.root.textContent).toContain("npm install -g @openai/codex");
       expect(mounted.root.textContent).toContain("brew install --cask codex");
-
-      const findRecheck = () =>
-        mounted.root.querySelector<HTMLButtonElement>(
-          '.settings-connection-inspector__body [data-codex-action="recheck"]',
-        );
-      const recheck = findRecheck();
-      if (!recheck) throw new Error("Codex recheck is missing");
-      recheck.click();
-      expect(recheck.disabled).toBe(true);
-      await vi.waitFor(() => expect(findRecheck()?.disabled).toBe(false));
 
       const installButton = mounted.root.querySelector<HTMLButtonElement>(
         '[data-codex-action="install"]',

@@ -229,12 +229,10 @@ function conversationMessages(values: unknown[], sessionId: string): ClaudeHisto
       if (!queued) continue;
       if (ids.has(queued.uuid)) throw new Error("Claude history contains duplicate message IDs");
       ids.add(queued.uuid);
-      const timestampMs = parseTimestampMs(value.timestamp);
       messages.push({
         type: "steering",
         uuid: queued.uuid,
         sourceUuid: queued.sourceUuid,
-        ...(timestampMs === undefined ? {} : { timestampMs }),
         message: { role: "user", content: queued.prompt },
         failed: false,
         nested: false,

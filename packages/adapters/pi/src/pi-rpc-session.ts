@@ -2189,21 +2189,10 @@ export class PiRpcSession {
   }
 
   #handleResponse(value: Record<string, unknown>): void {
-    let id = typeof value.id === "string" ? value.id : undefined;
-    if (id === undefined) {
-      const { command } = value;
-      if (
-        value.success !== false ||
-        typeof command !== "string" ||
-        value.error !== "Unknown command: " + command
-      ) {
-        this.#fail(new PiRpcFaultError("protocolError", "Pi RPC response has no id"));
-        return;
-      }
-      // Pi omits the response ID for unknown commands. Match the oldest request for that command.
-      const match = [...this.#pending].find(([, pending]) => pending.command === command);
-      if (!match) return;
-      id = match[0];
+    const id = value.id;
+    if (typeof id !== "string") {
+      this.#fail(new PiRpcFaultError("protocolError", "Pi RPC response has no id"));
+      return;
     }
     const pending = this.#pending.get(id);
     if (!pending && this.#expired.delete(id)) return;
@@ -2255,14 +2244,8 @@ export class PiRpcSession {
 
   #updateTool(active: ActiveTurn, value: Record<string, unknown>): void {
     const callId = value.toolCallId;
-    if (typeof callId !== "string" || callId.length === 0) {
-      throw new PiRpcFaultError("protocolError", "Pi RPC returned an invalid Tool update");
-    }
-    // Pi allows tool_execution_update after tool_execution_end for async jobs;
-    // a late update references an already-completed call and is ignored.
-    if (!active.tools.has(callId)) return;
-    const outputResult = jsonValueSchema.safeParse(value.partialResult ?? null);
-    if (!outputResult.success) {
+    const outputResult = jsonValueSchema.safeParse(value.partialResult);
+    if (typeof callId !== "string" || !active.tools.has(callId) || !outputResult.success) {
       throw new PiRpcFaultError("protocolError", "Pi RPC returned an invalid Tool update");
     }
     active.onEvent({ type: "tool.updated", callId, output: outputResult.data });
@@ -2271,17 +2254,13 @@ export class PiRpcSession {
   #completeTool(active: ActiveTurn, value: Record<string, unknown>): void {
     const callId = value.toolCallId;
     const toolName = value.toolName;
-    if (typeof callId !== "string" || callId.length === 0) {
-      throw new PiRpcFaultError("protocolError", "Pi RPC returned an invalid Tool end");
-    }
-    const expectedName = active.tools.get(callId);
-    // A duplicate or late tool_execution_end for an unknown call is ignored.
-    if (expectedName === undefined) return;
     const result = jsonValueSchema.safeParse(value.result);
+    const expectedName = typeof callId === "string" ? active.tools.get(callId) : undefined;
     if (
+      typeof callId !== "string" ||
       typeof toolName !== "string" ||
       expectedName !== toolName ||
-      (value.isError !== undefined && typeof value.isError !== "boolean") ||
+      typeof value.isError !== "boolean" ||
       !result.success
     ) {
       throw new PiRpcFaultError("protocolError", "Pi RPC returned an invalid Tool end");
@@ -2292,7 +2271,7 @@ export class PiRpcSession {
       callId,
       toolName,
       result: result.data,
-      isError: value.isError === true,
+      isError: value.isError,
     });
   }
 

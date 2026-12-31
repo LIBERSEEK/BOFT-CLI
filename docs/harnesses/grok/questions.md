@@ -20,7 +20,7 @@ Grok Adapter 通过 ACP Client 的 `extMethod` 接收 `_x.ai/ask_user_question`�
 
 ## 计划审批
 
-Grok 的 ACP `_x.ai/exit_plan_mode` 通过同一提问通道显示计划内容。批准返回 `approved`，留在 Plan 模式或取消返回 `cancelled`。只有提供计划正文时才显示批准选项。取消 Turn 会立即撤回审批卡片并解除原生等待。
+Grok 在 Plan 模式写好计划后，会用 `_x.ai/exit_plan_mode` 请求批准，参数是 `sessionId`、`toolCallId` 和 `planContent`。Adapter 把计划正文作为一条消息放进对话，保留 Markdown 排版，再用同一提问通道给出两个固定选项：批准返回 `{ "outcome": "approved" }`，Grok 退出 Plan 模式并开始执行；留在 Plan 模式或取消返回 `{ "outcome": "cancelled" }`，Plan 模式保持不变。没有计划正文时不提供批准选项。
 
 ## 生命周期与限制
 
@@ -30,7 +30,7 @@ Grok 的 ACP `_x.ai/exit_plan_mode` 通过同一提问通道显示计划内容�
 
 **超时仍由 Grok 决定。** Adapter 不设置 Host `expiresAt`、不自动选择推荐项，也不把原生超时结果冒充用户回答。原生撤回通知无法区分超时和其他撤回原因，因此公共关闭原因记录为 `cancelled`。
 
-本实现不依赖 grokgod 的倒计时/活动续时补丁，不暴露其 timeout 元数据，也不发送活动续时请求。Grok 原生定时器仍可能结束提问；界面不显示倒计时。Plan 模式的普通提问不提供原生 TUI 的 Chat about this、Skip interview 等特殊动作。MCP `_x.ai/mcp/elicit` 不在此能力范围内。
+本实现不依赖 grokgod 的倒计时/活动续时补丁，不暴露其 timeout 元数据，也不发送活动续时请求。Grok 原生定时器仍可能结束提问；界面不显示倒计时。Plan 模式的提问只提供普通回答/取消，不提供原生 TUI 的 Chat about this、Skip interview 等特殊动作；计划审批不提供原生 TUI 的附带修改意见。MCP `_x.ai/mcp/elicit` 不在此能力范围内。
 
 Grok 插件需要升级；多选还要求 Host 与 Renderer 同时具备公共卡片支持，包括远程 Host。单独更新 Renderer 不能修复旧 Grok 插件的 Method not found。
 

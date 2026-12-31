@@ -369,7 +369,7 @@ function snapshotItems(
           arguments: call.arguments,
           ...(output ? { output } : {}),
         };
-    const toolFailed = nativeMessage.isError === true;
+    const toolSucceeded = nativeMessage.isError === false;
     const delegation = subagents?.project(
       call.name,
       nativeMessage,
@@ -378,16 +378,16 @@ function snapshotItems(
     );
     snapshots.push({
       item,
-      outcome: toolFailed
-        ? {
+      outcome: toolSucceeded
+        ? { status: "succeeded" }
+        : {
             status: "failed",
             error: {
               code: "nativeFailure",
               message: `Pi Tool '${call.name}' failed`,
               retryable: false,
             },
-          }
-        : { status: "succeeded" },
+          },
     });
     if (cwd) {
       for (const fileItem of historicalFileChanges(call, nativeMessage, item.itemId, cwd)) {

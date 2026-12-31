@@ -387,7 +387,7 @@ function renderConnectionInspector(
   refresh: () => void,
   getOpenExternalUrl?: () => ((url: string) => Promise<void>) | undefined,
   codexVersionPanel?: CodexEngineVersionPanel,
-  refreshCodex?: () => Promise<void> | void,
+  refreshCodex?: () => void,
   enablementElement?: HTMLElement,
 ): HarnessLaunchControls | null {
   const header = createInspectorHeader(document, item, messages);
@@ -1027,7 +1027,7 @@ export function createConnectionsSettingsPage(
       bindMoreDropTarget(groupDisclosure.element);
       bindMoreDropTarget(moreZone);
 
-      const runRefresh = (): Promise<void> | undefined => {
+      const runRefresh = (): void => {
         if (pending || !diagnostics) return;
         pending = true;
         refresh.disabled = true;
@@ -1036,7 +1036,7 @@ export function createConnectionsSettingsPage(
           createRendererSettingsIcon("diagnose", 16),
           messages.connectionRefreshing,
         );
-        return context.runLatest(() => diagnostics.refresh(undefined, "retry"), {
+        void context.runLatest(() => diagnostics.refresh(undefined, "retry"), {
           success() {
             installs?.clearErrors();
             pending = false;
@@ -1182,13 +1182,16 @@ export function createConnectionsSettingsPage(
           getOpenExternalUrl,
           codexVersionPanel,
           () => {
-            if (!currentDiagnostics?.refreshCodex) return runRefresh();
-            codexVersionPanel?.invalidate();
-            invalidateDelegationCatalogCache(document, "codex");
-            return currentDiagnostics
-              .refreshCodex(hostId)
-              .then(() => codexVersionPanel?.check({ force: true }))
-              .catch(() => undefined);
+            if (currentDiagnostics?.refreshCodex) {
+              codexVersionPanel?.invalidate();
+              invalidateDelegationCatalogCache(document, "codex");
+              void currentDiagnostics
+                .refreshCodex(hostId)
+                .then(() => codexVersionPanel?.check({ force: true }))
+                .catch(() => undefined);
+            } else {
+              runRefresh();
+            }
           },
           inspectorSwitch?.element,
         );

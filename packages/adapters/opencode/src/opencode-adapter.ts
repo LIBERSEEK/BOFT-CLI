@@ -439,11 +439,6 @@ class OpenCodeHarnessSession implements HarnessSession, OpenCodeTransportListene
     }
   }
 
-  refreshUsage(): Promise<void> {
-    if (this.#phase !== "open") return Promise.resolve();
-    return this.#refreshProjection(this.#active?.turnId);
-  }
-
   execute(command: TurnStartCommand): Promise<HarnessResult<TurnStartAccepted>>;
   execute(command: TurnSteerCommand): Promise<HarnessResult<TurnSteerAccepted>>;
   execute(command: TurnCancelCommand): Promise<HarnessResult<TurnCancelAccepted>>;

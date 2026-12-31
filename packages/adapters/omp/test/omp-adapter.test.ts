@@ -1467,33 +1467,6 @@ describe("OMP Adapter Session environment", () => {
     );
     await adapter.close();
   });
-
-  it("refreshes exact Usage on demand through the public refreshUsage contract", async () => {
-    const transport = new FakeOmpTransport();
-    vi.spyOn(transport, "getSessionUsage").mockResolvedValue({
-      inputTokens: 20,
-      outputTokens: 10,
-      totalTokens: 30,
-      contextUsedTokens: 40,
-      contextWindowTokens: 200,
-    });
-    const adapter = new OmpAdapter({}, { createTransport: () => transport });
-    const opened = await adapter.open({ kind: "create", cwd: "/synthetic" });
-    expect(opened.ok).toBe(true);
-    if (!opened.ok) return;
-    const iterator = opened.value.outputs[Symbol.asyncIterator]();
-
-    await opened.value.readSnapshot();
-    await expect(opened.value.refreshUsage?.()).resolves.toBeUndefined();
-    let usage = await nextEvent(iterator);
-    if (usage.type === "session.state.changed") usage = await nextEvent(iterator);
-    expect(usage).toMatchObject({
-      type: "session.usage.changed",
-      usage: { totalTokens: 30, contextUsedTokens: 40, contextWindowTokens: 200 },
-    });
-    await opened.value.close();
-    await adapter.close();
-  });
 });
 
 describe("OMP Adapter inspection", () => {
@@ -3418,31 +3391,8 @@ describe("OMP Adapter Subagents", () => {
         },
         {
           type: "message",
-          id: "tool-call",
-          parentId: "u1",
-          message: {
-            role: "assistant",
-            stopReason: "toolUse",
-            content: [
-              { type: "toolCall", id: "read-1", name: "read", arguments: { path: "a.txt" } },
-            ],
-          },
-        },
-        {
-          type: "message",
-          id: "tool-result",
-          parentId: "tool-call",
-          message: {
-            role: "toolResult",
-            toolCallId: "read-1",
-            toolName: "read",
-            content: [{ type: "text", text: "contents" }],
-          },
-        },
-        {
-          type: "message",
           id: "a1",
-          parentId: "tool-result",
+          parentId: "u1",
           message: {
             role: "assistant",
             stopReason: "stop",
@@ -3465,13 +3415,6 @@ describe("OMP Adapter Subagents", () => {
             {
               nativeTurnRef: { nativeTurnKey: "u1" },
               outcome: { status: "succeeded" },
-              items: [
-                {
-                  item: { type: "commandExecution" },
-                  outcome: { status: "succeeded" },
-                },
-                { item: { type: "agentMessage", text: "cold answer" } },
-              ],
             },
           ],
         },
