@@ -73,6 +73,7 @@ import {
   ANTIGRAVITY_MIN_ACP_VERSION,
   AntigravityTransportError,
   buildAntigravityOpenSessionInput,
+  normalizeAntigravityError,
   type AntigravityAcpAvailableModel,
   type AntigravityAcpConfigOption,
   type AntigravityAcpEvent,
@@ -222,27 +223,7 @@ function ok<T>(value: T): HarnessResult<T> {
 function err(code: HarnessError["code"], message: string, retryable = false): HarnessResult<never> {
   return { ok: false, error: { code, message, retryable } };
 }
-export function normalizeAntigravityError(error: unknown): HarnessError {
-  if (error instanceof AntigravityTransportError)
-    return {
-      code: error.toHarnessErrorCode(),
-      message: sanitizeDiagnosticTail(error.message),
-      retryable: error.retryable,
-      ...(error.diagnostic ? { diagnostic: sanitizeDiagnosticTail(error.diagnostic) } : {}),
-    };
-  const message = sanitizeDiagnosticTail(error instanceof Error ? error.message : String(error));
-  const code = (error as NodeJS.ErrnoException)?.code;
-  return {
-    code:
-      code === "ENOENT"
-        ? "notInstalled"
-        : /authenticat|sign.?in|login|credential/iu.test(message)
-          ? "authenticationRequired"
-          : "nativeFailure",
-    message,
-    retryable: false,
-  };
-}
+export { normalizeAntigravityError };
 function runQuotaCli(
   executable: string,
   args: readonly string[],
@@ -431,6 +412,7 @@ export class AntigravitySession implements HarnessSession {
   #startupCleanup: "released" | "uncertain" | undefined;
   #opening: Promise<void> | undefined;
   #transportAccount: string | undefined;
+  #recycleTransportBeforeNextTurn = false;
   #agyVersion: string | undefined;
   #sampling: Promise<void> = Promise.resolve();
   #availableModels: AntigravityAcpAvailableModel[] = [];
@@ -1848,16 +1830,27 @@ export class AntigravitySession implements HarnessSession {
     this.#resetSettlement();
     old.setSessionEventHandler(null);
     old.setSessionInteractionHandler(null);
-    await old.close();
-    this.#transport = undefined;
-    this.#resetCommandCatalog();
+    this.#recycleTransportBeforeNextTurn = false;
+    try {
+      await old.close();
+    } finally {
+      if (this.#transport === old) {
+        this.#transport = undefined;
+        this.#transportAccount = undefined;
+      }
+      this.#resetCommandCatalog();
+    }
   }
-  /** `agy acp` reads the Keyring only at spawn, so an account switched outside CodexHost needs a new process. */
-  async #recycleTransportIfAccountChanged(): Promise<void> {
+  /** `agy acp` caches auth state per process, so auth failures or external account switches need a fresh process once idle. */
+  async #recycleTransportIfNeeded(): Promise<void> {
     const transport = this.#transport;
+    if (!transport || this.#opening || this.#configurationQueue || this.hasBackgroundWork()) return;
+    if (this.#recycleTransportBeforeNextTurn) {
+      await this.#retireTransport(transport);
+      return;
+    }
     const spawnedAs = this.#transportAccount;
-    if (!transport || !spawnedAs || this.#opening || this.#configurationQueue) return;
-    if (this.hasBackgroundWork()) return;
+    if (!spawnedAs) return;
     const live = await this.#options.liveAccount?.();
     if (!live || live === spawnedAs || this.#transport !== transport) return;
     await this.#retireTransport(transport);
@@ -1868,7 +1861,7 @@ export class AntigravitySession implements HarnessSession {
     let confirmedCheckpoint: string | undefined;
     let mayWriteInput = true;
     try {
-      await this.#recycleTransportIfAccountChanged();
+      await this.#recycleTransportIfNeeded();
       await this.initialize();
       await this.#usageWork;
       await this.#wakes?.flush();
@@ -1977,11 +1970,11 @@ export class AntigravitySession implements HarnessSession {
           this.#schedules.reconcileCompletedTaskIds(ids);
           if (this.#isCurrent(turn) && turn.openReplies.size > 0) this.#syncReplyBoundaries(turn);
         },
-        canSettle: () =>
+        canSettle: (transcriptConfirmed) =>
           this.#isCurrent(turn) &&
           !turn.cancelled &&
           turn.promptPhase === "submitted" &&
-          this.#schedules.hasBlockingSchedules() &&
+          (this.#schedules.hasBlockingSchedules() || transcriptConfirmed) &&
           !this.#schedules.hasBlockingBackgroundCommands() &&
           !this.#subagents.running &&
           this.#pending.size === 0 &&
@@ -2150,17 +2143,28 @@ export class AntigravitySession implements HarnessSession {
       await this.#syncTurnCompactions(turn, true);
       this.#scheduleUsageRetry();
     } catch (error) {
+      const normalized = normalizeAntigravityError(error);
+      const transport = this.#transport;
       if (
         error instanceof AntigravityTransportError &&
-        (error.kind === "processExited" ||
-          error.kind === "protocolError" ||
-          this.#transport?.isClosed)
+        (error.kind === "processExited" || error.kind === "protocolError" || transport?.isClosed)
       ) {
         this.handleTransportFault(error);
+      } else if (
+        !turn.cancelled &&
+        normalized.code === "authenticationRequired" &&
+        !this.#closed &&
+        !this.#faulted &&
+        transport &&
+        !transport.isClosed
+      ) {
+        if (!this.hasBackgroundWork() && !transport.hasParkedPrompt?.()) {
+          await this.#retireTransport(transport).catch(() => undefined);
+        } else {
+          this.#recycleTransportBeforeNextTurn = true;
+        }
       }
-      outcome = turn.cancelled
-        ? { status: "cancelled" }
-        : { status: "failed", error: normalizeAntigravityError(error) };
+      outcome = turn.cancelled ? { status: "cancelled" } : { status: "failed", error: normalized };
     } finally {
       turn.backgroundWait?.stop();
       this.#usage?.endTurn();
@@ -2986,18 +2990,9 @@ export class AntigravityAdapter implements HarnessAdapter {
       probe.abort.abort();
     }
   }
-  #knownCatalog(cwd: string): HarnessModelCatalog | undefined {
-    const exact = this.#cache.get(`${path.resolve(cwd)}\0catalog`);
-    if (exact?.status === "ready" && exact.catalog.models.length > 0) return exact.catalog;
-    for (const [key, entry] of this.#cache) {
-      if (
-        key.endsWith("\0catalog") &&
-        entry.status === "ready" &&
-        entry.catalog.models.length > 0
-      ) {
-        return entry.catalog;
-      }
-    }
+  #knownCatalog(): HarnessModelCatalog | undefined {
+    const entry = this.#cache.get("catalog");
+    if (entry?.status === "ready" && entry.catalog.models.length > 0) return entry.catalog;
     return undefined;
   }
   async inspect(input: InspectHarnessInput = {}): Promise<HarnessInspection> {
@@ -3007,7 +3002,8 @@ export class AntigravityAdapter implements HarnessAdapter {
         error: { code: "invalidState", message: "Adapter is closed", retryable: false },
       };
     const cwd = path.resolve(input.cwd ?? process.cwd());
-    const key = `${cwd}\0${input.purpose ?? "catalog"}`;
+    // Antigravity version and model catalog are global/account-scoped, not cwd-scoped.
+    const key = input.purpose ?? "catalog";
     const cached = this.#cache.get(key);
     const inFlight = this.#inflight.get(key);
     if (!input.refresh && cached) return cached;
@@ -3189,7 +3185,7 @@ export class AntigravityAdapter implements HarnessAdapter {
       unattended,
       adapter: this.options,
       liveAccount: () => this.auth.liveAccountEmail(),
-      knownCatalog: () => this.#knownCatalog(input.cwd),
+      knownCatalog: () => this.#knownCatalog(),
       quota: {
         read: (modelId) => (this.#quota ? projectAntigravityQuota(this.#quota, modelId) : null),
         refresh: (options) => void this.#refreshQuota(false, options).catch(() => undefined),

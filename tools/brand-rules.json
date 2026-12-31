@@ -365,6 +365,11 @@
       "reason": "Agent 浏览器工具约束。"
     },
     {
+      "file": "packages/adapters/muse/src/muse-mapping.ts",
+      "texts": ["CodexHost"],
+      "reason": "MSP 协议握手 clientInfo。"
+    },
+    {
       "file": "packages/adapters/qwen-code/src/sdk-transport.ts",
       "texts": ["No active codexhost Turn"],
       "reason": "返回给 Qwen Agent 的工具调用拒绝原因。"

@@ -186,6 +186,9 @@ export class ChHarnessCatalog {
           this.refreshing.clear();
           this.inFlightModels = undefined;
           this.events.emit("codexhost/harness-inspection-changed");
+        } else if (sameResumeEpoch && this.clearFailedInspections()) {
+          this.inFlightModels = undefined;
+          this.events.emit("codexhost/harness-inspection-changed");
         }
       }
     });
@@ -256,6 +259,52 @@ export class ChHarnessCatalog {
     }
   }
 
+  /** Clears settled non-ready cwd inspections so a recovered Harness stops serving stale failures. */
+  private clearFailedCwdInspections(id: string, globalKey: string): void {
+    let cleared = false;
+    for (const [entryKey, entryResult] of this.resolvedInspections) {
+      if (entryKey === globalKey || entryResult.status === "ready") continue;
+      if (JSON.parse(entryKey)[0] !== id) continue;
+      const inspection = this.inspections.get(entryKey);
+      this.inspections.delete(entryKey);
+      this.resolvedInspections.delete(entryKey);
+      if (inspection) this.timedOutInspections.delete(inspection);
+      cleared = true;
+    }
+    if (cleared) {
+      this.invalidationGenerations.set(id, (this.invalidationGenerations.get(id) ?? 0) + 1);
+    }
+  }
+
+  /** Clears failed or timed-out caches on same-epoch reconnect while keeping ready and notInstalled entries warm. */
+  private clearFailedInspections(): boolean {
+    const clearedIds = new Set<string>();
+    for (const [key, result] of this.resolvedInspections) {
+      if (result.status === "ready" || result.status === "notInstalled") continue;
+      const inspection = this.inspections.get(key);
+      this.inspections.delete(key);
+      this.resolvedInspections.delete(key);
+      if (inspection) this.timedOutInspections.delete(inspection);
+      clearedIds.add(JSON.parse(key)[0] as string);
+    }
+    for (const [key, inspection] of this.inspections) {
+      if (!this.timedOutInspections.has(inspection)) continue;
+      this.inspections.delete(key);
+      this.timedOutInspections.delete(inspection);
+      clearedIds.add(JSON.parse(key)[0] as string);
+    }
+    for (const [key, result] of this.settledTimedOutInspections) {
+      if (result.status === "ready" || result.status === "notInstalled") continue;
+      this.settledTimedOutInspections.delete(key);
+      clearedIds.add(JSON.parse(key)[0] as string);
+    }
+    for (const id of clearedIds) {
+      this.cancelModelRecovery(id);
+      this.invalidationGenerations.set(id, (this.invalidationGenerations.get(id) ?? 0) + 1);
+    }
+    return clearedIds.size > 0;
+  }
+
   private cancelModelRecovery(id: string): void {
     clearTimeout(this.modelRecoveries.get(id)?.timer);
     this.modelRecoveries.delete(id);
@@ -270,8 +319,8 @@ export class ChHarnessCatalog {
       this.scheduleModelRecovery(id, key, recovery);
       return;
     }
-    // Installing, signing in, and authorizing credentials need user action, so
-    // these failures are not retried in the background. They still expire: a
+    // Sign-in, configuration, and credential authorization failures need user
+    // action, so they are not retried in the background. They still expire: a
     // later lookup after the cooldown re-inspects, because the native CLI can
     // recover on its own (for example a silent credential refresh after the
     // network changes) without any action inside CodexHost.
@@ -398,8 +447,10 @@ export class ChHarnessCatalog {
               this.recordModelFailure(id, key, result);
               // A lookup after the cooldown recovered a previously failed Harness:
               // tell other open selectors to re-read the catalog.
-              if (cooldownExpired && result.status === "ready")
+              if (cooldownExpired && result.status === "ready") {
+                this.clearFailedCwdInspections(id, key);
                 this.events.emit("codexhost/harness-inspection-changed");
+              }
             }
           }
           return result;
