@@ -431,19 +431,19 @@ function snapshotItems(
       }),
       ...(output ? { output: textContent(output.content) } : {}),
     };
-    const toolFailed = nativeMessage.isError === true;
+    const toolSucceeded = nativeMessage.isError === false;
     snapshots.push({
       item,
-      outcome: toolFailed
-        ? {
+      outcome: toolSucceeded
+        ? { status: "succeeded" }
+        : {
             status: "failed",
             error: {
               code: "nativeFailure",
               message: `Omp Tool '${call.name}' failed`,
               retryable: false,
             },
-          }
-        : { status: "succeeded" },
+          },
     });
   }
   return snapshots;

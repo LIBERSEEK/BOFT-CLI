@@ -3645,14 +3645,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         readClaudeTranscript({ cwd, environment: this.#effectiveEnvironment(), sessionId }),
       readSubagentMessages: async ({ cwd, sessionId, nativeSubagentId }) => {
         const environment = this.#effectiveEnvironment();
-        const records = await readClaudeSubagentTranscript({
-          cwd,
-          environment,
-          sessionId,
-          nativeSubagentId,
-        });
         return (
-          records ??
+          (await readClaudeSubagentTranscript({ cwd, environment, sessionId, nativeSubagentId })) ??
           withClaudeSdkConfigEnvironment(environment, (sdk) =>
             sdk.getSubagentMessages(sessionId, nativeSubagentId, { dir: cwd }),
           )

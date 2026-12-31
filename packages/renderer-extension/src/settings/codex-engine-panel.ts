@@ -688,7 +688,7 @@ export function renderCodexInspectorBody(input: {
   versionPanel?: CodexEngineVersionPanel;
   messages: RendererSettingsMessages;
   copy: (button: HTMLButtonElement, command: string, label: string) => void;
-  onRecheck: () => Promise<void> | void;
+  onRecheck: () => void;
   onInstall?: () => void;
 }): void {
   const { document, body, hostId, codex, versionPanel, messages, copy, onRecheck, onInstall } =
@@ -699,26 +699,6 @@ export function renderCodexInspectorBody(input: {
     codex.availability === "checking" ||
     Boolean(versionPanel?.installing) ||
     Boolean(versionPanel?.updating);
-
-  const createRecheckButton = (): HTMLButtonElement => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "settings-command-button settings-command-button--secondary";
-    button.dataset.codexAction = "recheck";
-    const setChecking = (checking: boolean): void => {
-      button.disabled = checking;
-      button.textContent = checking
-        ? messages.codexEngine.rechecking
-        : messages.codexEngine.recheck;
-    };
-    setChecking(busy);
-    button.addEventListener("click", () => {
-      if (button.disabled) return;
-      setChecking(true);
-      void Promise.resolve(onRecheck()).finally(() => setChecking(false));
-    });
-    return button;
-  };
 
   if (versionPanel?.actionError) {
     const alert = document.createElement("div");
@@ -848,7 +828,21 @@ export function renderCodexInspectorBody(input: {
       actionRow.append(installButton);
     }
 
-    actionRow.append(createRecheckButton());
+    const recheckButton = document.createElement("button");
+    recheckButton.type = "button";
+    recheckButton.className = "settings-command-button settings-command-button--secondary";
+    recheckButton.dataset.codexAction = "recheck";
+    recheckButton.disabled = busy;
+    recheckButton.textContent = busy
+      ? messages.codexEngine.rechecking
+      : messages.codexEngine.recheck;
+    recheckButton.addEventListener("click", () => {
+      if (recheckButton.disabled) return;
+      recheckButton.disabled = true;
+      recheckButton.textContent = messages.codexEngine.rechecking;
+      onRecheck();
+    });
+    actionRow.append(recheckButton);
     installSection.append(actionRow);
 
     if (codexState?.reasonCode === "npmUnavailable") {
@@ -893,6 +887,20 @@ export function renderCodexInspectorBody(input: {
     codex.availability !== "notInstalled" &&
     (!versionPanel || codex.legacyFallback)
   ) {
-    body.append(createRecheckButton());
+    const recheckButton = document.createElement("button");
+    recheckButton.type = "button";
+    recheckButton.className = "settings-command-button settings-command-button--secondary";
+    recheckButton.dataset.codexAction = "recheck";
+    recheckButton.disabled = busy;
+    recheckButton.textContent = busy
+      ? messages.codexEngine.rechecking
+      : messages.codexEngine.recheck;
+    recheckButton.addEventListener("click", () => {
+      if (recheckButton.disabled) return;
+      recheckButton.disabled = true;
+      recheckButton.textContent = messages.codexEngine.rechecking;
+      onRecheck();
+    });
+    body.append(recheckButton);
   }
 }

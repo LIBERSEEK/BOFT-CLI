@@ -25,18 +25,12 @@ async function existingFile(file: string): Promise<boolean> {
   }
 }
 
-interface ClaudeTranscriptInput {
-  cwd: string;
-  environment: NodeJS.ProcessEnv;
-  sessionId: string;
-}
-
-async function findTranscriptFile(
-  input: ClaudeTranscriptInput,
-  relativePath: string,
+async function findProjectFile(
+  input: { cwd: string; environment: NodeJS.ProcessEnv },
+  name: string,
 ): Promise<string | null> {
   const projectsDirectory = path.join(configDirectory(input.environment), "projects");
-  const expected = path.join(projectsDirectory, projectDirectoryName(input.cwd), relativePath);
+  const expected = path.join(projectsDirectory, projectDirectoryName(input.cwd), name);
   if (await existingFile(expected)) return expected;
 
   let projects: string[];
@@ -46,14 +40,18 @@ async function findTranscriptFile(
     return null;
   }
   for (const project of projects) {
-    const candidate = path.join(projectsDirectory, project, relativePath);
+    const candidate = path.join(projectsDirectory, project, name);
     if (await existingFile(candidate)) return candidate;
   }
   return null;
 }
 
-export function findClaudeTranscript(input: ClaudeTranscriptInput): Promise<string | null> {
-  return findTranscriptFile(input, input.sessionId + ".jsonl");
+export function findClaudeTranscript(input: {
+  cwd: string;
+  environment: NodeJS.ProcessEnv;
+  sessionId: string;
+}): Promise<string | null> {
+  return findProjectFile(input, `${input.sessionId}.jsonl`);
 }
 
 async function* transcriptLines(transcript: string): AsyncGenerator<string> {
@@ -83,8 +81,42 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Reads all persisted records in append order and uses the last record for each UUID. */
-async function parseTranscriptRecords(transcript: string, sessionId: string): Promise<unknown[]> {
+/**
+ * Reads the complete append-only Claude Code main-session transcript.
+ *
+ * The Agent SDK's getSessionMessages() intentionally follows one parentUuid
+ * branch. Claude can attach a later prompt to a system record before the prior
+ * assistant terminal, which makes that otherwise valid branch omit prior
+ * assistant messages. History recovery needs every persisted main-session
+ * message and attachment in transcript order instead. Like the native SDK, resolve
+ * repeated UUIDs to their last record (including metadata), retaining first-seen order.
+ */
+export async function readClaudeTranscript(input: {
+  cwd: string;
+  environment: NodeJS.ProcessEnv;
+  sessionId: string;
+}): Promise<unknown[] | null> {
+  const transcript = await findClaudeTranscript(input);
+  return transcript ? readTranscriptRecords(transcript, input.sessionId) : null;
+}
+
+/**
+ * Reads one Subagent's complete transcript. Parallel tool calls fork its parentUuid chain, and
+ * the Agent SDK's getSubagentMessages() returns a single branch without the other calls and results.
+ */
+export async function readClaudeSubagentTranscript(input: {
+  cwd: string;
+  environment: NodeJS.ProcessEnv;
+  sessionId: string;
+  nativeSubagentId: string;
+}): Promise<unknown[] | null> {
+  if (/[/\\]/u.test(input.nativeSubagentId)) return null;
+  const name = path.join(input.sessionId, "subagents", `agent-${input.nativeSubagentId}.jsonl`);
+  const transcript = await findProjectFile(input, name);
+  return transcript ? readTranscriptRecords(transcript, input.sessionId) : null;
+}
+
+async function readTranscriptRecords(transcript: string, sessionId: string): Promise<unknown[]> {
   const messages = new Map<string, Record<string, unknown>>();
   for await (const line of transcriptLines(transcript)) {
     if (line.trim().length === 0) continue;
@@ -105,31 +137,6 @@ async function parseTranscriptRecords(transcript: string, sessionId: string): Pr
     messages.set(entry.uuid, { ...entry, session_id: sessionId });
   }
   return [...messages.values()];
-}
-
-/** The native SDK follows one parentUuid branch, which may omit earlier messages. */
-export async function readClaudeTranscript(
-  input: ClaudeTranscriptInput,
-): Promise<unknown[] | null> {
-  const transcript = await findClaudeTranscript(input);
-  return transcript ? parseTranscriptRecords(transcript, input.sessionId) : null;
-}
-
-/** Attachment records may redirect the SDK's parentUuid chain past Subagent messages. */
-export async function readClaudeSubagentTranscript(
-  input: ClaudeTranscriptInput & { nativeSubagentId: string },
-): Promise<unknown[] | null> {
-  if (
-    [input.sessionId, input.nativeSubagentId].some(
-      (id) => !id || id === "." || id === ".." || /[/\\:]/u.test(id),
-    )
-  )
-    return null;
-  const transcript = await findTranscriptFile(
-    input,
-    path.join(input.sessionId, "subagents", "agent-" + input.nativeSubagentId + ".jsonl"),
-  );
-  return transcript ? parseTranscriptRecords(transcript, input.sessionId) : null;
 }
 
 /** Normalizes a title Claude Code persisted for its own Session. */

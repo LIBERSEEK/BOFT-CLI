@@ -97,28 +97,6 @@ function firstText(...values: unknown[]): string {
   return "";
 }
 
-function decodeToolJson(value: unknown): unknown {
-  for (let depth = 0; depth < 2 && typeof value === "string"; depth += 1) {
-    if (!/^\s*["{]/u.test(value)) break;
-    try {
-      value = JSON.parse(value) as unknown;
-    } catch {
-      break;
-    }
-  }
-  return value;
-}
-
-function firstToolText(...values: unknown[]): string {
-  return firstText(
-    ...values.map((value) => {
-      if (typeof value !== "string" || !value.trimStart().startsWith('"')) return value;
-      const decoded = decodeToolJson(value);
-      return typeof decoded === "string" ? decoded : value;
-    }),
-  );
-}
-
 function firstNonEmptyLine(value: string, maxLength: number): string {
   for (const rawLine of value.split(/\r?\n/u)) {
     const trimmed = rawLine.trim();
@@ -135,7 +113,16 @@ function firstNonEmptyLine(value: string, maxLength: number): string {
 
 function unwrapSubagentInput(args: unknown, depth = 0): Record<string, unknown> {
   if (depth > 6) return {};
-  const raw = record(decodeToolJson(args));
+  let raw: Record<string, unknown>;
+  if (typeof args === "string") {
+    try {
+      raw = record(JSON.parse(args));
+    } catch {
+      return {};
+    }
+  } else {
+    raw = record(args);
+  }
   const subagentsList = Array.isArray(raw.Subagents)
     ? raw.Subagents
     : Array.isArray(raw.subagents)
@@ -543,29 +530,14 @@ function toolFullOutput(tool: ToolEvent): string {
 }
 
 function extractNativeSubagentId(
-  name: string,
   rawOutput: unknown,
   fullOutput: string,
   subagentInput: Record<string, unknown>,
 ): string | undefined {
-  const decoded = decodeToolJson(rawOutput);
-  const result =
-    typeof decoded === "string" ? (parseJsonObjectText(decoded) ?? {}) : record(decoded);
-  if (compactToolName(name) === "sendmessage") {
-    // A generic conversation ID in send output can refer to the sender.
-    const recipient = firstToolText(
-      subagentInput.Recipient,
-      subagentInput.recipient,
-      subagentInput.subagent_id,
-      subagentInput.SubagentId,
-      result.subagent_id,
-      result.subagentId,
-    );
-    if (recipient) return uuidPattern.exec(recipient)?.[0];
-  }
+  const result = record(rawOutput);
   return (
     uuidPattern.exec(
-      firstToolText(
+      firstText(
         result.subagent_id,
         result.agent_id,
         result.session_id,
@@ -574,13 +546,11 @@ function extractNativeSubagentId(
         result.conversationId,
         result.subagentId,
         result.agentId,
-        result.sessionId,
-        result.cascadeId,
       ),
     )?.[0] ??
     uuidPattern.exec(fullOutput)?.[0] ??
     uuidPattern.exec(
-      firstToolText(
+      firstText(
         subagentInput.subagent_id,
         subagentInput.agent_id,
         subagentInput.session_id,
@@ -589,6 +559,8 @@ function extractNativeSubagentId(
         subagentInput.SessionId,
         subagentInput.CascadeId,
         subagentInput.ConversationId,
+        subagentInput.Recipient,
+        subagentInput.recipient,
       ),
     )?.[0]
   );
@@ -616,7 +588,7 @@ export class AntigravityToolTracker {
     if (isSwarmAddTool(name, subagentInput)) {
       return parseSwarmAddOutput(merged.rawOutput, fullOutput).workers.length === 0;
     }
-    return !extractNativeSubagentId(name, merged.rawOutput, fullOutput, subagentInput);
+    return !extractNativeSubagentId(merged.rawOutput, fullOutput, subagentInput);
   }
 
   activeToolItemId(toolCallId: string): HostItemId | undefined {
@@ -691,7 +663,7 @@ export class AntigravityToolTracker {
       };
     } else if (isSubagentToolCall(name, subagentInput)) {
       const nativeConfiguration = subagentConfiguration(subagentInput);
-      const prompt = firstToolText(
+      const prompt = firstText(
         subagentInput.Prompt,
         subagentInput.prompt,
         subagentInput.Brief,
@@ -701,7 +673,7 @@ export class AntigravityToolTracker {
         subagentInput.Task,
         subagentInput.task,
       );
-      const roleLabel = firstToolText(
+      const roleLabel = firstText(
         subagentInput.Role,
         subagentInput.role,
         subagentInput.Description,
@@ -711,7 +683,7 @@ export class AntigravityToolTracker {
         subagentInput.Name,
         subagentInput.name,
       );
-      const typeName = firstToolText(
+      const typeName = firstText(
         subagentInput.TypeName,
         subagentInput.typeName,
         subagentInput.type_name,
@@ -799,14 +771,14 @@ export class AntigravityToolTracker {
           }
         }
       } else {
-        let nativeId = extractNativeSubagentId(name, tool.rawOutput, fullOutput, subagentInput);
+        let nativeId = extractNativeSubagentId(tool.rawOutput, fullOutput, subagentInput);
         if (!nativeId && terminal && !failed && this.options.readNativeToolOutput) {
           const fallbackOutput = this.options.readNativeToolOutput(event.toolCallId);
           if (fallbackOutput) {
             tool.rawOutput = fallbackOutput;
             fullOutput = fallbackOutput;
             output = fullOutput.slice(0, limit);
-            nativeId = extractNativeSubagentId(name, fallbackOutput, fullOutput, subagentInput);
+            nativeId = extractNativeSubagentId(fallbackOutput, fullOutput, subagentInput);
           }
         }
         const description =
@@ -814,8 +786,8 @@ export class AntigravityToolTracker {
         const subagentRole =
           typeName && typeName !== description
             ? typeName
-            : firstToolText(subagentInput.Role, subagentInput.role) !== description
-              ? firstToolText(subagentInput.Role, subagentInput.role)
+            : firstText(subagentInput.Role, subagentInput.role) !== description
+              ? firstText(subagentInput.Role, subagentInput.role)
               : undefined;
         const backgroundLaunch =
           subagentInput.run_in_background === true ||

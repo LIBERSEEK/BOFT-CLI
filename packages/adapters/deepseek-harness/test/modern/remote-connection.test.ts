@@ -1323,13 +1323,13 @@ describe("DeepSeek Harness Modern Web Remote connection", () => {
     const faulted = vi.fn();
     setup.connection.onFault(faulted);
 
-    Object.assign(child, { exitCode: 1, pid: 4242 });
+    Object.assign(child, { exitCode: 1 });
     child.emit("exit", 1, null);
 
     expect(faulted).toHaveBeenCalledWith(
       expect.objectContaining({
         code: "processExited",
-        message: expect.stringContaining("pid=4242, exitCode=1, signal=none"),
+        message: "DeepSeek Harness Web exited unexpectedly (code 1, signal null)",
       }),
     );
     expect(setup.killProcessTree).toHaveBeenCalledOnce();

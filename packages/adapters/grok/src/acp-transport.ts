@@ -61,8 +61,8 @@ import {
   GROK_EXIT_PLAN_MODE_METHOD,
   parseGrokPlanApprovalRequest,
   parseGrokQuestionRequest,
-  type GrokTurnQuestionRequest,
   type GrokQuestionResponse,
+  type GrokReverseRequest,
 } from "./grok-questions.js";
 import {
   grokHomeDir,
@@ -214,7 +214,7 @@ export interface GrokOpenResult {
   signals?: unknown;
 }
 interface ActivePrompt {
-  onQuestion(request: GrokTurnQuestionRequest): Promise<GrokQuestionResponse>;
+  onQuestion(request: GrokReverseRequest): Promise<GrokQuestionResponse>;
   onEvent(event: GrokTransportEvent): void;
   onPermission(request: GrokPermissionRequest): Promise<RequestPermissionResponse>;
 }
@@ -852,9 +852,7 @@ export class GrokAcpTransport {
     const initialize = await withTimeout(
       connection.initialize({
         protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: {
-          _meta: { "x.ai/ask_user_question": true, [GROK_EXIT_PLAN_MODE_METHOD]: true },
-        },
+        clientCapabilities: {},
         clientInfo: { name: "codexhost", version: "0.1.6" },
       }),
       this.#options.commandTimeoutMs,
@@ -1122,13 +1120,12 @@ export class GrokAcpTransport {
     method: string,
     params: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const planReview =
-      method === GROK_EXIT_PLAN_MODE_METHOD || method === "_" + GROK_EXIT_PLAN_MODE_METHOD;
-    if (!planReview && method !== GROK_ASK_USER_QUESTION_METHOD)
+    const planApproval = method === GROK_EXIT_PLAN_MODE_METHOD;
+    if (!planApproval && method !== GROK_ASK_USER_QUESTION_METHOD)
       throw RequestError.methodNotFound(method);
-    let request: GrokTurnQuestionRequest;
+    let request: GrokReverseRequest;
     try {
-      request = planReview
+      request = planApproval
         ? parseGrokPlanApprovalRequest(params)
         : parseGrokQuestionRequest(params);
     } catch (error) {
@@ -1141,7 +1138,7 @@ export class GrokAcpTransport {
       this.#closing ||
       this.#replay !== null ||
       this.#activeCompact !== null ||
-      (request.sessionId !== undefined && request.sessionId !== this.#sessionId)
+      request.sessionId !== this.#sessionId
     )
       return { outcome: "cancelled" };
     return { ...(await active.onQuestion(request)) };

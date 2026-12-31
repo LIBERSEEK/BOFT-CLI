@@ -414,67 +414,6 @@ describe("Grok Adapter questions", () => {
     }
   });
 
-  it.each([
-    { decision: "approve", outcome: "approved", reason: "responded" },
-    { decision: "stay", outcome: "cancelled", reason: "responded" },
-    { decision: null, outcome: "cancelled", reason: "cancelled" },
-  ])("settles a plan approval on $decision", async ({ decision, outcome, reason }) => {
-    const transport = new FakeGrokTransport();
-    const { adapter, session } = await openedSession(transport);
-    const iterator = session.outputs[Symbol.asyncIterator]();
-    const turnId = hostTurnIdSchema.parse("plan-approval");
-    try {
-      await session.execute({
-        type: "turn.start",
-        turnId,
-        input: [{ type: "text", text: "plan" }],
-      });
-      await nextEvent(iterator);
-      const pending = transport.onQuestion({
-        sessionId: transport.sessionId,
-        plan: "# Review this plan",
-      });
-      const output = await nextOutput(iterator);
-      if (output.kind !== "interaction") throw new Error("Missing plan review");
-      expect(output.interaction).toMatchObject({
-        type: "question",
-        title: "Review plan",
-        questions: [
-          {
-            id: "plan-decision",
-            prompt: expect.stringContaining("# Review this plan"),
-            allowOther: false,
-            optional: false,
-          },
-        ],
-      });
-      const { interactionId } = output.interaction;
-      if (decision) {
-        await expect(
-          session.execute({
-            type: "interaction.respond",
-            interactionId,
-            response: { type: "question", answers: { "plan-decision": [decision] } },
-          }),
-        ).resolves.toMatchObject({ ok: true });
-      } else {
-        await expect(session.execute({ type: "turn.cancel", turnId })).resolves.toMatchObject({
-          ok: true,
-        });
-      }
-      // The native Prompt is deliberately still open when the review closes.
-      await expect(pending).resolves.toEqual({ outcome });
-      expect(await nextEvent(iterator)).toMatchObject({
-        type: "interaction.closed",
-        interactionId,
-        reason,
-      });
-    } finally {
-      transport.finish();
-      await adapter.close();
-    }
-  });
-
   it.each(["withdraw", "cancel", "finish", "close", "fault"] as const)(
     "retires pending questions on %s and rejects stale callbacks",
     async (cause) => {

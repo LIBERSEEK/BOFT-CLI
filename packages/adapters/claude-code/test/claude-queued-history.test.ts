@@ -48,29 +48,6 @@ function result(id: string) {
 }
 
 describe("Claude queued human history", () => {
-  it("preserves native timestamps when queued input invalidates an earlier checkpoint", () => {
-    const values = [
-      { ...opening, timestamp: "2026-01-01T00:00:00.000Z" },
-      { ...final, timestamp: "2026-01-01T00:00:02.000Z" },
-      {
-        ...queuedCommand("attachment-timed", "input-timed", "continue"),
-        timestamp: "2026-01-01T00:00:04.000Z",
-      },
-    ];
-    const turn = mapClaudeSnapshot(values, "session-1").turns[0];
-    expect(turn?.startedAtMs).toBe(Date.parse("2026-01-01T00:00:00.000Z"));
-    expect(turn?.completedAtMs).toBe(Date.parse("2026-01-01T00:00:04.000Z"));
-    expect(turn?.checkpoint).toBeUndefined();
-    expect(turn?.items[0]?.item).toMatchObject({
-      type: "agentMessage",
-      text: "done",
-    });
-    expect(turn?.items[1]?.item).toMatchObject({
-      type: "userMessage",
-      input: [{ type: "text", text: "continue" }],
-    });
-  });
-
   it("restores consecutive steers in native append order without changing Turn or checkpoint", async () => {
     // The enqueue timestamp predates the preceding Tool result; it is not a sorting key.
     const entries = [

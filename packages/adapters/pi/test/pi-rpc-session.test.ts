@@ -53,8 +53,6 @@ type Scenario =
   | "long-running"
   | "cancel"
   | "cancel-no-settle"
-  | "late-tool-frames"
-  | "tool-frame-gaps"
   | "cancel-slow-settle"
   | "malformed-tool"
   | "interaction"
@@ -65,7 +63,6 @@ type Scenario =
   | "per-model-thinking"
   | "malformed-thinking"
   | "unsupported-thinking"
-  | "unsupported-thinking-no-id"
   | "stats-full"
   | "stats-cache-hit"
   | "cache-hit-abort"
@@ -527,15 +524,6 @@ class FakePiRpcProcess extends EventEmitter {
         });
         return;
       }
-      if (this.#scenario === "unsupported-thinking-no-id") {
-        this.#output({
-          type: "response",
-          command: command.type,
-          success: false,
-          error: `Unknown command: ${command.type}`,
-        });
-        return;
-      }
       this.#respond(command, {
         levels:
           this.#scenario === "malformed-thinking"
@@ -901,75 +889,11 @@ class FakePiRpcProcess extends EventEmitter {
       return;
     }
     if (this.#scenario === "malformed-tool") {
-      // An unknown call id is an orphan frame (see late-tool-frames). A Tool
-      // update with no call id is malformed and must fault the Turn.
-      this.#output({
-        type: "tool_execution_update",
-        partialResult: { content: [{ type: "text", text: "orphan" }] },
-      });
-      return;
-    }
-    if (this.#scenario === "late-tool-frames") {
       this.#output({
         type: "tool_execution_update",
         toolCallId: "missing",
         partialResult: { content: [{ type: "text", text: "orphan" }] },
       });
-      this.#output({
-        type: "tool_execution_start",
-        toolCallId: "async-tool",
-        toolName: "bash",
-        args: { command: "sleep 1" },
-      });
-      this.#output({
-        type: "tool_execution_end",
-        toolCallId: "async-tool",
-        toolName: "bash",
-        result: { state: "running" },
-        isError: false,
-      });
-      this.#output({
-        type: "tool_execution_update",
-        toolCallId: "async-tool",
-        partialResult: { state: "completed" },
-      });
-      this.#output({
-        type: "tool_execution_end",
-        toolCallId: "async-tool",
-        toolName: "bash",
-        result: { state: "completed" },
-        isError: false,
-      });
-      const message = {
-        role: "assistant",
-        content: [{ type: "text", text: "late frames tolerated" }],
-      };
-      this.#output({ type: "message_start", message });
-      this.#output({ type: "message_end", message });
-      this.#settleAgent();
-      return;
-    }
-    if (this.#scenario === "tool-frame-gaps") {
-      this.#output({
-        type: "tool_execution_start",
-        toolCallId: "gap-tool",
-        toolName: "bash",
-        args: {},
-      });
-      this.#output({ type: "tool_execution_update", toolCallId: "gap-tool" });
-      this.#output({
-        type: "tool_execution_end",
-        toolCallId: "gap-tool",
-        toolName: "bash",
-        result: { content: [{ type: "text", text: "done" }] },
-      });
-      const message = {
-        role: "assistant",
-        content: [{ type: "text", text: "gaps tolerated" }],
-      };
-      this.#output({ type: "message_start", message });
-      this.#output({ type: "message_end", message });
-      this.#settleAgent();
       return;
     }
     if (this.#scenario === "long-running") {
@@ -3633,16 +3557,6 @@ describe("Pi RPC Turn aggregation", () => {
     await malformed.close();
   });
 
-  it("degrades an unknown Thinking command whose error frame has no id", async () => {
-    const onFault = vi.fn();
-    const rpc = session("unsupported-thinking-no-id", onFault);
-    await rpc.start();
-    await expect(rpc.getAvailableThinkingLevels()).resolves.toBeNull();
-    await expect(rpc.getAvailableModels()).resolves.toHaveLength(2);
-    expect(onFault).not.toHaveBeenCalled();
-    await rpc.close();
-  });
-
   it("faults a malformed native Model catalog", async () => {
     const onFault = vi.fn();
     const rpc = session("malformed-catalog", onFault);
@@ -4235,50 +4149,6 @@ describe("Pi RPC Turn aggregation", () => {
       await rpc.close();
       vi.useRealTimers();
     }
-  });
-
-  it("ignores orphan and late Tool frames for completed calls and settles the Turn", async () => {
-    const onFault = vi.fn();
-    const rpc = session("late-tool-frames", onFault);
-    const events: PiTurnEvent[] = [];
-    await rpc.start();
-
-    await expect(rpc.runTurn("synthetic", (event) => events.push(event))).resolves.toEqual({
-      text: "late frames tolerated",
-      cancelled: false,
-    });
-    expect(onFault).not.toHaveBeenCalled();
-    expect(events.map(({ type }) => type)).toEqual([
-      "tool.started",
-      "tool.completed",
-      "text.delta",
-      "message.completed",
-    ]);
-    expect(events[1]).toMatchObject({
-      type: "tool.completed",
-      callId: "async-tool",
-      result: { state: "running" },
-      isError: false,
-    });
-    await rpc.close();
-  });
-
-  it("tolerates a missing partialResult and a missing isError on live Tool frames", async () => {
-    const onFault = vi.fn();
-    const rpc = session("tool-frame-gaps", onFault);
-    const events: PiTurnEvent[] = [];
-    await rpc.start();
-
-    await expect(rpc.runTurn("synthetic", (event) => events.push(event))).resolves.toEqual({
-      text: "gaps tolerated",
-      cancelled: false,
-    });
-    expect(onFault).not.toHaveBeenCalled();
-    expect(events).toContainEqual({ type: "tool.updated", callId: "gap-tool", output: null });
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "tool.completed", callId: "gap-tool", isError: false }),
-    );
-    await rpc.close();
   });
 
   it("faults a known malformed Tool lifecycle instead of leaving the Turn pending", async () => {

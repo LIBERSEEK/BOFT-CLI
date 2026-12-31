@@ -7049,7 +7049,7 @@ describe("native session titles", () => {
       events(outputs).filter((event) => event.type === "session.title.changed").length,
     ).toBeLessThanOrEqual(1);
   });
-  it.each(["immediate", "delayed", "partial"] as const)(
+  it.each(["immediate", "delayed"] as const)(
     "discovers live invoke_subagent native identity from SQLite (%s commit) when ACP omits rawOutput",
     async (timing) => {
       const home = await homeFixture();
@@ -7057,20 +7057,10 @@ describe("native session titles", () => {
       const childId = randomUUID();
       const toolCallId = "call_17202114470638498018";
       const nativeOutput = `Created the following subagent:\n{\n  "conversationId": "${childId}"\n}\nThe subagent will send you a message when it has completed its task.`;
-      const writeGenericStep = (
-        db: DatabaseSync,
-        idx: number,
-        callId: string,
-        output: string,
-        run = "",
-      ) => {
-        const call = Buffer.concat([textField(1, callId), textField(2, "invoke_subagent")]);
-        const payload = Buffer.concat([
-          bytes(5, Buffer.concat([bytes(4, call), textField(12, run)])),
-          bytes(140, bytes(2, textField(1, output))),
-        ]);
-        db.prepare("INSERT OR REPLACE INTO steps VALUES (?, 132, 3, ?)").run(idx, payload);
-      };
+      const genericStepPayload = Buffer.concat([
+        bytes(5, bytes(4, textField(1, toolCallId))),
+        bytes(140, bytes(2, textField(1, nativeOutput))),
+      ]);
 
       const parentDb = await createNativeHistoryDatabase(home, parentId);
       try {
@@ -7121,19 +7111,16 @@ describe("native session titles", () => {
       );
       try {
         const transport = await start(session, transports);
-        const dbPath = nativeBoundaries.nativeConversationDbPath(parentId, home);
-        const writeNativeOutput = () => {
-          const db = new DatabaseSync(dbPath);
+        const writeGenericStep = () => {
+          const liveDb = new DatabaseSync(
+            nativeBoundaries.nativeConversationDbPath(parentId, home),
+          );
           try {
-            writeGenericStep(
-              db,
-              timing === "partial" ? 4 : 1,
-              toolCallId,
-              nativeOutput,
-              timing === "partial" ? "foreground" : "",
-            );
+            liveDb
+              .prepare("INSERT INTO steps VALUES (?, ?, ?, ?)")
+              .run(1, 132, 3, genericStepPayload);
           } finally {
-            db.close();
+            liveDb.close();
           }
         };
         transport.handler?.onEvent({
@@ -7147,49 +7134,13 @@ describe("native session titles", () => {
             Prompt: "Audit uncommitted changes.",
           },
         });
-        if (timing === "immediate") writeNativeOutput();
-        if (timing === "partial") {
-          const db = new DatabaseSync(dbPath);
-          try {
-            systemStep(db, 1, "background", "task_notification");
-            writeGenericStep(
-              db,
-              2,
-              "wake-call",
-              nativeOutput.replace(childId, randomUUID()),
-              "background",
-            );
-            userStep(db, 3, "Inspect repo with subagent", "foreground");
-            writeGenericStep(db, 4, toolCallId, "Starting subagent", "foreground");
-            planModeSwitch(db, 5, "background", "background-plan");
-            writeGenericStep(
-              db,
-              8,
-              "plan-call",
-              nativeOutput.replace(childId, randomUUID()),
-              "background-plan",
-            );
-          } finally {
-            db.close();
-          }
-        }
+        if (timing === "immediate") writeGenericStep();
         transport.handler?.onEvent({
           type: "tool.update",
           toolCallId,
           status: "completed",
         });
-        if (timing === "partial") {
-          await setImmediate();
-          expect(events(outputs)).not.toContainEqual(
-            expect.objectContaining({
-              type: "item.completed",
-              snapshot: expect.objectContaining({
-                item: expect.objectContaining({ type: "subagentDelegation" }),
-              }),
-            }),
-          );
-        }
-        if (timing !== "immediate") writeNativeOutput();
+        if (timing === "delayed") writeGenericStep();
 
         await vi.waitFor(() => {
           expect(events(outputs)).toContainEqual(
