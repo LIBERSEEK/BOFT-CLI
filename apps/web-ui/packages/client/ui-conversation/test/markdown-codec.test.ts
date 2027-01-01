@@ -628,6 +628,14 @@ describe("composer Markdown runtime integration", () => {
       expect(root.querySelector("pre")).toBeNull();
       root.dispatchEvent(new CompositionEvent("compositionend"));
 
+      // Text that an input method commits on compositionend converts like typed text.
+      runtime.setDraft("");
+      root.dispatchEvent(new CompositionEvent("compositionstart"));
+      root.querySelector("p")!.textContent = "```";
+      root.dispatchEvent(new CompositionEvent("compositionend"));
+      expect(runtime.projection.clipboardText).toBe("```\n```");
+      expect(root.querySelector("pre")).not.toBeNull();
+
       // Intra-code-block copy returns plain code without fences.
       const codeDoc = parse("```ts\nconst x = 1;\n```");
       expect(serializeSliceToText(schema, codeDoc.slice(1, 13))).toBe("const x = 1;");
