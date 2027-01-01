@@ -638,11 +638,15 @@ export function createTrayAndMenuController(
     setAppIcon(icon, menuBarIcon = currentMenuBarIcon) {
       const nextIcon = normalizeAppIcon(icon);
       const nextMenuBarIcon = normalizeMenuBarIcon(menuBarIcon);
-      if (isWindows && syncWindowsShortcutIcons(electron, nextIcon)) {
+      if (nextIcon === currentAppIcon && nextMenuBarIcon === currentMenuBarIcon) return;
+      if (
+        isWindows &&
+        nextIcon !== currentAppIcon &&
+        syncWindowsShortcutIcons(electron, nextIcon)
+      ) {
         cancelTaskbarRefresh?.();
         cancelTaskbarRefresh = schedule(refreshTaskbarButton, WINDOWS_TASKBAR_REFRESH_DELAY_MS);
       }
-      if (nextIcon === currentAppIcon && nextMenuBarIcon === currentMenuBarIcon) return;
       currentAppIcon = nextIcon;
       currentMenuBarIcon = nextMenuBarIcon;
       trayBase = null;

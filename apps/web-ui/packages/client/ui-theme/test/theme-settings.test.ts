@@ -261,8 +261,10 @@ describe("ui-theme font settings", () => {
     expect(customScript).toContain("--ds-font-family-code");
     expect(customScript).toContain('\\"JetBrains Mono\\"');
     expect(customScript).toContain("dshAccentColor");
-    expect(customScript).not.toContain("dshAppIcon");
-    expect(customScript).not.toContain("dshMenuBarIcon");
+    expect(customScript).toContain("dshAppIcon");
+    expect(customScript).toContain("otter-wave");
+    expect(customScript).toContain("dshMenuBarIcon");
+    expect(customScript).toContain("otter");
     expect(customScript).toContain("#def3e5");
     expect(customScript).toContain("#2c6732");
 
@@ -275,20 +277,23 @@ describe("ui-theme font settings", () => {
     expect(unsafeScript.toLowerCase()).not.toContain("</script");
   });
 
-  it("normalizes all app and menu bar icon presets to the BOFT default and resolves PNG data URIs", () => {
+  it("normalizes app and menu bar icon presets, defaults to BOFT, and resolves PNG data URIs", () => {
+    expect(DEFAULT_APP_ICON).toBe("boft");
     for (const preset of APP_ICON_PRESETS) {
-      expect(normalizeAppIcon(preset)).toBe(DEFAULT_APP_ICON);
+      expect(normalizeAppIcon(preset)).toBe(preset);
       expect(getAppIconDataUri(preset)).toMatch(/^data:image\/png;base64,/u);
     }
-    expect(normalizeAppIcon("  OTTER-MIDNIGHT ")).toBe(DEFAULT_APP_ICON);
+    expect(normalizeAppIcon("  OTTER-MIDNIGHT ")).toBe("otter-midnight");
+    expect(normalizeAppIcon("  OBSIDIAN ")).toBe("obsidian");
     expect(normalizeAppIcon("unknown-icon")).toBe(DEFAULT_APP_ICON);
     expect(normalizeAppIcon(null)).toBe(DEFAULT_APP_ICON);
     expect(ThemeSettingsSchema({}).appIcon).toBe(DEFAULT_APP_ICON);
     expect(ThemeSettingsSchema({ appIcon: "otter-white" }).appIcon).toBe("otter-white");
     for (const preset of MENU_BAR_ICON_PRESETS) {
-      expect(normalizeMenuBarIcon(preset)).toBe(DEFAULT_MENU_BAR_ICON);
+      expect(normalizeMenuBarIcon(preset)).toBe(preset);
     }
-    expect(normalizeMenuBarIcon(" OTTER ")).toBe(DEFAULT_MENU_BAR_ICON);
+    expect(normalizeMenuBarIcon(" OTTER ")).toBe("otter");
+    expect(normalizeMenuBarIcon(" BOFT ")).toBe("boft");
     expect(normalizeMenuBarIcon("unknown")).toBe(DEFAULT_MENU_BAR_ICON);
     expect(ThemeSettingsSchema({}).menuBarIcon).toBe(DEFAULT_MENU_BAR_ICON);
   });

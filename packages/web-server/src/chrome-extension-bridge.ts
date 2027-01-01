@@ -181,12 +181,14 @@ export class ChromeExtensionBridge {
   private async refreshAppIcon(): Promise<void> {
     if (this.closed || !this.hasConnectedExtension()) return;
     const revision = ++this.appIconRevision;
-    let appIcon = "obsidian";
+    let appIcon = "boft";
     try {
       const file = join(this.options.dataDirectory, "desktop-shell-app-icon-v1.json");
       const saved = JSON.parse(await readFile(file, "utf8"));
       const icon = typeof saved?.icon === "string" ? saved.icon.trim().toLowerCase() : "";
-      if (["otter-white", "otter-wave", "otter-midnight"].includes(icon)) appIcon = icon;
+      if (["obsidian", "otter-white", "otter-wave", "otter-midnight"].includes(icon)) {
+        appIcon = icon;
+      }
     } catch {
       // Missing or corrupt preferences use the packaged default.
     }

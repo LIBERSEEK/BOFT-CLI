@@ -108,6 +108,11 @@
       "reason": "Updater 日志前缀与安装目录名。"
     },
     {
+      "file": "apps/web-ui/packages/client/ui-brand-official/src/client/Brand.tsx",
+      "texts": ["CodexHost"],
+      "reason": "侧边栏 LOGO 区域保留上游 CodexHost 字标与图标无障碍名称。"
+    },
+    {
       "file": "apps/web-ui/packages/client/ui-codexhost/src/client/CreateWebExtensionDialog.tsx",
       "texts": [
         "Please read the codexhost plugin authoring guide:",

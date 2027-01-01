@@ -35,14 +35,15 @@ export const DEFAULT_ZOOM_PERCENT = 100;
 export const DEFAULT_MENU_BAR_ICON_VISIBLE = true;
 export const DEFAULT_WARN_BEFORE_QUIT = true;
 export const APP_ICON_PRESETS = [
+  "boft",
   "obsidian",
   "otter-white",
   "otter-wave",
   "otter-midnight",
 ] as const;
 export type AppIconPreset = (typeof APP_ICON_PRESETS)[number];
-export const DEFAULT_APP_ICON: AppIconPreset = "obsidian";
-export const MENU_BAR_ICON_PRESETS = ["follow", "obsidian", "otter"] as const;
+export const DEFAULT_APP_ICON: AppIconPreset = "boft";
+export const MENU_BAR_ICON_PRESETS = ["follow", "boft", "obsidian", "otter"] as const;
 export type MenuBarIconPreset = (typeof MENU_BAR_ICON_PRESETS)[number];
 export const DEFAULT_MENU_BAR_ICON: MenuBarIconPreset = "follow";
 export const MAX_SESSION_WINDOWS = 12;

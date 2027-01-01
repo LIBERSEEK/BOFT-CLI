@@ -208,9 +208,12 @@ test(
     await writeFile(file, JSON.stringify({ icon: "otter-wave" }));
     await refresh(true);
     await expectIcon("otter-wave");
-    await writeFile(file, JSON.stringify({ icon: "../other" }));
+    await writeFile(file, JSON.stringify({ icon: "obsidian" }));
     await refresh(true);
     await expectIcon("obsidian");
+    await writeFile(file, JSON.stringify({ icon: "../other" }));
+    await refresh(true);
+    await expectIcon("boft");
   },
 );
 

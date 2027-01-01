@@ -114,7 +114,10 @@ export function installEmbeddedProtocolHandler(
     }
     // Loading and onboarding request the same mark before the Web UI is available.
     // Only the preset, never a request path, selects a file outside the UI directory.
-    const preset = url.pathname === "/codexhost-logo.png" ? getAppIcon() : DEFAULT_APP_ICON;
+    const preset =
+      url.pathname === "/codexhost-logo.png" || url.pathname === "/boft-icon.png"
+        ? getAppIcon()
+        : DEFAULT_APP_ICON;
     const selected =
       preset === DEFAULT_APP_ICON
         ? null

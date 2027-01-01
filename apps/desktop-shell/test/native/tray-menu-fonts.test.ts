@@ -408,8 +408,6 @@ describe("tray and menu controller", () => {
         },
       });
       controller.setTrayVisible(false);
-      // Requesting a legacy otter preset keeps the embedded BOFT icon and resets prior otter icons.
-      save(link, { ...original, icon: wave });
       // A busy temporary link must not suppress the refresh or block the next change.
       const busy = vi.spyOn(fs, "unlinkSync").mockImplementationOnce(() => {
         throw new Error("sharing violation");
@@ -419,7 +417,7 @@ describe("tray and menu controller", () => {
       } finally {
         busy.mockRestore();
       }
-      expect(readShortcutLink(link)).toEqual(original);
+      expect(readShortcutLink(link)).toEqual({ ...original, icon: wave });
       expect(fs.existsSync(desktopLink)).toBe(false);
       expect(window.setSkipTaskbar).toHaveBeenLastCalledWith(false);
       save(link, {
@@ -427,54 +425,58 @@ describe("tray and menu controller", () => {
         target: path.join(root, "bin", "codexhost-start.exe"),
         icon: wave,
       });
-      controller.setAppIcon?.("obsidian");
+      controller.setAppIcon?.("boft");
       expect(readShortcutLink(link).icon).toBe("");
       expect(fs.statSync(link).nlink).toBe(1);
 
       const userLink = path.join(root, "personal.lnk");
-      save(link, { ...original, icon: wave });
       fs.linkSync(link, userLink);
-      controller.setAppIcon?.("obsidian");
-      expect(readShortcutLink(userLink).icon).toBe(wave);
+      controller.setAppIcon?.("otter-wave");
+      expect(readShortcutLink(userLink).icon).toBe("");
       fs.unlinkSync(userLink);
-      controller.setAppIcon?.("obsidian");
+      controller.setAppIcon?.("boft");
 
       for (const change of [
-        { target: path.join(root, "another-install", "codexhost-shell.exe"), icon: wave },
-        { appUserModelId: "another.app", icon: wave },
-        { args: "--custom", icon: wave },
+        { target: path.join(root, "another-install", "codexhost-shell.exe") },
+        { appUserModelId: "another.app" },
+        { args: "--custom" },
         { icon: "custom.ico" },
-        { iconIndex: 1, icon: wave },
+        { iconIndex: 1 },
       ]) {
         save(link, { ...original, ...change });
-        controller.setAppIcon?.("obsidian");
+        controller.setAppIcon?.("otter-wave");
         expect(readShortcutLink(link)).toEqual({ ...original, ...change });
+        controller.setAppIcon?.("boft");
       }
 
       const other = { ...original, target: path.join(root, "other", "codexhost-shell.exe") };
-      save(link, { ...original, icon: wave });
+      save(link, original);
       save(replacement, other);
-      controller.setAppIcon?.("obsidian");
+      controller.setAppIcon?.("otter-wave");
       expect(readShortcutLink(link)).toEqual(other);
 
       // Upgrades recreate the desktop entry without an AppUserModelID.
       fs.unlinkSync(link);
+      controller.setAppIcon?.("boft");
       window.setSkipTaskbar.mockClear();
-      save(desktopLink, { ...installed, icon: wave });
+      save(desktopLink, installed);
       controller.setAppIcon?.("otter-wave");
-      expect(readShortcutLink(desktopLink)).toEqual(installed);
+      expect(readShortcutLink(desktopLink)).toEqual({ ...installed, icon: wave });
       expect(window.setSkipTaskbar).not.toHaveBeenCalled();
+      controller.setAppIcon?.("boft");
+      expect(readShortcutLink(desktopLink)).toEqual(installed);
       for (const change of [
-        { target: exe, icon: wave },
-        { cwd: path.join(root, "other"), icon: wave },
-        { appUserModelId: "another.app", icon: wave },
-        { args: "--console", icon: wave },
+        { target: exe },
+        { cwd: path.join(root, "other") },
+        { appUserModelId: "another.app" },
+        { args: "--console" },
         { icon: "custom.ico" },
       ]) {
         const custom = { ...installed, ...change };
         save(desktopLink, custom);
-        controller.setAppIcon?.("obsidian");
+        controller.setAppIcon?.("otter-wave");
         expect(readShortcutLink(desktopLink)).toEqual(custom);
+        controller.setAppIcon?.("boft");
       }
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

@@ -1,7 +1,11 @@
 /** Theme preferences stored in the Host user-settings document. */
 
 import z from "@deepseek-ai/schemastery";
-import { APP_ICON_DATA_URIS, MENU_BAR_OBSIDIAN_DATA_URIS } from "./app-icon-data.ts";
+import {
+  APP_ICON_DATA_URIS,
+  MENU_BAR_BOFT_DATA_URIS,
+  MENU_BAR_OBSIDIAN_DATA_URIS,
+} from "./app-icon-data.ts";
 
 /** Built-in preferences accepted at the registry and settings boundaries. */
 export const THEME_PREFERENCES = ["light", "dark", "system"] as const;
@@ -29,6 +33,7 @@ export const APP_ICON_FIELD = "appIcon";
 
 /** Built-in selectable application brand icons. */
 export const APP_ICON_PRESETS = [
+  "boft",
   "obsidian",
   "otter-white",
   "otter-wave",
@@ -39,13 +44,13 @@ export const APP_ICON_PRESETS = [
 export type AppIconPreset = (typeof APP_ICON_PRESETS)[number];
 
 /** Default application icon when the user-settings document has no override. */
-export const DEFAULT_APP_ICON: AppIconPreset = "obsidian";
+export const DEFAULT_APP_ICON: AppIconPreset = "boft";
 
 /** Field carrying the selected menu bar / tray icon choice. */
 export const MENU_BAR_ICON_FIELD = "menuBarIcon";
 
 /** Built-in menu bar icon choices. */
-export const MENU_BAR_ICON_PRESETS = ["follow", "obsidian", "otter"] as const;
+export const MENU_BAR_ICON_PRESETS = ["follow", "boft", "obsidian", "otter"] as const;
 
 /** Built-in menu bar icon choice id. */
 export type MenuBarIconPreset = (typeof MENU_BAR_ICON_PRESETS)[number];
@@ -53,7 +58,7 @@ export type MenuBarIconPreset = (typeof MENU_BAR_ICON_PRESETS)[number];
 /** Default menu bar icon choice (follows the active application icon). */
 export const DEFAULT_MENU_BAR_ICON: MenuBarIconPreset = "follow";
 
-export { APP_ICON_DATA_URIS, MENU_BAR_OBSIDIAN_DATA_URIS };
+export { APP_ICON_DATA_URIS, MENU_BAR_BOFT_DATA_URIS, MENU_BAR_OBSIDIAN_DATA_URIS };
 
 /** Built-in accent color presets matching Codex Desktop's Appearance picker. */
 export const ACCENT_COLOR_PRESETS = [
@@ -528,11 +533,13 @@ export function isAppIconPreset(value: unknown): value is AppIconPreset {
 }
 
 /**
- * BOFT CLI ships one application icon; normalize all legacy/otter values back to
- * {@link DEFAULT_APP_ICON}.
+ * Normalize one application icon preset id from storage, DOM bootstrap, or
+ * user input; invalid values fall back to {@link DEFAULT_APP_ICON}.
  */
-export function normalizeAppIcon(_value: unknown): AppIconPreset {
-  return DEFAULT_APP_ICON;
+export function normalizeAppIcon(value: unknown): AppIconPreset {
+  if (typeof value !== "string") return DEFAULT_APP_ICON;
+  const trimmed = value.trim().toLowerCase();
+  return isAppIconPreset(trimmed) ? trimmed : DEFAULT_APP_ICON;
 }
 
 /** Return the compact lossless PNG data URI for a built-in application icon. */
@@ -546,11 +553,13 @@ export function isMenuBarIconPreset(value: unknown): value is MenuBarIconPreset 
 }
 
 /**
- * BOFT CLI ships one menu bar icon; normalize all legacy/otter values back to
- * {@link DEFAULT_MENU_BAR_ICON}.
+ * Normalize one menu bar icon choice id from storage, DOM bootstrap, or user
+ * input; invalid values fall back to {@link DEFAULT_MENU_BAR_ICON}.
  */
-export function normalizeMenuBarIcon(_value: unknown): MenuBarIconPreset {
-  return DEFAULT_MENU_BAR_ICON;
+export function normalizeMenuBarIcon(value: unknown): MenuBarIconPreset {
+  if (typeof value !== "string") return DEFAULT_MENU_BAR_ICON;
+  const trimmed = value.trim().toLowerCase();
+  return isMenuBarIconPreset(trimmed) ? trimmed : DEFAULT_MENU_BAR_ICON;
 }
 
 /** Return whether a candidate value is a built-in accent preset id. */

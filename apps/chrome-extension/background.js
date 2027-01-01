@@ -9,7 +9,7 @@ const KEEPALIVE_ALARM = "codexhost-keepalive";
 const GROUP_TITLE = "BOFT CLI";
 const GROUP_COLOR = "blue";
 const DEBUGGER_PROTOCOL_VERSION = "1.3";
-const TOOLBAR_ICONS = new Set();
+const TOOLBAR_ICONS = new Set(["obsidian", "otter-white", "otter-wave", "otter-midnight"]);
 
 let port = null;
 let connected = false;
@@ -160,13 +160,13 @@ function notifyUiStateChanged() {
 }
 
 function updateToolbarIcon(value, persist = true) {
-  const icon = TOOLBAR_ICONS.has(value) ? value : "obsidian";
+  const icon = TOOLBAR_ICONS.has(value) ? value : "boft";
   // Chrome loads icon files asynchronously. Keep rapid changes in selection order.
   toolbarUpdate = toolbarUpdate
     .then(async () => {
       if (icon !== toolbarIcon) {
         const path =
-          icon === "obsidian"
+          icon === "boft"
             ? chrome.runtime.getManifest().action.default_icon
             : { 16: `icons/${icon}-16.png`, 32: `icons/${icon}-32.png` };
         await chrome.action.setIcon({ path });

@@ -2,8 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import {
+  APP_ICON_PRESETS,
   DEFAULT_APP_ICON,
   DEFAULT_MENU_BAR_ICON,
+  MENU_BAR_ICON_PRESETS,
   SHELL_APP_ICON_FILE,
   type AppIconPreset,
   type AppIconStatePayload,
@@ -11,18 +13,25 @@ import {
 } from "../../shared/contracts.js";
 import { writeJsonAtomicSync } from "./fs-atomic.js";
 
-/** BOFT CLI uses a single icon; normalize legacy/otter presets back to default. */
-export function normalizeAppIcon(_value: unknown): AppIconPreset {
-  return DEFAULT_APP_ICON;
+const VALID_APP_ICONS = new Set<string>(APP_ICON_PRESETS);
+const VALID_MENU_BAR_ICONS = new Set<string>(MENU_BAR_ICON_PRESETS);
+
+export function normalizeAppIcon(value: unknown): AppIconPreset {
+  if (typeof value !== "string") return DEFAULT_APP_ICON;
+  const trimmed = value.trim().toLowerCase();
+  return VALID_APP_ICONS.has(trimmed) ? (trimmed as AppIconPreset) : DEFAULT_APP_ICON;
 }
 
-/** BOFT CLI uses a single menu bar icon; normalize legacy/otter presets back to default. */
-export function normalizeMenuBarIcon(_value: unknown): MenuBarIconPreset {
-  return DEFAULT_MENU_BAR_ICON;
+export function normalizeMenuBarIcon(value: unknown): MenuBarIconPreset {
+  if (typeof value !== "string") return DEFAULT_MENU_BAR_ICON;
+  const trimmed = value.trim().toLowerCase();
+  return VALID_MENU_BAR_ICONS.has(trimmed) ? (trimmed as MenuBarIconPreset) : DEFAULT_MENU_BAR_ICON;
 }
 
 export function resolveDockIconFilename(icon: AppIconPreset): string {
   switch (icon) {
+    case "obsidian":
+      return "dock-obsidian.png";
     case "otter-white":
       return "dock-otter-white.png";
     case "otter-wave":
@@ -54,6 +63,7 @@ export function resolveEffectiveMenuBarIcon(
   icon: AppIconPreset,
   menuBarIcon: MenuBarIconPreset = DEFAULT_MENU_BAR_ICON,
 ): AppIconPreset {
+  if (menuBarIcon === "boft") return "boft";
   if (menuBarIcon === "obsidian") return "obsidian";
   if (menuBarIcon === "otter") return "otter-white";
   return icon;
@@ -63,7 +73,8 @@ export function isMacOsTemplateMenuBarIcon(
   icon: AppIconPreset,
   menuBarIcon: MenuBarIconPreset = DEFAULT_MENU_BAR_ICON,
 ): boolean {
-  return resolveEffectiveMenuBarIcon(icon, menuBarIcon) === "obsidian";
+  const effective = resolveEffectiveMenuBarIcon(icon, menuBarIcon);
+  return effective === "boft" || effective === "obsidian";
 }
 
 export function resolveTrayIconFilename(
@@ -72,10 +83,15 @@ export function resolveTrayIconFilename(
   menuBarIcon: MenuBarIconPreset = DEFAULT_MENU_BAR_ICON,
 ): string {
   const effective = resolveEffectiveMenuBarIcon(icon, menuBarIcon);
-  if (isMac && effective === "obsidian") {
+  if (isMac && effective === "boft") {
     return "tray-macos.png";
   }
+  if (isMac && effective === "obsidian") {
+    return "tray-macos-obsidian.png";
+  }
   switch (effective) {
+    case "obsidian":
+      return "tray-obsidian.png";
     case "otter-white":
       return "tray-otter-white.png";
     case "otter-wave":

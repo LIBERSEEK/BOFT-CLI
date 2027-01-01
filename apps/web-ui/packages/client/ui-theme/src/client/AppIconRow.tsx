@@ -14,6 +14,7 @@ import type {} from "@deepseek-ai/dsh-client-ui-settings/client";
 import {
   APP_ICON_DATA_URIS,
   APP_ICON_PRESETS,
+  MENU_BAR_BOFT_DATA_URIS,
   MENU_BAR_ICON_PRESETS,
   MENU_BAR_OBSIDIAN_DATA_URIS,
   type AppIconPreset,
@@ -29,6 +30,7 @@ type AndroidIconWindow = Window & {
 };
 
 const PRESET_LABEL_KEYS: Readonly<Record<AppIconPreset, ThemeKey>> = {
+  boft: "appIcon.boft",
   obsidian: "appIcon.obsidian",
   "otter-white": "appIcon.otterWhite",
   "otter-wave": "appIcon.otterWave",
@@ -37,6 +39,7 @@ const PRESET_LABEL_KEYS: Readonly<Record<AppIconPreset, ThemeKey>> = {
 
 const MENU_BAR_LABEL_KEYS: Readonly<Record<MenuBarIconPreset, ThemeKey>> = {
   follow: "menuBarIcon.follow",
+  boft: "menuBarIcon.boft",
   obsidian: "menuBarIcon.obsidian",
   otter: "menuBarIcon.otter",
 };
@@ -55,21 +58,15 @@ export type AppIconRowComponentProps = PropsRuntime<"settings.general.item"> &
   PropsLocale<"settings.theme"> &
   AppIconRowInjected;
 
-function ObsidianMenuBarGlyph() {
+function MonochromeMenuBarGlyph({
+  uris,
+}: {
+  readonly uris: { readonly black: string; readonly white: string };
+}) {
   return (
     <span className={css.menuBarObsidian} aria-hidden="true">
-      <img
-        src={MENU_BAR_OBSIDIAN_DATA_URIS.black}
-        alt=""
-        className={css.menuBarObsidianLight}
-        draggable={false}
-      />
-      <img
-        src={MENU_BAR_OBSIDIAN_DATA_URIS.white}
-        alt=""
-        className={css.menuBarObsidianDark}
-        draggable={false}
-      />
+      <img src={uris.black} alt="" className={css.menuBarObsidianLight} draggable={false} />
+      <img src={uris.white} alt="" className={css.menuBarObsidianDark} draggable={false} />
     </span>
   );
 }
@@ -81,8 +78,12 @@ function MenuBarOptionGlyph({
   readonly choice: MenuBarIconPreset;
   readonly appIcon: AppIconPreset;
 }) {
-  if (choice === "obsidian" || (choice === "follow" && appIcon === "obsidian")) {
-    return <ObsidianMenuBarGlyph />;
+  const effective = choice === "follow" ? appIcon : choice;
+  if (effective === "boft") {
+    return <MonochromeMenuBarGlyph uris={MENU_BAR_BOFT_DATA_URIS} />;
+  }
+  if (effective === "obsidian") {
+    return <MonochromeMenuBarGlyph uris={MENU_BAR_OBSIDIAN_DATA_URIS} />;
   }
   const src = choice === "otter" ? APP_ICON_DATA_URIS["otter-white"] : APP_ICON_DATA_URIS[appIcon];
   return <img src={src} alt="" className={css.icon} draggable={false} />;

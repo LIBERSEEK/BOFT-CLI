@@ -102,11 +102,11 @@ export class ThemePresenter {
     } else {
       delete root.dataset.dshAccentColor;
     }
-    const appIcon = snapshot.appIcon ?? "obsidian";
+    const appIcon = snapshot.appIcon ?? "boft";
     root.dataset.dshAppIcon = appIcon;
     root.dataset.dshMenuBarIcon = snapshot.menuBarIcon ?? "follow";
     if (
-      appIcon !== "obsidian" &&
+      appIcon !== "boft" &&
       typeof snapshot.appIconDataUri === "string" &&
       snapshot.appIconDataUri !== ""
     ) {
