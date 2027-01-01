@@ -3,6 +3,8 @@ import path from "node:path";
 import type { GroupRoomStore, GroupRoomHost } from "../group-room-host.js";
 import type { ClientChannelEvents } from "../client-channel-events.js";
 import { codexhostDataDirectory } from "../external-clients.js";
+import { readNativeWorkspaceSnapshot } from "../native-workspace-snapshot.js";
+import type { ProjectRootsResolver } from "../external-thread-cwd.js";
 import type { ExternalThreadRepository } from "../external-thread-repository.js";
 import {
   ArtifactsService,
@@ -11,6 +13,54 @@ import {
   type ArtifactUiCardLookup,
   type ResolvedArtifactGroupContext,
 } from "./service.js";
+
+/** Project membership can change without moving a Thread's execution directory. */
+export async function artifactThreadWorkspace(
+  thread:
+    | {
+        readonly cwd?: string | undefined;
+        readonly projectId?: string | null | undefined;
+        readonly projectlessWorkspace?: unknown;
+        readonly projectless?: boolean | undefined;
+      }
+    | null
+    | undefined,
+  environment: NodeJS.ProcessEnv,
+  nativeId?: string,
+  readRoots?: ProjectRootsResolver,
+) {
+  const cwd = thread?.cwd?.trim();
+  if (!cwd || !thread) return undefined;
+  const snapshot =
+    nativeId || thread.projectId
+      ? await readNativeWorkspaceSnapshot(environment).catch(() => null)
+      : null;
+  const projectId = thread.projectId || (nativeId && snapshot?.assignments[nativeId]);
+  if (projectId) {
+    const official = await readRoots?.(projectId).catch(() => undefined);
+    const project = snapshot?.projects.find((item) => item.id === projectId);
+    const roots = official?.length ? official : project?.rootPaths;
+    if (roots?.length) {
+      const match = roots
+        .filter((root) => {
+          const relative = path.relative(root, cwd);
+          return (
+            relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
+          );
+        })
+        .sort((a, b) => b.length - a.length)[0];
+      const owner = match && snapshot?.projects.find((item) => item.rootPaths[0] === match);
+      return { cwd, projectPath: match && (!owner || owner.id === projectId) ? match : roots[0]! };
+    }
+    // An unavailable project may be resolvable by the next shared owner.
+    return { cwd, projectPath: null };
+  }
+  const unassigned =
+    thread.projectlessWorkspace ||
+    thread.projectless ||
+    (nativeId && snapshot?.projectless.includes(nativeId));
+  return unassigned ? { cwd, projectless: true as const } : cwd;
+}
 
 export interface CreateHostArtifactsBindingInput {
   readonly sharedArtifacts?: ArtifactsService | undefined;
@@ -92,14 +142,15 @@ export function createHostArtifactsService(
             (await input.repository!.find(threadId))?.turnMappings.at(-1)?.hostTurnId,
         }
       : {}),
-    resolveThreadCwd: async (threadId) => {
+    resolveThreadCwd: async (threadId, purpose) => {
       if (input.resolveThreadCwd) {
-        const direct = await input.resolveThreadCwd(threadId);
-        if (typeof direct === "string" && direct.trim().length > 0) return direct;
+        const direct = await input.resolveThreadCwd(threadId, purpose);
+        if (typeof direct === "string" ? direct.trim() : direct) return direct;
       }
-      const record = await input.repository?.find(threadId);
-      if (record?.cwd) return record.cwd;
-      return null;
+      return artifactThreadWorkspace(
+        await input.repository?.find(threadId),
+        input.environment ?? process.env,
+      );
     },
     resolveGroupContextForThread: async (
       threadId,

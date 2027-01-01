@@ -250,6 +250,7 @@ export interface DesktopControlRequestHost {
   roles: RoleStore;
   roleCatalog?: RoleCatalogService;
   notifyRolesChanged?: () => void;
+  onRolesSummaryRefresh?: () => Promise<void> | void;
   handleGroupRequest(request: JsonRpcRequest, origin?: HostRequestOrigin): Promise<void>;
   handleScheduleRequest(request: JsonRpcRequest): Promise<void>;
   handleUiCardsRequest(request: JsonRpcRequest): Promise<void>;
@@ -386,6 +387,7 @@ export class DesktopControlRequests {
             this.#host.roles,
             this.#host.roleCatalog,
             this.#host.notifyRolesChanged,
+            this.#host.onRolesSummaryRefresh,
           ),
         );
       });
@@ -880,12 +882,9 @@ export class DesktopControlRequests {
       });
       return true;
     }
-    if (request.method === WEB_OPEN_METHOD) {
-      this.#host.dispatchReply(request, () => this.#host.handleWebOpen(request));
-      return true;
-    }
-    if (request.method === EXTERNAL_URL_OPEN_METHOD) {
-      this.#host.dispatchReply(request, () => this.#host.handleExternalUrlOpen(request));
+    if (method === WEB_OPEN_METHOD || method === EXTERNAL_URL_OPEN_METHOD) {
+      const fn = method === WEB_OPEN_METHOD ? "handleWebOpen" : "handleExternalUrlOpen";
+      this.#host.dispatchReply(request, () => this.#host[fn](request));
       return true;
     }
     if (request.method === WEB_CONNECT_DEVICES_METHOD) {

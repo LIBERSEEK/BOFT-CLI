@@ -29,6 +29,8 @@ const sessionListMetadataSchema: z.ZodType<SessionListMetadata> = z.object({
   blank: z.boolean(),
   lastPromptAt: z.number().nullable(),
   showInSidebar: z.boolean().optional(),
+  projectless: z.boolean().optional(),
+  projectPath: z.string().nullable().optional(),
   scheduleRef: z
     .object({
       scheduleId: z.string(),
@@ -63,7 +65,7 @@ export function applySessionListMetadata(
       : state.lastPromptAt;
   return blank === state.blank && lastPromptAt === state.lastPromptAt
     ? state
-    : { blank, lastPromptAt };
+    : { ...state, blank, lastPromptAt };
 }
 
 /**
